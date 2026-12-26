@@ -17,7 +17,7 @@ look
     Here is the plan.
     [Picture]
     plan.pdf | _.._fdp.exe
-    pdf | save | exe | save
+    pdf | save | program | save
     8 bytes | 10 bytes
     reply | Reply | reply_all | Reply All | forward | Forward
 picture files
@@ -72,8 +72,9 @@ look
     Date: 20 Dec 2026 at 12:00
     Subject: The plan
     To: Ada Example <ada@example.com>
-    attachment | plan.pdf | 8 bytes | close | attachment | _.._fdp.exe | 10 bytes | close
+    pdf | plan.pdf | 8 bytes | close | program | _.._fdp.exe | 10 bytes | close
     bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
+picture files-forward
 choose notes.txt my own notes
 click Attach files
 wait notes.txt
@@ -89,7 +90,7 @@ look
     Date: 20 Dec 2026 at 12:00
     Subject: The plan
     To: Ada Example <ada@example.com>
-    attachment | plan.pdf | 8 bytes | close | attachment | notes.txt | 12 bytes | close
+    pdf | plan.pdf | 8 bytes | close | text | notes.txt | 12 bytes | close
     bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
 click Name or address
 type maya@example.com

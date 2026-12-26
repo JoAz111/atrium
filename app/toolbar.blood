@@ -17,6 +17,7 @@ priv fn extras(
 }
 
 priv const CHIP_HEIGHT: f32 = 26.0
+priv const CHIP_ICON_SIDE: f32 = 20.0
 priv const CHIP_WIDTH_MAX: f32 = 240.0
 /// More lines of files than this scroll.
 priv const CHIP_LINES_MAX: u64 = 3
@@ -53,17 +54,21 @@ priv fn chip(mut v: ui.View<core.state.Msg>, look: app.look.Palette, file: core.
         pad: spread(8.0, 0.0, 2.0, 0.0),
         style: ground,
     }) { mut v =>
-        let mark: app.icons.Icon = if file.is_lost { .Warning } else { .Attachment }
-        let color = if file.is_lost { look.error } else { look.text_muted }
-        symbol(mut v, "clip", mark, 14.0, 11.0, color)
+        let name = core.file.safe_name(file.name)
+        if file.is_lost {
+            symbol(mut v, "clip", .Warning, CHIP_ICON_SIDE, 15.0, look.error)
+        } else {
+            let kind = core.file.kind(name, file.kind)
+            app.icons.file_picture(mut v, "clip", kind, CHIP_ICON_SIDE)
+        }
         let size = if file.is_lost { "gone" } else { core.draft.size_text(file.size) }
         let size_width = v.measure_text(size, font(11.0))
-        let left = CHIP_WIDTH_MAX - 14.0 - 22.0 - size_width - 4.0 * 6.0 - 10.0
-        line(mut v, "name", file.name, left, font(11.5), look.text)
+        let left = CHIP_WIDTH_MAX - CHIP_ICON_SIDE - 22.0 - size_width - 4.0 * 6.0 - 10.0
+        file_name(mut v, name, left, font(11.5), look.text)
         let quiet = ink(mut v, font(11.0), look.text_muted)
         v.text("size", size, quiet)
         v.space()
-        let face = Face { symbol: .Close, label: "Remove ${file.name}", side: 22.0, size: 9.0 }
+        let face = Face { symbol: .Close, label: "Remove $name", side: 22.0, size: 9.0 }
         icon_button(mut v, look, "drop", face, look.text_muted, pen(.DropFile { file: file.id }))
     }
 }

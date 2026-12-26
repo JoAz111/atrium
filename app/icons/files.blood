@@ -1,0 +1,274 @@
+/// A family of pocket-sized sheets. The corner stays put when the mark or colour changes.
+namespace app.icons
+
+/// A single canvas fits the square already reserved by an attachment chip. Names are for
+/// scenarios; Open, Save and Remove still speak the whole file name on their own buttons.
+pub fn file_picture(mut v: ui.View<core.state.Msg>, key: str, kind: core.file.Kind, side: f32) {
+    let ground = paper(kind)
+    let light = ground.under(app.look.Ink { rgb: 0xffffff, alpha: 0.58 })
+    let p = Pen { middle: side / 2.0, step: side / 24.0, ink: ground.color(), weight: 1.4 }
+    v.canvas_static(key, ui.Size { w: side, h: side }) { mut c =>
+        page(mut c, p, light.color())
+        emblem(mut c, Pen { ink: ui.Color.from_rgb(0xffffff, 1.0), ..p }, kind)
+        assert c.dropped() == 0
+        assert c.tri_len() > 0
+    }
+    v.describe(0, kind.name())
+}
+
+/// Related formats share a hue; each has a different mark even in greyscale.
+priv fn paper(kind: core.file.Kind) -> app.look.Ink {
+    let rgb: u32 = match kind {
+        .Pdf => 0xc64446
+        .Document => 0x416fc2
+        .Spreadsheet => 0x318062
+        .Slides => 0xb95733
+        .Text => 0x657489
+        .Markdown => 0x425671
+        .Image => 0x287f8e
+        .Design => 0x985394
+        .Video => 0x7658b1
+        .Audio => 0xb24575
+        .Archive => 0x916535
+        .Code => 0x42617f
+        .Web => 0x3276a9
+        .Calendar => 0xb9495c
+        .Contact => 0x427a78
+        .Mail => 0x4574ab
+        .Font => 0x524f68
+        .Book => 0x965536
+        .Disk => 0x55677c
+        .Certificate => 0x796034
+        .Unknown => 0x767982
+        .Program => 0xffbd49
+    }
+    app.look.Ink { rgb }
+}
+
+/// Three rounded corners and a turn of paper catching the light at the fourth.
+priv fn page(mut c: ui.canvas.Ctx, p: Pen, light: ui.Color) {
+    solid(mut c, p, [
+        (6.0, 2.0), (15.0, 2.0), (20.5, 7.5), (20.5, 19.5), (19.9, 21.4),
+        (18.0, 22.0), (6.0, 22.0), (4.1, 21.4), (3.5, 19.5), (3.5, 4.5), (4.1, 2.6),
+    ])
+    line(mut c, p, 6.0, 2.0, 15.0, 2.0)
+    line(mut c, p, 6.0, 22.0, 18.0, 22.0)
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 3.5, 19.5, 3.5, 22.0, 6.0, 22.0)
+    }
+    line(mut c, p, 3.5, 19.5, 3.5, 4.5)
+    bend(mut c, p, 3.5, 4.5, 3.5, 2.0, 6.0, 2.0)
+    line(mut c, p, 20.5, 7.5, 20.5, 19.5)
+    let fold = Pen { ink: light, ..p }
+    solid(mut c, fold, [(15.0, 2.0), (20.5, 7.5), (16.5, 7.5), (15.0, 6.0)])
+    line(mut c, fold, 15.0, 2.0, 20.5, 7.5)
+    line(mut c, fold, 15.0, 2.0, 15.0, 6.0)
+    bend(mut c, fold, 15.0, 6.0, 15.0, 7.5, 16.5, 7.5)
+    line(mut c, fold, 16.5, 7.5, 20.5, 7.5)
+}
+
+/// Centre the mark below the fold. The shared mail and calendar outlines keep their proportions.
+priv fn emblem(mut c: ui.canvas.Ctx, p: Pen, kind: core.file.Kind) {
+    let small = Pen { step: p.step * 0.57, down: 2.6 * p.step, weight: 2.25, ..p }
+    match kind {
+        .Pdf => portable(mut c, p)
+        .Document => paragraph(mut c, p)
+        .Spreadsheet => cells(mut c, p)
+        .Slides => easel(mut c, p)
+        .Text => plain_text(mut c, p)
+        .Markdown => markdown(mut c, p)
+        .Image => landscape(mut c, p)
+        .Design => nib(mut c, p)
+        .Video => play(mut c, p)
+        .Audio => note(mut c, p)
+        .Archive => zipper(mut c, p)
+        .Code => brackets(mut c, p)
+        .Web => globe(mut c, p)
+        .Calendar => calendar(mut c, Pen { step: p.step * 0.51, ..small })
+        .Contact => person(mut c, Pen { step: p.step * 0.50, weight: 2.8, ..small })
+        .Mail => unread(mut c, small)
+        .Font => typeface(mut c, p)
+        .Book => book(mut c, p)
+        .Disk => drive(mut c, p)
+        .Certificate => seal(mut c, p)
+        .Unknown => question(mut c, p)
+        .Program => caution(mut c, p)
+    }
+}
+
+/// Three drawn capitals, with one square counter and one round one.
+priv fn portable(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.2, ..pen }
+    line(mut c, p, 5.8, 17.9, 5.8, 11.5)
+    line(mut c, p, 5.8, 11.5, 7.4, 11.5)
+    arc(mut c, p, 7.4, 13.2, 1.7, -90.0, 90.0)
+    line(mut c, p, 7.4, 14.9, 5.8, 14.9)
+    line(mut c, p, 10.7, 11.5, 10.7, 17.9)
+    bend(mut c, p, 10.7, 11.5, 14.2, 11.5, 14.2, 14.7)
+    bend(mut c, p, 14.2, 14.7, 14.2, 17.9, 10.7, 17.9)
+    line(mut c, p, 15.9, 17.9, 15.9, 11.5)
+    line(mut c, p, 15.9, 11.5, 18.6, 11.5)
+    line(mut c, p, 15.9, 14.7, 18.0, 14.7)
+}
+
+/// Ragged-right lines distinguish a formatted document from the plain T.
+priv fn paragraph(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 6.9, 11.0, 17.1, 11.0)
+    line(mut c, p, 6.9, 14.5, 17.1, 14.5)
+    line(mut c, p, 6.9, 18.0, 13.0, 18.0)
+}
+
+/// Four cells, with a narrow column for row headings.
+priv fn cells(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.25, ..pen }
+    frame(mut c, p, 6.5, 10.7, 17.5, 18.7, 1.0)
+    line(mut c, p, 6.5, 14.7, 17.5, 14.7)
+    line(mut c, p, 10.8, 10.7, 10.8, 18.7)
+}
+
+/// A screen raised on a short stand.
+priv fn easel(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 6.7, 10.5, 17.3, 16.2, 0.8)
+    line(mut c, p, 12.0, 16.2, 12.0, 19.0)
+    line(mut c, p, 9.0, 19.0, 15.0, 19.0)
+}
+
+/// A T with a small foot, just wide enough to stand on its own.
+priv fn plain_text(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 7.5, 10.7, 16.5, 10.7)
+    line(mut c, p, 12.0, 10.7, 12.0, 18.5)
+    line(mut c, p, 10.0, 18.5, 14.0, 18.5)
+}
+
+/// A low M with a downward stroke beside it.
+priv fn markdown(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 5.9, 17.8, 5.9, 11.5)
+    line(mut c, p, 5.9, 11.5, 9.1, 15.0)
+    line(mut c, p, 9.1, 15.0, 12.3, 11.5)
+    line(mut c, p, 12.3, 11.5, 12.3, 17.8)
+    line(mut c, p, 16.5, 11.5, 16.5, 17.6)
+    line(mut c, p, 14.6, 15.6, 16.5, 17.7)
+    line(mut c, p, 18.4, 15.6, 16.5, 17.7)
+}
+
+/// The paper itself frames a sun rising behind two ridges.
+priv fn landscape(mut c: ui.canvas.Ctx, p: Pen) {
+    dot(mut c, p, 8.4, 11.6, 2.9)
+    line(mut c, p, 6.3, 18.0, 9.5, 14.8)
+    line(mut c, p, 9.5, 14.8, 11.4, 16.7)
+    line(mut c, p, 11.4, 16.7, 15.1, 12.8)
+    line(mut c, p, 15.1, 12.8, 18.0, 16.3)
+}
+
+/// A pen point with two shoulders and a central cut.
+priv fn nib(mut c: ui.canvas.Ctx, p: Pen) {
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 12.0, 9.0, 7.4, 15.2)
+        line(mut c, side, 7.4, 15.2, 9.5, 18.8)
+    }
+    line(mut c, p, 9.5, 18.8, 14.5, 18.8)
+    line(mut c, p, 12.0, 9.0, 12.0, 14.6)
+    dot(mut c, p, 12.0, 14.6, 2.0)
+}
+
+/// A right-facing triangle, optically centred by moving its back in.
+priv fn play(mut c: ui.canvas.Ctx, p: Pen) {
+    fill(mut c, p, 9.0, 10.0, 17.0, 14.7, 9.0, 19.4)
+    line(mut c, p, 9.0, 10.0, 17.0, 14.7)
+    line(mut c, p, 17.0, 14.7, 9.0, 19.4)
+    line(mut c, p, 9.0, 19.4, 9.0, 10.0)
+}
+
+/// A single beamed note with two round heads.
+priv fn note(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 9.5, 17.6, 9.5, 11.2)
+    line(mut c, p, 9.5, 11.2, 16.7, 10.1)
+    line(mut c, p, 16.7, 10.1, 16.7, 16.5)
+    dot(mut c, p, 8.2, 17.6, 4.0)
+    dot(mut c, p, 15.4, 16.5, 4.0)
+}
+
+/// Alternating teeth lead to an open pull tab.
+priv fn zipper(mut c: ui.canvas.Ctx, p: Pen) {
+    for i in 0..5 {
+        let x: f32 = if i % 2 == 1 { 10.8 } else { 8.2 }
+        let y = 4.0 + i.to_f32() * 2.15
+        line(mut c, p, x, y, x + 2.0, y)
+    }
+    frame(mut c, p, 8.2, 15.1, 13.4, 19.0, 1.1)
+}
+
+/// Opposing angle brackets with an open gutter.
+priv fn brackets(mut c: ui.canvas.Ctx, p: Pen) {
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 10.0, 10.9, 6.2, 14.7)
+        line(mut c, side, 6.2, 14.7, 10.0, 18.5)
+    }
+}
+
+/// The short equator crosses one meridian.
+priv fn globe(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.12, ..pen }
+    ring(mut c, p, 12.0, 14.6, 5.0)
+    line(mut c, p, 7.0, 14.6, 17.0, 14.6)
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 12.0, 9.6, 8.0, 14.6, 12.0, 19.6)
+    }
+}
+
+/// An A with a high crossbar and short slab serifs.
+priv fn typeface(mut c: ui.canvas.Ctx, p: Pen) {
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 12.0, 9.7, 8.1, 18.8)
+        line(mut c, side, 6.9, 18.8, 9.3, 18.8)
+    }
+    line(mut c, p, 9.4, 15.6, 14.6, 15.6)
+}
+
+/// Two facing pages dip into a common spine.
+priv fn book(mut c: ui.canvas.Ctx, p: Pen) {
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 6.1, 10.8, 9.4, 10.4, 12.0, 12.0)
+        line(mut c, side, 6.1, 10.8, 6.1, 17.7)
+        bend(mut c, side, 6.1, 17.7, 9.4, 17.3, 12.0, 19.0)
+    }
+    line(mut c, p, 12.0, 12.0, 12.0, 19.0)
+}
+
+/// A low drive bay with a single indicator.
+priv fn drive(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 6.3, 14.2, 17.7, 18.8, 1.6)
+    line(mut c, p, 6.4, 15.2, 8.8, 10.2)
+    line(mut c, p, 8.8, 10.2, 15.2, 10.2)
+    line(mut c, p, 15.2, 10.2, 17.6, 15.2)
+    dot(mut c, p, 14.9, 16.5, 1.6)
+}
+
+/// Two tails below a round seal. There is no tick implying verification.
+priv fn seal(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 12.0, 12.6, 3.5)
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 10.4, 15.8, 8.9, 19.3)
+        line(mut c, side, 8.9, 19.3, 12.0, 17.7)
+    }
+}
+
+/// A question mark leaves a visible gap above the dot.
+priv fn question(mut c: ui.canvas.Ctx, p: Pen) {
+    arc(mut c, p, 12.0, 12.1, 2.8, 200.0, 400.0)
+    bend(mut c, p, 14.15, 13.9, 12.0, 15.0, 12.0, 15.8)
+    dot(mut c, p, 12.0, 18.8, 1.9)
+}
+
+/// Invert the contrast and carry the warning across most of the page.
+priv fn caution(mut c: ui.canvas.Ctx, p: Pen) {
+    let dark = Pen { ink: ui.Color.from_rgb(0x422910, 1.0), weight: 2.0, ..p }
+    fill(mut c, dark, 12.0, 7.9, 5.7, 18.9, 18.3, 18.9)
+    for side in [dark, Pen { mirror: true, ..dark }] {
+        line(mut c, side, 12.0, 7.9, 5.7, 18.9)
+    }
+    line(mut c, dark, 5.7, 18.9, 18.3, 18.9)
+    let gold = Pen { ink: paper(.Program).color(), weight: 1.8, ..p }
+    line(mut c, gold, 12.0, 11.5, 12.0, 14.2)
+    dot(mut c, gold, 12.0, 17.2, 1.9)
+}

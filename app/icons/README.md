@@ -27,3 +27,7 @@ declaring the drawings, excluding layout and presentation.
 Add endings between spaces in `core/kind.blood` and examples in `goldens/file/attachments.kinds`.
 Reserve amber and a dark warning triangle for programs and scripts, even when the sender says
 they are a different kind of file. These pictures describe metadata; they cannot verify a file.
+
+Use `file_picture` on a square of at least 20 points. The rounded sheet uses the full 24-unit
+grid. Keep the mark below the fold, centred near (12, 14.6), and give it its own silhouette.
+`paper` sets the hue and `emblem` draws the mark. Inspect both at 20, 22, 28, 32 and 72 points.

@@ -8,8 +8,6 @@ priv const KEEP_WIDTH: f32 = 36.0
 priv const FILE_ICON_SIDE: f32 = 22.0
 /// What stands beside the name: the space at both ends, the icon, and the button that keeps it.
 priv const FILE_BESIDE: f32 = 12.0 + FILE_ICON_SIDE + 9.0 + 14.0 + KEEP_WIDTH + 1.0
-/// The system knows no such ending, and shows a plain sheet of paper.
-priv const ENDING_UNKNOWN: str = "atrium-unknown"
 
 priv fn file_width(mut v: ui.View<core.state.Msg>, file: core.mail.File, width: f32) -> f32 {
     let name = v.measure_text(file.name, font(12.0))
@@ -89,6 +87,7 @@ priv fn file_button(
     }
 }
 
+/// Show the kind from the same safe name that the buttons announce.
 priv fn file_face(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
@@ -99,15 +98,37 @@ priv fn file_face(
     let inside = ui.Box { h: .Fill, align: .Center, gap: 9.0, pad: ui.Insets.xy(12.0, 0.0) }
     v.row("face", inside) { mut v =>
         v.decorative()
-        let known = core.file.ending(file.name)
-        let ending = if known.is_empty() { ENDING_UNKNOWN } else { known }
-        let size = ui.Size { w: FILE_ICON_SIDE, h: FILE_ICON_SIDE }
-        v.icon("kind", ending, size, ui.IconSpec { kind: .File, tint: .Native {} })
+        let kind = core.file.kind(file.name, file.kind)
+        app.icons.file_picture(mut v, "kind", kind, FILE_ICON_SIDE)
         v.col("words", ui.Box { gap: 2.0 }) { mut v =>
-            line(mut v, "name", file.name, width + SLACK, font(12.0), look.text)
+            file_name(mut v, file.name, width + SLACK, font(12.0), look.text)
             let below = if is_coming { "Fetching…" } else { core.draft.size_text(file.size) }
             let quiet = ink(mut v, font(11.0), look.text_muted)
             v.text("size", below, quiet)
         }
     }
+}
+
+/// Shorten the stem first. A long name must not hide that a supposed document ends in `.exe`.
+priv fn file_name(
+    mut v: ui.View<core.state.Msg>,
+    name: str,
+    width: f32,
+    f: ui.Font,
+    color: app.look.Ink,
+) {
+    let style = ink(mut v, f, color)
+    if v.measure_text(name, f) <= width { return v.text("name", name, style) }
+    let last = core.file.ending(name)
+    if !last.is_empty() {
+        let at = name.len() - last.len() - 1
+        let tail = name[at..name.len()]
+        let room = width - v.measure_text(tail, f)
+        if room >= v.measure_text("…", f) {
+            let stem = fit(mut v, name[0..at].clone(), room, f)
+            return v.text("name", "$stem$tail", style)
+        }
+    }
+    let shown = fit(mut v, name, width, f)
+    v.text("name", shown, style)
 }

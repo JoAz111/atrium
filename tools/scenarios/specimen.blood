@@ -1,41 +1,65 @@
 /// A type specimen for the drawings, through the same window and renderer as the mail.
 namespace scenarios
 
-priv const SIZES: [u64; 5] = [13, 15, 18, 20, 40]
-priv const COLUMNS: u64 = 3
 priv const GUTTER: f32 = 26.0
-priv const NAME_WIDTH: f32 = 108.0
-priv const ROW_HEIGHT: f32 = 52.0
+
+/// Each row stands for one case of a drawing family. Its largest size gets a square cell.
+@derive(Copy)
+priv enum Sample { Icon(app.icons.Icon), File(core.file.Kind) }
+
+/// The sizes are in points. Separate sheets let each family show its actual window sizes.
+priv struct Sheet {
+    name: str
+    samples: Vec<Sample>
+    sizes: Vec<u64>
+    columns: u64
+    height: f32
+    label: f32 = 108.0
+}
 
 /// Each backing scale gets its own known answer. A larger screenshot cannot test small strokes.
 priv fn specimens(update: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env } fails {
     std.sys.IoError, Wrong
 } {
-    for scale in [ui.BackingScale.Scale1x, .Retina2x] {
-        let density = if scale is .Scale1x { "1x" } else { "2x" }
-        specimen(app.look.LIGHT, scale, "icons-light-$density", update)?
-        specimen(app.look.DARK, scale, "icons-dark-$density", update)?
+    let icons = Sheet {
+        name: "icons", sizes: [13, 15, 18, 20, 40], columns: 3, height: 52.0,
+        samples: [Sample.Icon(icon) for icon in app.icons.Icon.values()],
+    }
+    let files = Sheet {
+        name: "attachments", sizes: [20, 22, 28, 32, 72], columns: 2, height: 86.0,
+        samples: [Sample.File(kind) for kind in core.file.Kind.values()],
+    }
+    for sheet in [icons, files] {
+        for scale in [ui.BackingScale.Scale1x, .Retina2x] {
+            let density = if scale is .Scale1x { "1x" } else { "2x" }
+            specimen(sheet, app.look.LIGHT, scale, "${sheet.name}-light-$density", update)?
+            specimen(sheet, app.look.DARK, scale, "${sheet.name}-dark-$density", update)?
+        }
     }
 }
 
 /// A row has one box per size; the tallest drawing has room for its optical overshoot.
-priv fn cell(size: u64) -> f32 { if size == 40 { ROW_HEIGHT } else { 40.0 } }
+priv fn Sheet.cell(s: Sheet, size: u64) -> f32 {
+    if size == s.sizes[s.sizes.len() - 1] { return s.height }
+    std.num.max(40.0, size.to_f32() + 8.0)
+}
 
 /// Round up so adding a case always leaves room for it.
-priv fn rows() -> u64 { (app.icons.Icon.count() + COLUMNS - 1) / COLUMNS }
+priv fn Sheet.rows(s: Sheet) -> u64 { (s.samples.len() + s.columns - 1) / s.columns }
 
 /// Allow the first frames to resolve system type, then save just the last frame.
 priv fn specimen(
+    sheet: Sheet,
     look: app.look.Palette,
     scale: ui.BackingScale,
     name: str,
     update: bool,
 ) needs { ui.WindowHost, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, Wrong } {
-    let column = NAME_WIDTH
-    for size in SIZES { column += cell(size) }
+    let column = sheet.label
+    for size in sheet.sizes { column += sheet.cell(size) }
     let dimensions = ui.app.Size {
-        w: (column + GUTTER) * COLUMNS.to_f32() + GUTTER,
-        h: 2.0 * GUTTER + rows().to_f32() * ROW_HEIGHT + 32.0,
+        w: (column + GUTTER) * sheet.columns.to_f32() + GUTTER,
+        h: 2.0 * GUTTER + sheet.rows().to_f32() * sheet.height + 32.0,
     }
     let spec = ui.app.WindowSpec {
         kind: .Standard { initial_size: dimensions, visible: false },
@@ -45,14 +69,14 @@ priv fn specimen(
     }
     let runner = ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(scale)
     defer runner.close()
-    let icons = app.icons.Icon.values()
+    let state = sheet.clone()
     for _ in 0..3 {
         runner.wake_now()
         runner.invalidate(ui.app.MAIN)
         let _ = runner.next(
-            mut icons,
+            mut state,
             { _, mut sh => sh.window_with(ui.app.MAIN, name, spec) },
-            { _, all, mut v => show_icons(mut v, look, all, column) },
+            { _, all, mut v => show_sheet(mut v, look, all, column) },
             { mut _, move _, mut _ => () },
         )
     }
@@ -64,10 +88,10 @@ priv fn specimen(
 }
 
 /// Sizes align across all columns. The names come from the enum, including unused drawings.
-priv fn show_icons(
+priv fn show_sheet(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
-    all: Vec<app.icons.Icon>,
+    s: Sheet,
     column: f32,
 ) {
     let base = v.style(ui.Style { bg: .Some(look.ground.color()) })
@@ -78,24 +102,52 @@ priv fn show_icons(
         font: ui.Font.aligned(12.0, app.look.SEMIBOLD, .Center), color: .Some(look.text.color()),
     })
     let box = ui.Box { h: .Fill, gap: GUTTER, pad: ui.Insets.all(GUTTER), style: base }
-    v.row("icons", box) { mut v =>
-        for i in 0..COLUMNS {
+    v.row(s.name, box) { mut v =>
+        for i in 0..s.columns {
             v.col_ix(i, ui.Box { w: .Fixed(column) }) { mut v =>
                 v.row("sizes", ui.Box { h: .Fixed(32.0), align: .Center }) { mut v =>
-                    v.text_box("title", "Atrium  /  pt", .Fixed(NAME_WIDTH), .Hug, text)
-                    for n in SIZES { v.text_box("$n", "$n", .Fixed(cell(n)), .Hug, number) }
+                    v.text_box("title", "Atrium  /  pt", .Fixed(s.label), .Hug, text)
+                    for n in s.sizes { v.text_box("$n", "$n", .Fixed(s.cell(n)), .Hug, number) }
                 }
-                for j in i * rows()..std.num.min((i + 1) * rows(), all.len()) {
-                    let icon = all[j]
-                    v.row_ix(j, ui.Box { h: .Fixed(ROW_HEIGHT), align: .Center }) { mut v =>
-                        v.text_box("name", icon.name(), .Fixed(NAME_WIDTH), .Hug, text)
-                        for n in SIZES {
-                            let ink = look.text.color()
-                            app.icons.draw(mut v, "$n", icon, cell(n), n.to_f32(), ink)
+                for j in i * s.rows()..std.num.min((i + 1) * s.rows(), s.samples.len()) {
+                    let sample = s.samples[j]
+                    v.row_ix(j, ui.Box { h: .Fixed(s.height), align: .Center }) { mut v =>
+                        v.text_box("name", sample.name(), .Fixed(s.label), .Hug, text)
+                        for n in s.sizes {
+                            let b = ui.Box {
+                                w: .Fixed(s.cell(n)), justify: .Center, align: .Center,
+                            }
+                            v.row_ix(n, b) { mut v =>
+                                sample.draw(mut v, n.to_f32(), s.cell(n), look)
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/// The captions are the same names that the scenarios read from the drawings.
+priv fn Sample.name(sample: Sample) -> str {
+    match sample {
+        .Icon(icon) => icon.name()
+        .File(kind) => kind.name()
+    }
+}
+
+/// Measure just the asset, excluding the grid cell. Every size has to fit the same node budget.
+priv fn Sample.draw(
+    sample: Sample,
+    mut v: ui.View<core.state.Msg>,
+    side: f32,
+    cell: f32,
+    look: app.look.Palette,
+) {
+    let before = v.decl.len()
+    match sample {
+        .Icon(icon) => app.icons.draw(mut v, "icon", icon, cell, side, look.text.color())
+        .File(kind) => app.icons.file_picture(mut v, "file", kind, side)
+    }
+    assert v.decl.len() - before == 1
 }

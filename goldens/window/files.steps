@@ -33,6 +33,7 @@ online
 press f
 wait Write your message…
 look
+picture files-forward
 choose notes.txt my own notes
 click Attach files
 wait notes.txt
