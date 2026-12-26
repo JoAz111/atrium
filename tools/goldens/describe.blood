@@ -63,3 +63,15 @@ priv fn describe_files(text: str) -> str {
     }
     out
 }
+
+/// Mail supplies a name and a media type. Show the name the reader gets and the chosen picture.
+priv fn describe_kinds(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        let parts = std.text.splitn(line, "|", 2)
+        let name = core.file.safe_name(parts[0])
+        let media = if parts.len() > 1 { parts[1] } else { "" }
+        out.push("$name: ${core.file.kind(name, media).name()}\n")
+    }
+    out
+}

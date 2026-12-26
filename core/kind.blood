@@ -1,0 +1,116 @@
+/// The picture beside a file describes its name. It makes no promise about the contents.
+namespace core.file
+
+/// Both the reader and the draft use these meanings, even before the file has arrived.
+@derive(Copy, std.Name, std.Variants)
+pub enum Kind {
+    Pdf, Document, Spreadsheet, Slides, Text, Markdown, Image, Design, Video, Audio, Archive,
+    Code, Web, Calendar, Contact, Mail, Font, Book, Disk, Certificate, Unknown, Program,
+}
+
+/// Spaces delimit whole endings, so a short ending cannot match part of a longer one.
+priv const ENDINGS: [(Kind, str); 25] = [
+    (.Program, " exe msi msp msix appx com bat cmd scr pif cpl dll hta lnk reg inf "),
+    (.Program, " js jse mjs cjs vbs vbe wsf wsh ps1 ps1xml psm1 jar jnlp class apk "),
+    (.Program, " app command sh bash zsh ksh fish run bin appimage desktop scpt applescript "),
+    (.Program, " py pyw rb pl perl php lua tcl workflow action "),
+    (.Pdf, " pdf "),
+    (.Document, " doc docx docm dot dotx odt rtf pages wpd "),
+    (.Spreadsheet, " xls xlsx xlsm xlsb ods csv tsv numbers "),
+    (.Slides, " ppt pptx pptm pps ppsx odp key "),
+    (.Text, " txt text log nfo "),
+    (.Markdown, " md markdown mdx mkd mdown "),
+    (.Image, " png apng jpg jpeg gif heic heif avif webp tif tiff bmp ico raw dng jxl "),
+    (.Design, " svg svgz eps ps ai psd xd sketch fig afdesign indd xcf "),
+    (.Video, " mov mp4 m4v avi mkv webm mpg mpeg wmv ogv flv 3gp "),
+    (.Audio, " mp3 wav aac m4a aif aiff flac ogg oga opus mid midi wma caf "),
+    (.Archive, " zip 7z tar gz gzip tgz bz bz2 tbz tbz2 rar xz txz zst lz lzma cab sit sitx "),
+    (.Code, " blood c h cc cpp cxx hpp m mm swift rs go java kt cs ts tsx jsx sql css "),
+    (.Code, " json jsonl xml toml yaml yml patch diff dart scala vue sass scss graphql "),
+    (.Web, " html htm xhtml mhtml mht url webloc webarchive "),
+    (.Calendar, " ics ical icalendar vcs "),
+    (.Contact, " vcf vcard "),
+    (.Mail, " eml emlx msg mbox "),
+    (.Font, " otf ttf ttc woff woff2 eot "),
+    (.Book, " epub mobi azw azw3 fb2 "),
+    (.Disk, " dmg iso img pkg mpkg deb rpm vhd vhdx "),
+    (.Certificate, " cer crt pem der p12 pfx p7b p7c p7m p7s asc sig gpg csr "),
+]
+
+/// Exact media types precede broad families. For example, an SVG is a drawing.
+priv const MEDIA: [(Kind, str); 48] = [
+    (.Program, "application/x-msdownload"),
+    (.Program, "application/x-msdos-program"),
+    (.Program, "application/x-msi"),
+    (.Program, "application/x-dosexec"),
+    (.Program, "application/vnd.microsoft.portable-executable"),
+    (.Program, "application/x-executable"),
+    (.Program, "application/x-sh"),
+    (.Program, "application/x-shellscript"),
+    (.Program, "application/java-archive"),
+    (.Program, "application/javascript"),
+    (.Program, "application/x-javascript"),
+    (.Program, "text/x-python"),
+    (.Program, "text/javascript"),
+    (.Pdf, "application/pdf"),
+    (.Document, "application/msword"),
+    (.Document, "application/rtf"),
+    (.Document, "application/vnd.oasis.opendocument.text"),
+    (.Document, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    (.Spreadsheet, "application/vnd.ms-excel"),
+    (.Spreadsheet, "application/vnd.oasis.opendocument.spreadsheet"),
+    (.Spreadsheet, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    (.Spreadsheet, "text/csv"),
+    (.Spreadsheet, "text/tab-separated-values"),
+    (.Slides, "application/vnd.ms-powerpoint"),
+    (.Slides, "application/vnd.oasis.opendocument.presentation"),
+    (.Slides, "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    (.Text, "text/plain"),
+    (.Markdown, "text/markdown"),
+    (.Design, "image/svg+xml"),
+    (.Design, "application/postscript"),
+    (.Archive, "application/zip"),
+    (.Archive, "application/gzip"),
+    (.Archive, "application/x-tar"),
+    (.Archive, "application/x-7z-compressed"),
+    (.Archive, "application/vnd.rar"),
+    (.Code, "application/json"),
+    (.Code, "application/xml"),
+    (.Web, "text/html"),
+    (.Calendar, "text/calendar"),
+    (.Contact, "text/vcard"),
+    (.Contact, "text/x-vcard"),
+    (.Mail, "message/rfc822"),
+    (.Book, "application/epub+zip"),
+    (.Disk, "application/x-apple-diskimage"),
+    (.Disk, "application/x-iso9660-image"),
+    (.Certificate, "application/pkix-cert"),
+    (.Certificate, "application/pkcs7-signature"),
+    (.Certificate, "application/pgp-signature"),
+]
+
+/// Ignore parameters and bound the work even if a sender supplied a very long Content-Type.
+priv const MEDIA_BYTES_MAX: u64 = 160
+
+/// Use the final ending of the safe name first. A sender cannot turn `report.pdf.exe` into a
+/// document by calling it `application/pdf`. Only missing or unrecognised endings need MIME.
+pub fn kind(name: str, media: str) -> Kind {
+    let last = ending(name)
+    assert last.len() < ENDING_BYTES_MAX
+    if !last.is_empty() && !last.contains(" ") {
+        let key = " $last "
+        for (picture, names) in ENDINGS { if names.contains(key) { return picture } }
+    }
+    let head = media[0..media.floor_char_boundary(std.num.min(media.len(), MEDIA_BYTES_MAX))]
+    let end = head.find(";") ?? head.len()
+    if end == head.len() && end < media.len() { return .Unknown }
+    let bare = std.text.ascii_lower_str(head[0..end].trim())
+    assert !bare.contains(";")
+    for (picture, value) in MEDIA { if bare == value { return picture } }
+    if bare.ends_with("/") { return .Unknown }
+    if bare.starts_with("image/") { return .Image }
+    if bare.starts_with("video/") { return .Video }
+    if bare.starts_with("audio/") { return .Audio }
+    if bare.starts_with("font/") { return .Font }
+    .Unknown
+}

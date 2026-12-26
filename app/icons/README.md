@@ -20,3 +20,10 @@ scale. Keep the leaf present through a fade: exit ghosts only retain text and na
 `blood run scenarios.main -- --specimens --update` writes the sheets in `goldens/window/`.
 Read them before committing. `blood bench tools/scenarios/bench.blood` measures the cost of
 declaring the drawings, excluding layout and presentation.
+
+## Attachments
+
+`core.file.kind` looks at the final ending of the safe name before trying the media type.
+Add endings between spaces in `core/kind.blood` and examples in `goldens/file/attachments.kinds`.
+Reserve amber and a dark warning triangle for programs and scripts, even when the sender says
+they are a different kind of file. These pictures describe metadata; they cannot verify a file.
