@@ -1,0 +1,110 @@
+/// The mailbox rail. The front of the inbox dips like the flap of the letter in the logo.
+namespace app.icons
+
+/// Draws the tray once and fills only the front wall when selected.
+priv fn inbox(mut c: ui.canvas.Ctx, p: Pen, selected: bool) {
+    line(mut c, p, 8.0, 4.5, 16.0, 4.5)
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 8.0, 4.5, 6.2, 4.5, 5.5, 6.0)
+        line(mut c, side, 5.5, 6.0, 2.5, 12.0)
+        line(mut c, side, 2.5, 12.0, 2.5, 16.5)
+        bend(mut c, side, 2.5, 16.5, 2.5, 19.5, 5.5, 19.5)
+        line(mut c, side, 2.5, 12.0, 7.2, 12.0)
+        line(mut c, side, 7.2, 12.0, 10.5, 14.6)
+        if selected {
+            let wall = Pen { weight: 4.9, ..side }
+            line(mut c, wall, 4.6, 14.1, 4.6, 17.1)
+            line(mut c, wall, 6.6, 14.2, 10.2, 17.0)
+        }
+    }
+    bend(mut c, p, 10.5, 14.6, 12.0, 15.8, 13.5, 14.6)
+    line(mut c, p, 5.5, 19.5, 18.5, 19.5)
+    if selected { line(mut c, Pen { weight: 4.9, ..p }, 5.5, 17.4, 18.5, 17.4) }
+}
+
+/// The hands point to different lengths of empty space inside the dial.
+priv fn snoozed(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 12.0, 12.0, 9.4)
+    line(mut c, p, 12.0, 6.5, 12.0, 12.0)
+    line(mut c, p, 12.0, 12.0, 15.7, 14.2)
+}
+
+/// The crease of a folded dart stops short of the nose to keep the tip light.
+priv fn sent(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 2.5, 10.0, 20.3, 2.9)
+    bend(mut c, p, 20.3, 2.9, 21.7, 2.3, 21.2, 3.8)
+    line(mut c, p, 21.2, 3.8, 14.5, 21.4)
+    line(mut c, p, 14.5, 21.4, 10.2, 13.8)
+    line(mut c, p, 10.2, 13.8, 2.5, 10.0)
+    line(mut c, p, 10.2, 13.8, 15.5, 8.4)
+}
+
+/// A low waist leaves a clear counter even on the 13-point row button.
+priv const STAR: [(f32, f32); 10] = [
+    (12.0, 2.3), (15.0, 8.6), (21.9, 9.6), (16.9, 14.5), (18.1, 21.2),
+    (12.0, 18.0), (5.9, 21.2), (7.1, 14.5), (2.1, 9.6), (9.0, 8.6),
+]
+
+/// Each tip overlaps a common centre so the renderer never antialiases two edges back to back.
+priv fn star(mut c: ui.canvas.Ctx, p: Pen, selected: bool) {
+    if selected { dot(mut c, p, 12.0, 12.6, 11.5) }
+    for i in 0..STAR.len() {
+        let (x, y) = STAR[i]
+        let (u, v) = STAR[(i + 1) % STAR.len()]
+        line(mut c, p, x, y, u, v)
+        if selected && i % 2 == 0 {
+            let (a, b) = STAR[(i + STAR.len() - 1) % STAR.len()]
+            fill(mut c, p, x, y, u, v, a, b)
+        }
+    }
+}
+
+/// A shallow lid over a drawer with a short, centred pull.
+priv fn archive(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.5, 4.0, 21.5, 8.5, 1.5)
+    line(mut c, p, 4.0, 8.5, 4.0, 17.0)
+    bend(mut c, p, 4.0, 17.0, 4.0, 20.0, 7.0, 20.0)
+    line(mut c, p, 7.0, 20.0, 17.0, 20.0)
+    bend(mut c, p, 17.0, 20.0, 20.0, 20.0, 20.0, 17.0)
+    line(mut c, p, 20.0, 17.0, 20.0, 8.5)
+    line(mut c, p, 9.7, 12.7, 14.3, 12.7)
+}
+
+/// A pencil with a flat shoulder and a tapering point, inside the mailbox circle.
+priv fn drafts(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 12.0, 12.0, 9.4)
+    line(mut c, Pen { weight: 3.4, ..p }, 10.0, 14.0, 15.0, 9.0)
+    fill(mut c, p, 8.8, 12.8, 11.2, 15.2, 7.4, 16.6)
+}
+
+/// The exclamation mark leaves a distinct gap above its dot.
+priv fn spam(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 12.0, 12.0, 9.4)
+    line(mut c, Pen { weight: 2.0, ..p }, 12.0, 7.0, 12.0, 12.6)
+    dot(mut c, p, 12.0, 16.6, 2.4)
+}
+
+/// Lower the mark into the wide part of the triangle.
+priv fn warning(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 10.1, 4.6, 2.4, 17.9)
+    bend(mut c, p, 2.4, 17.9, 1.0, 20.5, 4.0, 20.5)
+    line(mut c, p, 4.0, 20.5, 20.0, 20.5)
+    bend(mut c, p, 20.0, 20.5, 23.0, 20.5, 21.6, 17.9)
+    line(mut c, p, 21.6, 17.9, 13.9, 4.6)
+    bend(mut c, p, 13.9, 4.6, 12.0, 1.3, 10.1, 4.6)
+    line(mut c, p, 12.0, 9.0, 12.0, 13.0)
+    dot(mut c, p, 12.0, 16.7, 2.3)
+}
+
+/// A slightly tapered bin. Two short ribs distinguish it from the archive.
+priv fn trash(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 3.0, 5.8, 21.0, 5.8)
+    line(mut c, p, 9.3, 2.3, 14.7, 2.3)
+    line(mut c, p, 5.0, 5.8, 6.0, 18.5)
+    bend(mut c, p, 6.0, 18.5, 6.2, 21.0, 8.8, 21.0)
+    line(mut c, p, 8.8, 21.0, 15.2, 21.0)
+    bend(mut c, p, 15.2, 21.0, 17.8, 21.0, 18.0, 18.5)
+    line(mut c, p, 18.0, 18.5, 19.0, 5.8)
+    line(mut c, p, 9.8, 10.0, 10.1, 16.7)
+    line(mut c, p, 14.2, 10.0, 13.9, 16.7)
+}

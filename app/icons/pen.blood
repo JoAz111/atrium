@@ -1,0 +1,96 @@
+/// Drawings use a 24-unit grid. Only the pen knows the point size and where the square sits.
+namespace app.icons
+
+@derive(Copy)
+priv struct Pen {
+    middle: f32
+    step: f32
+    ink: ui.Color
+    weight: f32 = 1.75
+    mirror: bool = false
+}
+
+/// Maps grid coordinates to the canvas, reflecting a right-facing version about the centre.
+priv fn point(p: Pen, x: f32, y: f32) -> ui.canvas.Pt {
+    let across = if p.mirror { 12.0 - x } else { x - 12.0 }
+    ui.canvas.Pt.new(p.middle + across * p.step, p.middle + (y - 12.0) * p.step)
+}
+
+/// Keeps the smallest hairlines legible. Rounded ends also make the join at a shared point.
+priv fn stroke(p: Pen) -> ui.canvas.StrokeStyle {
+    // Open up the hairlines on small buttons as the grid approaches one screen pixel.
+    let extra = std.f32.clamp(1.0 - p.step, 0.0, 0.35) * 0.36
+    let width = std.f32.max(1.08, p.weight * p.step + extra)
+    ui.canvas.StrokeStyle { width, ink: p.ink, caps: ui.CAP_ROUND }
+}
+
+/// A straight segment between two grid points.
+priv fn line(mut c: ui.canvas.Ctx, p: Pen, x: f32, y: f32, u: f32, v: f32) {
+    c.line(point(p, x, y), point(p, u, v), stroke(p))
+}
+
+/// A bend from (x,y) to (u,v) pulled towards the intersection of the tangents (a,b).
+priv fn bend(
+    mut c: ui.canvas.Ctx,
+    p: Pen,
+    x: f32, y: f32,
+    a: f32, b: f32,
+    u: f32, v: f32,
+) {
+    c.quad_bezier(point(p, x, y), point(p, a, b), point(p, u, v), stroke(p))
+}
+
+/// An arc about (x,y). Angles in degrees, clockwise from three o'clock.
+priv fn arc(
+    mut c: ui.canvas.Ctx,
+    p: Pen,
+    x: f32, y: f32,
+    radius: f32,
+    start: f32, end: f32,
+) {
+    let radians = std.f32.PI / 180.0
+    let a = if p.mirror { 180.0 - start } else { start }
+    let b = if p.mirror { 180.0 - end } else { end }
+    c.arc(point(p, x, y), radius * p.step, a * radians, b * radians, stroke(p))
+}
+
+/// A round outline. The radius goes to the middle of the stroke.
+priv fn ring(mut c: ui.canvas.Ctx, p: Pen, x: f32, y: f32, radius: f32) {
+    c.arc(point(p, x, y), radius * p.step, 0.0, std.f32.TAU, stroke(p))
+}
+
+/// Both caps at the same point make a disc with an antialiased edge.
+priv fn dot(mut c: ui.canvas.Ctx, p: Pen, x: f32, y: f32, diameter: f32) {
+    line(mut c, Pen { weight: diameter, ..p }, x, y, x, y)
+}
+
+/// A frame between opposite corners with tangent bends of radius `r`.
+priv fn frame(
+    mut c: ui.canvas.Ctx,
+    p: Pen,
+    x: f32, y: f32,
+    u: f32, v: f32,
+    r: f32,
+) {
+    assert u - x >= 2.0 * r
+    assert v - y >= 2.0 * r
+    line(mut c, p, x + r, y, u - r, y)
+    bend(mut c, p, u - r, y, u, y, u, y + r)
+    line(mut c, p, u, y + r, u, v - r)
+    bend(mut c, p, u, v - r, u, v, u - r, v)
+    line(mut c, p, u - r, v, x + r, v)
+    bend(mut c, p, x + r, v, x, v, x, v - r)
+    line(mut c, p, x, v - r, x, y + r)
+    bend(mut c, p, x, y + r, x, y, x + r, y)
+}
+
+/// Fills between three points on the centre line. Strokes finish the outside edges.
+priv fn fill(
+    mut c: ui.canvas.Ctx,
+    p: Pen,
+    x: f32, y: f32,
+    a: f32, b: f32,
+    u: f32, v: f32,
+) {
+    c.tri_solid(point(p, x, y), point(p, a, b), point(p, u, v), p.ink, 0)
+}

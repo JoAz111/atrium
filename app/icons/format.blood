@@ -1,0 +1,57 @@
+/// The editor's letters are drawings, so their proportions and weight stay the same on every host.
+namespace app.icons
+
+/// A heavier stem and two different bowls keep the B upright.
+priv fn bold(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 2.6, ..pen }
+    line(mut c, Pen { weight: 3.0, ..p }, 7.1, 5.0, 7.1, 19.0)
+    line(mut c, p, 7.1, 5.0, 13.0, 5.0)
+    arc(mut c, p, 13.0, 8.3, 3.3, -90.0, 90.0)
+    line(mut c, p, 7.1, 11.6, 13.8, 11.6)
+    arc(mut c, p, 13.8, 15.3, 3.7, -90.0, 90.0)
+    line(mut c, p, 7.1, 19.0, 13.8, 19.0)
+}
+
+/// Long serifs make the leaning stem unmistakable at text size.
+priv fn italic(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 10.6, 4.5, 18.5, 4.5)
+    line(mut c, p, 5.5, 19.5, 13.4, 19.5)
+    line(mut c, Pen { weight: 2.2, ..p }, 14.6, 4.5, 9.4, 19.5)
+}
+
+/// The arms shorten to make room for the rule below.
+priv fn underline(mut c: ui.canvas.Ctx, p: Pen) {
+    let heavy = Pen { weight: 2.1, ..p }
+    line(mut c, heavy, 6.5, 3.4, 6.5, 10.6)
+    arc(mut c, heavy, 12.0, 10.6, 5.5, 0.0, 180.0)
+    line(mut c, heavy, 17.5, 3.4, 17.5, 10.6)
+    line(mut c, p, 5.5, 20.5, 18.5, 20.5)
+}
+
+/// A diagonal stroke links the two open ends.
+priv fn link(mut c: ui.canvas.Ctx, p: Pen) {
+    arc(mut c, p, 16.2, 7.8, 5.0, 205.0, 425.0)
+    arc(mut c, p, 7.8, 16.2, 5.0, 25.0, 245.0)
+    line(mut c, p, 9.1, 14.9, 14.9, 9.1)
+}
+
+/// Wide, round bullets give three miniature lines a clear left edge.
+priv fn bullets(mut c: ui.canvas.Ctx, p: Pen) {
+    for y in [5.5f32, 12.0, 18.5] {
+        dot(mut c, p, 3.8, y, 3.1)
+        line(mut c, p, 9.0, y, 21.0, y)
+    }
+}
+
+/// Two rows leave enough room to draw both numbers by hand.
+priv fn numbers(mut c: ui.canvas.Ctx, p: Pen) {
+    let thin = Pen { weight: 1.55, ..p }
+    line(mut c, thin, 3.2, 5.2, 5.0, 3.8)
+    line(mut c, thin, 5.0, 3.8, 5.0, 9.5)
+    bend(mut c, thin, 2.8, 15.2, 3.6, 13.4, 5.6, 14.2)
+    bend(mut c, thin, 5.6, 14.2, 7.5, 15.2, 5.4, 17.4)
+    line(mut c, thin, 5.4, 17.4, 2.8, 20.0)
+    line(mut c, thin, 2.8, 20.0, 6.8, 20.0)
+    line(mut c, p, 10.5, 6.8, 21.0, 6.8)
+    line(mut c, p, 10.5, 17.2, 21.0, 17.2)
+}

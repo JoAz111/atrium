@@ -1,0 +1,22 @@
+# Atrium icons
+
+Draw on a 24 × 24 grid, centred on (12, 12). The middle 20 units give the size in points.
+Let round shapes and tips run a little past the square; pull compact, heavy shapes in. Balance
+the area of ink around the centre, including the space inside a loop. The button owns its padding.
+
+Use a 1.75-unit stroke with round caps and joins. Open marks take a little more ink, crowded
+details a little less. Add up to 0.13 pt below 20 pt; keep at least 1.08 pt. Leave two units of
+air between independent strokes where possible. Give frames 3-unit corners, small folds 1–2.
+The soft dip of the flap and the round dot come from the logo.
+
+Fill inside the same outline so a selection never jumps. Leave holes transparent. Check a change
+first at 13 and 15 points beside the other icons, on both grounds, then at 18, 20 and 40.
+
+Use `symbol` for a window mark, or `Face` for a button with a spoken label. Each drawing gets one
+static canvas, including in a scrolling row. Blood clips its strokes to the row's ancestors and
+multiplies the tint by their opacity. It needs no files, texture uploads or cache by colour and
+scale. Keep the leaf present through a fade: exit ghosts only retain text and native icons.
+
+`blood run scenarios.main -- --specimens --update` writes the sheets in `goldens/window/`.
+Read them before committing. `blood bench tools/scenarios/bench.blood` measures the cost of
+declaring the drawings, excluding layout and presentation.

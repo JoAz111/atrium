@@ -1,0 +1,95 @@
+/// Navigation and commands. The light, open shapes need more ink than a closed outline.
+namespace app.icons
+
+/// (x,y) points towards the tip. Across it the two arms sit equidistant from the centre.
+priv fn chevron(mut c: ui.canvas.Ctx, pen: Pen, x: f32, y: f32) {
+    let p = Pen { weight: 2.15, ..pen }
+    let (u, v) = (12.0 - 3.3 * x, 12.0 - 3.3 * y)
+    for d in [-6.8f32, 6.8] {
+        line(mut c, p, u + d * y, v + d * x, 12.0 + 3.5 * x, 12.0 + 3.5 * y)
+    }
+}
+
+/// The diagonal ends stay inside the box of the four chevrons.
+priv fn close(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 2.05, ..pen }
+    line(mut c, p, 5.7, 5.7, 18.3, 18.3)
+    line(mut c, p, 5.7, 18.3, 18.3, 5.7)
+}
+
+/// The cross is negative space. Four wedges tucked inside a thick ring let the field show through.
+priv fn clear(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, Pen { weight: 4.6, ..p }, 12.0, 12.0, 7.9)
+    for side in [p, Pen { mirror: true, ..p }] {
+        fill(mut c, side, 10.5, 12.0, 5.5, 7.0, 5.5, 17.0)
+    }
+    fill(mut c, p, 12.0, 10.5, 7.0, 5.5, 17.0, 5.5)
+    fill(mut c, p, 12.0, 13.5, 7.0, 18.5, 17.0, 18.5)
+}
+
+/// A longer upstroke puts the heel slightly left of centre.
+priv fn check(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 2.25, ..pen }
+    line(mut c, p, 3.6, 12.2, 9.3, 17.8)
+    line(mut c, p, 9.3, 17.8, 20.6, 5.8)
+}
+
+/// The dots need to survive beside the small quoted-text label.
+priv fn more(mut c: ui.canvas.Ctx, p: Pen) {
+    for x in [4.5f32, 12.0, 19.5] { dot(mut c, p, x, 12.0, 3.9) }
+}
+
+/// A slightly wider span than the diagonals of Close.
+priv fn plus(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 2.2, ..pen }
+    line(mut c, p, 4.0, 12.0, 20.0, 12.0)
+    line(mut c, p, 12.0, 4.0, 12.0, 20.0)
+}
+
+/// Keep the two stems still and reverse the arrowheads.
+priv fn resize(mut c: ui.canvas.Ctx, p: Pen, inward: bool) {
+    for d in [-1.0f32, 1.0] {
+        let end = 12.0 + d * 8.0
+        let near = 12.0 + d * 2.1
+        let (x, y) = if inward { (near, end) } else { (end, near) }
+        line(mut c, p, near, near, end, end)
+        line(mut c, p, x, x, x, y)
+        line(mut c, p, x, x, y, x)
+    }
+}
+
+/// The return path distinguishes undo from a reply.
+priv fn undo(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 8.0, 3.5, 3.0, 8.5)
+    line(mut c, p, 3.0, 8.5, 8.0, 13.5)
+    line(mut c, p, 3.0, 8.5, 15.2, 8.5)
+    arc(mut c, p, 15.2, 14.0, 5.5, -90.0, 90.0)
+    line(mut c, p, 15.2, 19.5, 9.0, 19.5)
+}
+
+/// One continuous sweep with an open counter and a single arrowhead.
+priv fn refresh(mut c: ui.canvas.Ctx, p: Pen) {
+    arc(mut c, p, 12.0, 12.0, 8.4, 20.0, 340.0)
+    line(mut c, p, 20.0, 9.2, 20.0, 3.7)
+    line(mut c, p, 20.0, 9.2, 14.5, 9.2)
+}
+
+/// Reuses the compose sheet, with the arrow clear of its corner.
+priv fn external_link(mut c: ui.canvas.Ctx, p: Pen) {
+    sheet(mut c, p)
+    line(mut c, p, 10.2, 13.8, 21.0, 3.0)
+    line(mut c, p, 14.8, 3.0, 21.0, 3.0)
+    line(mut c, p, 21.0, 3.0, 21.0, 9.2)
+}
+
+/// An arrow through an open door.
+priv fn sign_out(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 12.0, 3.0, 6.0, 3.0)
+    bend(mut c, p, 6.0, 3.0, 3.0, 3.0, 3.0, 6.0)
+    line(mut c, p, 3.0, 6.0, 3.0, 18.0)
+    bend(mut c, p, 3.0, 18.0, 3.0, 21.0, 6.0, 21.0)
+    line(mut c, p, 6.0, 21.0, 12.0, 21.0)
+    line(mut c, p, 10.0, 12.0, 21.5, 12.0)
+    line(mut c, p, 16.7, 7.2, 21.5, 12.0)
+    line(mut c, p, 16.7, 16.8, 21.5, 12.0)
+}

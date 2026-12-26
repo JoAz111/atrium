@@ -1,0 +1,100 @@
+/// Atrium's marks. The same enumeration names the drawings in the window and on the specimen.
+namespace app.icons
+
+@derive(Copy, std.Name, std.Variants)
+pub enum Icon {
+    Inbox, InboxSelected, Snoozed, Sent, Star, Starred, Archive, Drafts, Spam, Warning, Trash,
+    Search, Compose, Attachment, Reply, ReplyAll, Forward, Unread, Read, MarkUnread, Save,
+    Left, Right, Down, Up, Close, Clear, Check, More, Plus, Enlarge, Shrink,
+    Bold, Italic, Underline, Link, Bullets, Numbers, Undo, Refresh, ExternalLink, SignOut,
+    Calendar, Bell, BellOff, Gear, Tag, Person, People, Filter, Folder, Shield, Sidebar, Moon,
+    Sun, VideoCamera, MapPin, Image, File, Eye, EyeOff,
+}
+
+/// A single leaf, even for a complex drawing. Its description stays on the canvas so a scenario
+/// can locate the drawing independently of the button that owns its spoken label.
+pub fn draw(
+    mut v: ui.View<core.state.Msg>,
+    key: str,
+    icon: Icon,
+    side: f32,
+    size: f32,
+    ink: ui.Color,
+) {
+    assert size > 0.0
+    assert size <= side
+    let pen = Pen { middle: side / 2.0, step: size / 20.0, ink }
+    v.canvas_static(key, ui.Size { w: side, h: side }) { mut c =>
+        paint(mut c, pen, icon)
+        assert c.dropped() == 0
+        assert c.len() > 0
+    }
+    v.describe(0, icon.name())
+}
+
+/// Every new meaning needs a drawing. Pairs share their geometry so they register exactly.
+priv fn paint(mut c: ui.canvas.Ctx, p: Pen, icon: Icon) {
+    match icon {
+        .Inbox => inbox(mut c, p, false)
+        .InboxSelected => inbox(mut c, p, true)
+        .Snoozed => snoozed(mut c, p)
+        .Sent => sent(mut c, p)
+        .Star => star(mut c, p, false)
+        .Starred => star(mut c, p, true)
+        .Archive => archive(mut c, p)
+        .Drafts => drafts(mut c, p)
+        .Spam => spam(mut c, p)
+        .Warning => warning(mut c, p)
+        .Trash => trash(mut c, p)
+        .Search => search(mut c, p)
+        .Compose => compose(mut c, p)
+        .Attachment => attachment(mut c, p)
+        .Reply => reply(mut c, p, false)
+        .ReplyAll => reply(mut c, p, true)
+        .Forward => reply(mut c, Pen { mirror: true, ..p }, false)
+        .Unread => unread(mut c, p)
+        .Read => read(mut c, p)
+        .MarkUnread => mark_unread(mut c, p)
+        .Save => save(mut c, p)
+        .Left => chevron(mut c, p, -1.0, 0.0)
+        .Right => chevron(mut c, p, 1.0, 0.0)
+        .Down => chevron(mut c, p, 0.0, 1.0)
+        .Up => chevron(mut c, p, 0.0, -1.0)
+        .Close => close(mut c, p)
+        .Clear => clear(mut c, p)
+        .Check => check(mut c, p)
+        .More => more(mut c, p)
+        .Plus => plus(mut c, p)
+        .Enlarge => resize(mut c, p, false)
+        .Shrink => resize(mut c, p, true)
+        .Bold => bold(mut c, p)
+        .Italic => italic(mut c, p)
+        .Underline => underline(mut c, p)
+        .Link => link(mut c, p)
+        .Bullets => bullets(mut c, p)
+        .Numbers => numbers(mut c, p)
+        .Undo => undo(mut c, p)
+        .Refresh => refresh(mut c, p)
+        .ExternalLink => external_link(mut c, p)
+        .SignOut => sign_out(mut c, p)
+        .Calendar => calendar(mut c, p)
+        .Bell => bell(mut c, p, false)
+        .BellOff => bell(mut c, p, true)
+        .Gear => gear(mut c, p)
+        .Tag => tag(mut c, p)
+        .Person => person(mut c, p)
+        .People => people(mut c, p)
+        .Filter => filter(mut c, p)
+        .Folder => folder(mut c, p)
+        .Shield => shield(mut c, p)
+        .Sidebar => sidebar(mut c, p)
+        .Moon => moon(mut c, p)
+        .Sun => sun(mut c, p)
+        .VideoCamera => video_camera(mut c, p)
+        .MapPin => map_pin(mut c, p)
+        .Image => image(mut c, p)
+        .File => file(mut c, p)
+        .Eye => eye(mut c, p, false)
+        .EyeOff => eye(mut c, p, true)
+    }
+}

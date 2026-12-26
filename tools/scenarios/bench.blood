@@ -1,0 +1,20 @@
+/// Cost of building a window's worth of drawings, separate from layout and presentation.
+namespace scenarios
+
+/// Repeat the whole family in declaration order, as single leaves in a warm window.
+pub fn bench_icons(mut b: std.perf.Bencher) -> u64 {
+    let v = ui.View.new<core.state.Msg>(4_096, app.window.WIDTH, app.window.HEIGHT)
+    let all = app.icons.Icon.values()
+    let keys = ["icon$i" for i in 0..100]
+    let ink = app.look.LIGHT.text_second.color()
+    let count: u64 = 0
+    // Ends: the benchmark's sample budget runs out.
+    while b.step() {
+        v.begin()
+        for i in 0..keys.len() {
+            app.icons.draw(mut v, keys[i], all[i % all.len()], 22.0, 15.0, ink)
+        }
+        count += v.decl.len() + v.decl.strokes.len() + v.decl.tris.len()
+    }
+    count
+}

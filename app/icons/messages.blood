@@ -1,0 +1,106 @@
+/// Mail actions. An open sheet takes a pencil or an outward arrow in the same corner.
+namespace app.icons
+
+/// A heavy, short handle balances the loop of the lens.
+priv fn search(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 10.4, 10.4, 7.4)
+    line(mut c, Pen { weight: 2.3, ..p }, 15.8, 15.8, 21.0, 21.0)
+}
+
+/// Leaves the upper right free for a tool projecting beyond the sheet.
+priv fn sheet(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 11.5, 4.5, 6.5, 4.5)
+    bend(mut c, p, 6.5, 4.5, 3.0, 4.5, 3.0, 8.0)
+    line(mut c, p, 3.0, 8.0, 3.0, 17.5)
+    bend(mut c, p, 3.0, 17.5, 3.0, 21.0, 6.5, 21.0)
+    line(mut c, p, 6.5, 21.0, 16.0, 21.0)
+    bend(mut c, p, 16.0, 21.0, 19.5, 21.0, 19.5, 17.5)
+    line(mut c, p, 19.5, 17.5, 19.5, 12.5)
+}
+
+/// A hollow pencil with a dark nib pointing into the page.
+priv fn compose(mut c: ui.canvas.Ctx, p: Pen) {
+    sheet(mut c, p)
+    line(mut c, p, 9.8, 11.5, 18.2, 3.1)
+    bend(mut c, p, 18.2, 3.1, 19.6, 1.7, 21.0, 3.1)
+    bend(mut c, p, 21.0, 3.1, 22.4, 4.5, 21.0, 5.9)
+    line(mut c, p, 21.0, 5.9, 12.6, 14.3)
+    line(mut c, p, 12.6, 14.3, 8.5, 15.6)
+    line(mut c, p, 8.5, 15.6, 9.8, 11.5)
+    fill(mut c, p, 9.8, 11.5, 8.5, 15.6, 12.6, 14.3)
+}
+
+/// Three concentric turns of wire on a diagonal with a free end inside.
+priv fn attachment(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.55, ..pen }
+    line(mut c, p, 21.2, 11.2, 12.0, 20.4)
+    arc(mut c, p, 7.9, 16.3, 5.8, 45.0, 225.0)
+    line(mut c, p, 3.8, 12.2, 12.9, 3.1)
+    arc(mut c, p, 15.6, 5.8, 3.85, 225.0, 405.0)
+    line(mut c, p, 18.3, 8.5, 10.4, 16.4)
+    arc(mut c, p, 9.05, 15.05, 1.92, 45.0, 225.0)
+    line(mut c, p, 7.7, 13.7, 14.2, 7.2)
+}
+
+/// Shortens the stem to make room for the second head. Forward uses a reflected pen.
+priv fn reply(mut c: ui.canvas.Ctx, p: Pen, all: bool) {
+    let nose: f32 = if all { 8.5 } else { 3.0 }
+    let head = Pen { weight: 2.1, ..p }
+    if all {
+        line(mut c, head, 7.4, 4.9, 2.0, 10.5)
+        line(mut c, head, 2.0, 10.5, 7.4, 16.1)
+    }
+    line(mut c, head, nose + 5.6, 4.9, nose, 10.5)
+    line(mut c, head, nose, 10.5, nose + 5.6, 16.1)
+    line(mut c, head, nose, 10.5, 13.0, 10.5)
+    bend(mut c, head, 13.0, 10.5, 21.5, 10.5, 21.5, 19.2)
+}
+
+/// The logo's fold, with room for a badge at the right.
+priv fn flap(mut c: ui.canvas.Ctx, p: Pen, badge: bool) {
+    line(mut c, p, 3.4, 6.5, 10.3, 11.9)
+    bend(mut c, p, 10.3, 11.9, 12.0, 13.3, 13.7, 11.9)
+    if badge {
+        line(mut c, p, 13.7, 11.9, 15.9, 10.2)
+    } else { line(mut c, p, 13.7, 11.9, 20.6, 6.5) }
+}
+
+/// A sealed envelope with a low, curved fold.
+priv fn unread(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.0, 5.0, 22.0, 19.0, 3.0)
+    flap(mut c, p, false)
+}
+
+/// The lifted flap changes the silhouette, even when the tint stays the same.
+priv fn read(mut c: ui.canvas.Ctx, p: Pen) {
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 10.3, 3.0, 2.5, 8.5)
+        line(mut c, side, 2.5, 8.5, 2.5, 17.7)
+        bend(mut c, side, 2.5, 17.7, 2.5, 20.7, 5.5, 20.7)
+        line(mut c, side, 2.5, 8.5, 10.3, 13.8)
+    }
+    bend(mut c, p, 10.3, 3.0, 12.0, 1.8, 13.7, 3.0)
+    bend(mut c, p, 10.3, 13.8, 12.0, 15.0, 13.7, 13.8)
+    line(mut c, p, 5.5, 20.7, 18.5, 20.7)
+}
+
+/// The unread dot interrupts the outline, leaving clear air around it.
+priv fn mark_unread(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 13.5, 5.0, 5.0, 5.0)
+    bend(mut c, p, 5.0, 5.0, 2.0, 5.0, 2.0, 8.0)
+    line(mut c, p, 2.0, 8.0, 2.0, 16.0)
+    bend(mut c, p, 2.0, 16.0, 2.0, 19.0, 5.0, 19.0)
+    line(mut c, p, 5.0, 19.0, 19.0, 19.0)
+    bend(mut c, p, 19.0, 19.0, 22.0, 19.0, 22.0, 16.0)
+    line(mut c, p, 22.0, 16.0, 22.0, 11.0)
+    flap(mut c, p, true)
+    dot(mut c, p, 19.7, 5.2, 6.0)
+}
+
+/// A separate baseline distinguishes saving from opening a menu.
+priv fn save(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 12.0, 2.8, 12.0, 15.8)
+    line(mut c, p, 6.5, 10.6, 12.0, 16.0)
+    line(mut c, p, 17.5, 10.6, 12.0, 16.0)
+    line(mut c, p, 4.0, 20.5, 20.0, 20.5)
+}

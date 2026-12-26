@@ -1,0 +1,101 @@
+/// A type specimen for the drawings, through the same window and renderer as the mail.
+namespace scenarios
+
+priv const SIZES: [u64; 5] = [13, 15, 18, 20, 40]
+priv const COLUMNS: u64 = 3
+priv const GUTTER: f32 = 26.0
+priv const NAME_WIDTH: f32 = 108.0
+priv const ROW_HEIGHT: f32 = 52.0
+
+/// Each backing scale gets its own known answer. A larger screenshot cannot test small strokes.
+priv fn specimens(update: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env } fails {
+    std.sys.IoError, Wrong
+} {
+    for scale in [ui.BackingScale.Scale1x, .Retina2x] {
+        let density = if scale is .Scale1x { "1x" } else { "2x" }
+        specimen(app.look.LIGHT, scale, "icons-light-$density", update)?
+        specimen(app.look.DARK, scale, "icons-dark-$density", update)?
+    }
+}
+
+/// A row has one box per size; the tallest drawing has room for its optical overshoot.
+priv fn cell(size: u64) -> f32 { if size == 40 { ROW_HEIGHT } else { 40.0 } }
+
+/// Round up so adding a case always leaves room for it.
+priv fn rows() -> u64 { (app.icons.Icon.count() + COLUMNS - 1) / COLUMNS }
+
+/// Allow the first frames to resolve system type, then save just the last frame.
+priv fn specimen(
+    look: app.look.Palette,
+    scale: ui.BackingScale,
+    name: str,
+    update: bool,
+) needs { ui.WindowHost, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, Wrong } {
+    let column = NAME_WIDTH
+    for size in SIZES { column += cell(size) }
+    let dimensions = ui.app.Size {
+        w: (column + GUTTER) * COLUMNS.to_f32() + GUTTER,
+        h: 2.0 * GUTTER + rows().to_f32() * ROW_HEIGHT + 32.0,
+    }
+    let spec = ui.app.WindowSpec {
+        kind: .Standard { initial_size: dimensions, visible: false },
+        theme: if look.is_dark { .Dark } else { .Light },
+        capacity: 4_096,
+        motion: .Instant,
+    }
+    let runner = ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(scale)
+    defer runner.close()
+    let icons = app.icons.Icon.values()
+    for _ in 0..3 {
+        runner.wake_now()
+        runner.invalidate(ui.app.MAIN)
+        let _ = runner.next(
+            mut icons,
+            { _, mut sh => sh.window_with(ui.app.MAIN, name, spec) },
+            { _, all, mut v => show_icons(mut v, look, all, column) },
+            { mut _, move _, mut _ => () },
+        )
+    }
+    let path = destination(name, update)
+    let saved = false
+    let _ = runner.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }
+    if !saved { fail Wrong { why: "cannot save the off-screen specimen to $path" } }
+    if !update { compare_picture(name, path)? }
+}
+
+/// Sizes align across all columns. The names come from the enum, including unused drawings.
+priv fn show_icons(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    all: Vec<app.icons.Icon>,
+    column: f32,
+) {
+    let base = v.style(ui.Style { bg: .Some(look.ground.color()) })
+    let text = v.style(ui.Style {
+        font: ui.Font.sized(12.0, app.look.REGULAR), color: .Some(look.text_second.color()),
+    })
+    let number = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, app.look.SEMIBOLD, .Center), color: .Some(look.text.color()),
+    })
+    let box = ui.Box { h: .Fill, gap: GUTTER, pad: ui.Insets.all(GUTTER), style: base }
+    v.row("icons", box) { mut v =>
+        for i in 0..COLUMNS {
+            v.col_ix(i, ui.Box { w: .Fixed(column) }) { mut v =>
+                v.row("sizes", ui.Box { h: .Fixed(32.0), align: .Center }) { mut v =>
+                    v.text_box("title", "Atrium  /  pt", .Fixed(NAME_WIDTH), .Hug, text)
+                    for n in SIZES { v.text_box("$n", "$n", .Fixed(cell(n)), .Hug, number) }
+                }
+                for j in i * rows()..std.num.min((i + 1) * rows(), all.len()) {
+                    let icon = all[j]
+                    v.row_ix(j, ui.Box { h: .Fixed(ROW_HEIGHT), align: .Center }) { mut v =>
+                        v.text_box("name", icon.name(), .Fixed(NAME_WIDTH), .Hug, text)
+                        for n in SIZES {
+                            let ink = look.text.color()
+                            app.icons.draw(mut v, "$n", icon, cell(n), n.to_f32(), ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

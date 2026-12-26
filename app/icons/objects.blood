@@ -1,0 +1,196 @@
+/// People, places and objects. Repeated details are kept broad enough for the small sizes.
+namespace app.icons
+
+/// One marked day below the binding.
+priv fn calendar(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 3.0, 4.8, 21.0, 21.0, 3.0)
+    line(mut c, p, 3.0, 9.8, 21.0, 9.8)
+    line(mut c, p, 8.0, 2.5, 8.0, 6.5)
+    line(mut c, p, 16.0, 2.5, 16.0, 6.5)
+    dot(mut c, p, 8.2, 15.0, 3.0)
+}
+
+/// A flared bell with a swinging clapper. A gap above the slash keeps the muted version open.
+priv fn bell(mut c: ui.canvas.Ctx, p: Pen, off: bool) {
+    if off {
+        line(mut c, p, 3.0, 3.0, 21.0, 21.0)
+        arc(mut c, p, 12.0, 9.2, 6.3, -119.0, 0.0)
+        arc(mut c, p, 12.0, 9.2, 6.3, 180.0, 200.0)
+        bend(mut c, p, 18.3, 9.2, 18.4, 12.5, 19.4, 14.1)
+        line(mut c, p, 4.0, 17.0, 17.0, 17.0)
+    } else {
+        arc(mut c, p, 12.0, 9.2, 6.3, 180.0, 360.0)
+        bend(mut c, p, 18.3, 9.2, 18.5, 13.0, 20.7, 15.6)
+        bend(mut c, p, 20.7, 15.6, 21.8, 17.0, 20.0, 17.0)
+        line(mut c, p, 4.0, 17.0, 20.0, 17.0)
+    }
+    bend(mut c, p, 5.7, 9.2, 5.5, 13.0, 3.3, 15.6)
+    bend(mut c, p, 3.3, 15.6, 2.2, 17.0, 4.0, 17.0)
+    bend(mut c, p, 9.7, 20.4, 12.0, 22.6, 14.3, 20.4)
+}
+
+/// Six blunt teeth and curved roots leave room around the hub.
+priv fn gear(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.65, ..pen }
+    let centre = point(p, 12.0, 12.0)
+    let a = point(p, 9.3, 4.7)
+    let b = point(p, 10.2, 2.3)
+    let d = point(p, 13.8, 2.3)
+    let e = point(p, 14.7, 4.7)
+    let root = point(p, 15.5, 6.0)
+    let turn = std.f32.PI / 3.0
+    let st = stroke(p)
+    for i in 0..6 {
+        let t = i.to_f32() * turn
+        c.line(a.rotate(centre, t), b.rotate(centre, t), st)
+        c.line(b.rotate(centre, t), d.rotate(centre, t), st)
+        c.line(d.rotate(centre, t), e.rotate(centre, t), st)
+        c.quad_bezier(e.rotate(centre, t), root.rotate(centre, t), a.rotate(centre, t + turn), st)
+    }
+    ring(mut c, p, 12.0, 12.0, 3.1)
+}
+
+/// A sloping tag with a punched hole near its square shoulder.
+priv fn tag(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 5.5, 3.0, 12.2, 3.0)
+    line(mut c, p, 12.2, 3.0, 20.6, 11.4)
+    bend(mut c, p, 20.6, 11.4, 22.3, 13.1, 20.6, 14.8)
+    line(mut c, p, 20.6, 14.8, 14.8, 20.6)
+    bend(mut c, p, 14.8, 20.6, 13.1, 22.3, 11.4, 20.6)
+    line(mut c, p, 11.4, 20.6, 3.0, 12.2)
+    line(mut c, p, 3.0, 12.2, 3.0, 5.5)
+    bend(mut c, p, 3.0, 5.5, 3.0, 3.0, 5.5, 3.0)
+    dot(mut c, p, 8.0, 8.0, 3.0)
+}
+
+/// A floating circle and an open pair of shoulders.
+priv fn person(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 12.0, 7.0, 4.3)
+    bend(mut c, p, 4.0, 21.0, 4.8, 14.8, 12.0, 14.8)
+    bend(mut c, p, 12.0, 14.8, 19.2, 14.8, 20.0, 21.0)
+}
+
+/// The second figure peeks from behind the first without touching its outline.
+priv fn people(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 8.7, 8.0, 3.9)
+    bend(mut c, p, 2.0, 20.0, 2.7, 15.0, 8.7, 15.0)
+    bend(mut c, p, 8.7, 15.0, 14.7, 15.0, 15.4, 20.0)
+    arc(mut c, p, 15.7, 8.0, 3.6, -90.0, 85.0)
+    bend(mut c, p, 17.5, 15.0, 21.3, 15.5, 22.0, 19.4)
+}
+
+/// Three descending measures, each ending in a round cap.
+priv fn filter(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 2.1, ..pen }
+    line(mut c, p, 2.5, 5.7, 21.5, 5.7)
+    line(mut c, p, 6.0, 12.0, 18.0, 12.0)
+    line(mut c, p, 9.6, 18.3, 14.4, 18.3)
+}
+
+/// A raised tab with a rounded transition into the top edge.
+priv fn folder(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 5.0, 4.0, 9.0, 4.0)
+    bend(mut c, p, 9.0, 4.0, 10.0, 4.0, 10.8, 5.0)
+    line(mut c, p, 10.8, 5.0, 12.4, 6.8)
+    line(mut c, p, 12.4, 6.8, 19.0, 6.8)
+    bend(mut c, p, 19.0, 6.8, 22.0, 6.8, 22.0, 9.8)
+    line(mut c, p, 22.0, 9.8, 22.0, 17.0)
+    bend(mut c, p, 22.0, 17.0, 22.0, 20.0, 19.0, 20.0)
+    line(mut c, p, 19.0, 20.0, 5.0, 20.0)
+    bend(mut c, p, 5.0, 20.0, 2.0, 20.0, 2.0, 17.0)
+    line(mut c, p, 2.0, 17.0, 2.0, 7.0)
+    bend(mut c, p, 2.0, 7.0, 2.0, 4.0, 5.0, 4.0)
+}
+
+/// The two halves meet at the same high and low points.
+priv fn shield(mut c: ui.canvas.Ctx, p: Pen) {
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 12.0, 2.4, 8.5, 4.5, 3.6, 5.5)
+        line(mut c, side, 3.6, 5.5, 3.6, 10.0)
+        bend(mut c, side, 3.6, 10.0, 3.6, 17.5, 12.0, 21.7)
+    }
+}
+
+/// A single partition suggests the two panes of the window.
+priv fn sidebar(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.0, 4.0, 22.0, 20.0, 3.0)
+    line(mut c, p, 9.0, 4.0, 9.0, 20.0)
+}
+
+/// A broad crescent with the tips aligned diagonally.
+priv fn moon(mut c: ui.canvas.Ctx, p: Pen) {
+    arc(mut c, p, 12.0, 12.0, 9.0, 12.0, 258.0)
+    bend(mut c, p, 10.1, 3.2, 8.5, 8.0, 12.2, 11.8)
+    bend(mut c, p, 12.2, 11.8, 16.0, 15.5, 20.8, 13.9)
+}
+
+/// Short rays leave a gap around the disc.
+priv fn sun(mut c: ui.canvas.Ctx, p: Pen) {
+    ring(mut c, p, 12.0, 12.0, 4.9)
+    let centre = point(p, 12.0, 12.0)
+    for i in 0..8 {
+        let t = i.to_f32() * std.f32.PI / 4.0
+        let a = point(p, 12.0, 3.7).rotate(centre, t)
+        let b = point(p, 12.0, 1.6).rotate(centre, t)
+        c.line(a, b, stroke(p))
+    }
+}
+
+/// A broad viewfinder with a flared lens on the right.
+priv fn video_camera(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.0, 5.5, 15.5, 18.5, 3.0)
+    line(mut c, p, 15.5, 10.0, 22.0, 6.4)
+    line(mut c, p, 22.0, 6.4, 22.0, 17.6)
+    line(mut c, p, 22.0, 17.6, 15.5, 14.0)
+}
+
+/// A dot locates the centre of the rounded head.
+priv fn map_pin(mut c: ui.canvas.Ctx, p: Pen) {
+    arc(mut c, p, 12.0, 9.5, 7.3, 180.0, 360.0)
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 4.7, 9.5, 4.7, 14.5, 12.0, 21.8)
+    }
+    dot(mut c, p, 12.0, 9.5, 5.1)
+}
+
+/// A sun above a single ridge, keeping the small frame airy.
+priv fn image(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.5, 4.0, 21.5, 20.0, 3.0)
+    dot(mut c, p, 8.0, 9.1, 3.4)
+    line(mut c, p, 6.0, 20.0, 14.2, 11.8)
+    bend(mut c, p, 14.2, 11.8, 15.5, 10.5, 16.8, 11.8)
+    line(mut c, p, 16.8, 11.8, 21.5, 16.5)
+}
+
+/// A plain sheet with a folded corner.
+priv fn file(mut c: ui.canvas.Ctx, p: Pen) {
+    line(mut c, p, 7.5, 2.5, 13.0, 2.5)
+    line(mut c, p, 13.0, 2.5, 19.5, 9.0)
+    line(mut c, p, 19.5, 9.0, 19.5, 18.5)
+    bend(mut c, p, 19.5, 18.5, 19.5, 21.5, 16.5, 21.5)
+    line(mut c, p, 16.5, 21.5, 7.5, 21.5)
+    bend(mut c, p, 7.5, 21.5, 4.5, 21.5, 4.5, 18.5)
+    line(mut c, p, 4.5, 18.5, 4.5, 5.5)
+    bend(mut c, p, 4.5, 5.5, 4.5, 2.5, 7.5, 2.5)
+    line(mut c, p, 13.0, 2.5, 13.0, 7.0)
+    bend(mut c, p, 13.0, 7.0, 13.0, 9.0, 15.0, 9.0)
+    line(mut c, p, 15.0, 9.0, 19.5, 9.0)
+}
+
+/// Interrupt the lids on either side of the slash rather than crowd the pupil.
+priv fn eye(mut c: ui.canvas.Ctx, p: Pen, off: bool) {
+    if off {
+        line(mut c, p, 3.0, 3.0, 21.0, 21.0)
+        bend(mut c, p, 10.2, 5.7, 17.3, 4.3, 22.0, 12.0)
+        bend(mut c, p, 22.0, 12.0, 20.7, 14.0, 19.4, 15.2)
+        bend(mut c, p, 6.9, 6.9, 4.1, 8.3, 2.0, 12.0)
+        bend(mut c, p, 2.0, 12.0, 8.0, 21.1, 16.8, 16.8)
+        arc(mut c, p, 12.0, 12.0, 3.1, 45.0, 225.0)
+        return
+    }
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 2.0, 12.0, 6.2, 5.5, 12.0, 5.5)
+        bend(mut c, side, 2.0, 12.0, 6.2, 18.5, 12.0, 18.5)
+    }
+    ring(mut c, p, 12.0, 12.0, 3.0)
+}
