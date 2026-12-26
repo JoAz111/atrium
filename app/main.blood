@@ -1,0 +1,41 @@
+/// Atrium, a mail app. Until there is a sign-in, it shows an invented account.
+namespace app
+
+/// Atrium, a mail app for macOS, Windows and Linux.
+@derive(cli.Command, Copy)
+@cli.Command(name: "atrium")
+priv struct Options {
+    @cli.Command(help: "Dark, whatever the system says")
+    dark: bool,
+    @cli.Command(help: "Light, whatever the system says")
+    light: bool,
+}
+
+priv fn look_for(o: Options) -> app.look.Palette needs { std.sys.Process } {
+    if o.light { return app.look.LIGHT }
+    if o.dark || app.platform.is_dark() { app.look.DARK } else { app.look.LIGHT }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let o = try { cli.parse<Options>(std.os.args())? } catch { u => return cli.report(u) }
+        let box = app.demo.open_box()
+        defer std.sync.Channel.release(move box)
+        let desk = app.view.Desk {
+            state: core.state.State.start(core.day.Minute(app.demo.NOW)),
+            look: look_for(o),
+            has_glass: app.platform.has_glass(),
+        }
+        let r = ui.app.Runner.open<ui.app.Main, core.state.Msg>()
+        defer r.close()
+        provide { app.Outside.Demo(box) } {
+            // Ends: when the window closes.
+            while app.window.turn(mut desk, mut r) {}
+        }
+        if r.has_open_error(ui.app.MAIN) {
+            std.sys.Stdio.eprintln("atrium: the system did not open a window")
+            return 2
+        }
+        0
+    }
+}

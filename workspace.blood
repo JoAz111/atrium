@@ -1,5 +1,5 @@
 /// The email reader, and the tools that hold the repository to our rules and its known answers.
 Workspace {
-    members: ["reader", "tools/check", "tools/goldens"]
+    members: ["app", "core", "reader", "tools/check", "tools/goldens", "tools/scenarios"]
     toolchain: "0.0.23"
 }

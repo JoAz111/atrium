@@ -1,0 +1,72 @@
+press tab
+look
+    selected: Dinner next Thursday?
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    15 Dec
+    Nora Ellis | Dinner next Thursday? | — I booked the quiet table by the window for 8:00. | 15 Dec | star
+    14 Dec
+    Mika Tan | 日本語の最終レビュー | — 設定画面と返信フローの翻訳を確認しました。 | Team | paperclip | 14 Dec | star
+press shift+tab
+press shift+tab
+look
+    selected: Re: Exported messages have extra spacing
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    14 Dec
+    S | Support Queue | Re: Exported messages have extra spacing | — The customer added a screen… | User feedback | paperclip | 14 Dec | star
+click Team
+look
+    selected: A cleaner pass on the onboarding motion
+    Team
+    Today | Sun, 20 Dec
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    14 Dec
+    Buildkite | main is green · build 1842 | — All 1,692 tests passed in 7 minutes 31 seconds. | Team | 14 Dec | star
+    Mika Tan | 日本語の最終レビュー | — 設定画面と返信フローの翻訳を確認しました。 | Team | paperclip | 14 Dec | star
+press enter
+look
+    selected: A cleaner pass on the onboarding motion
+    chevron.left | Team | star | archivebox | envelope | trash
+    A cleaner pass on the onboarding motion
+    Jonah Williams | jonah@fieldwork.example
+    20 Dec at 10:00
+    to Me
+    Kept the rhythm, removed the visual noise, and exported the final desktop…
+    Jonah
+press escape
+press cmd+s
+look
+    selected: A cleaner pass on the onboarding motion
+    Team
+    Today | Sun, 20 Dec
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise, and exported the final desktop… | Team | paperclip | 10:00 | star
+    14 Dec
+    Buildkite | main is green · build 1842 | — All 1,692 tests passed in 7 minutes 31 seconds. | Team | 14 Dec | star
+    Mika Tan | 日本語の最終レビュー | — 設定画面と返信フローの翻訳を確認しました。 | Team | paperclip | 14 Dec | star
+press g
+press j
+press g
+press a
+look
+    selected: The launch plan is ready for Friday
+    All Mail
+    Today | Sun, 20 Dec
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero screenshots. Two decisions… | Projects | paperclip | 12:00 | star
+    Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout from In Progress to Ready. | Notifications | 11:30 | star
+    Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this version.” | User feedback | 11:00 | star
+    Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account tomorrow. | Receipts | 10:30 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise, and exported the final desktop… | Team | paperclip | 10:00 | star
+    Alex Chen | Re: SwiftMail beta feedback | — Thanks for the detailed notes — I’ve filed the font sizing issue and will have… | 9:42 | star
+    Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the keyboard flow. | 9:30 | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in example/swiftmail. | 9:00 | star
+    Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
+    Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on support until noon? | Projects | paperclip | 7:30 | star
+    Yesterday | Sat, 19 Dec
+    Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel more confident. | 17:30 | star
+    Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
+    Dropbox | Maya shared “Launch Assets” with you | — The folder contains the final app screenshots, wordmark, and press kit. | 16:30 | star
+    Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
+    Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
+    Maya Patel | Re: Design review for v0.8 | — The sidebar layout looks great — only one comment on icon weight in the… | paperclip | 15:05 | star
+    The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
+    S

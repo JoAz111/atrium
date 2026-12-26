@@ -1,0 +1,114 @@
+/// Plays one script. Each line is a step:
+///
+///     dark            the first line may say this
+///     press cmd+s     a key, as a keyboard sends it
+///     click 2 Star    the second thing from the top that says so
+///     hover Stripe
+///     look            writes down what can be seen beside the sidebar
+///     look side       writes down the sidebar
+///     picture NAME    compares the window with `NAME.png`
+namespace scenarios
+
+/// A script that asks for something that is not there, or a picture that changed.
+@derive(Show)
+priv struct Wrong { why: str }
+
+/// The window settles within this many turns after each step.
+priv const TURNS_COUNT: u64 = 5
+
+priv struct Stage {
+    desk: app.view.Desk
+    runner: ui.app.Runner<ui.app.Main, core.state.Msg>
+}
+
+priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str needs {
+    std.sys.Env, std.sys.Fs, ui.WindowHost
+} fails { std.sys.IoError, Wrong } {
+    let is_dark = script.starts_with("dark\n")
+    let box = app.demo.open_box()
+    defer std.sync.Channel.release(move box)
+    let stage = Stage {
+        desk: app.view.Desk {
+            state: core.state.State.start(core.day.Minute(app.demo.NOW)),
+            look: if is_dark { app.look.DARK } else { app.look.LIGHT },
+        },
+        runner: ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x),
+    }
+    defer stage.runner.close()
+    stage.runner.set_idle_wait_ms(1)
+    let out = ""
+    provide { app.Outside.Demo(box) } {
+        settle(mut stage)
+        if !stage.runner.is_open(ui.app.MAIN) { fail Wrong { why: "no window opened off screen" } }
+        for line in script.lines() {
+            let step = line.trim()
+            if step.is_empty() || step == "dark" { continue }
+            out.push("$step\n")
+            if step == "look" { out.push(look(mut stage, false)) } else if step == "look side" {
+                out.push(look(mut stage, true))
+            } else if step.starts_with("picture ") {
+                if has_pictures { picture(mut stage, step[8..step.len()].clone(), update)? }
+            } else { act(mut stage, path, step)? }
+            settle(mut stage)
+        }
+    }
+    out
+}
+
+priv fn settle(mut stage: Stage) needs { app.Outside, ui.WindowHost } {
+    for _ in 0..TURNS_COUNT {
+        stage.runner.wake_now()
+        let _ = app.window.turn(mut stage.desk, mut stage.runner)
+    }
+}
+
+/// Sends one input to the window the way the system does.
+priv fn act(mut stage: Stage, path: str, step: str) needs { ui.WindowHost } fails { Wrong } {
+    let at = step.find(" ") ?? step.len()
+    let verb = step[0..at].clone()
+    let rest = step[at..step.len()].trim().clone()
+    if verb == "press" { return press(mut stage, rest)? }
+    if verb != "click" && verb != "hover" { fail Wrong { why: "$path: no such step: $step" } }
+    let space = rest.find(" ") ?? 0
+    // Without a number, the first one is meant.
+    let number = std.num.parse_u64(rest[0..space]) ?? 0
+    let name = rest[if number == 0 { 0 } else { space }..rest.len()].trim()
+    let count = std.num.max(number, 1)
+    let .Some(place) = find(seen(mut stage), name, count) else {
+        fail Wrong { why: "$path: nothing on the window says: $name" }
+    }
+    let x = ((place.x + place.w / 2.0) * 16.0).to_i32()
+    let y = ((place.y + place.h / 2.0) * 16.0).to_i32()
+    post(mut stage, ui.engine.EV_MOVE, 0, x, y)
+    if verb == "hover" { return }
+    post(mut stage, ui.engine.EV_DOWN, 0, x, y)
+    post(mut stage, ui.engine.EV_UP, 0, x, y)
+}
+
+priv fn post(mut stage: Stage, kind: u32, mods: u32, a: i32, b: i32) needs { ui.WindowHost } {
+    let _ = stage.runner.with_window(ui.app.MAIN) { mut w =>
+        let _ = w.post_event(kind, mods, a, b)
+    }
+}
+
+/// The keys that are not characters, by the numbers that systems send.
+priv const KEYS: [(str, i32); 5] = [
+    ("tab", 9), ("enter", 13), ("escape", 27), ("up", 63_232), ("down", 63_233),
+]
+
+priv fn press(mut stage: Stage, chord: str) needs { ui.WindowHost } fails { Wrong } {
+    let mods = ui.Mods { cmd: chord.contains("cmd+"), shift: chord.contains("shift+") }
+    let name = chord.replace("cmd+", "").replace("shift+", "")
+    let bits = ui.engine.mac_mod_bits(mods)
+    for key in KEYS {
+        if key.0 == name {
+            post(mut stage, ui.engine.EV_KEY, bits, key.1, 0)
+            return
+        }
+    }
+    if name.len() != 1 { fail Wrong { why: "no such key: $chord" } }
+    let code = name.byte(0).to_i32()
+    if mods.cmd { post(mut stage, ui.engine.EV_KEY, bits, code, 0) } else {
+        post(mut stage, ui.engine.EV_TEXT, bits, 0, code)
+    }
+}

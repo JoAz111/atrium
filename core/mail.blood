@@ -1,0 +1,107 @@
+/// What a mailbox is made of.
+namespace core.mail
+
+/// As many conversations as are held at once. Older ones come a page at a time.
+pub const THREADS_COUNT_MAX: u64 = 150
+pub const LABELS_COUNT_MAX: u64 = 500
+pub const MESSAGES_COUNT_MAX: u64 = 200
+
+@derive(Copy, Eq, Show, std.Name)
+pub enum Mailbox { Inbox, Snoozed, Sent, Starred, AllMail, Drafts, Spam, Trash }
+
+/// In the order of the sidebar.
+pub const MAILBOXES: [(Mailbox, str); 8] = [
+    (.Inbox, "Inbox"),
+    (.Snoozed, "Snoozed"),
+    (.Sent, "Sent"),
+    (.Starred, "Starred"),
+    (.AllMail, "All Mail"),
+    (.Drafts, "Drafts"),
+    (.Spam, "Spam"),
+    (.Trash, "Trash"),
+]
+
+/// Where a conversation is. Starred ones are still somewhere, so that is not a place.
+@derive(Copy, Eq, Show, std.Name)
+pub enum Place { Inbox, Archive, Snoozed, Sent, Drafts, Spam, Trash }
+
+@derive(Copy, Eq, Show, std.Name)
+pub enum Category { Priority, Social, Promotions, Updates, Forums, Other }
+
+/// In the order of the tabs.
+pub const CATEGORIES: [(Category, str); 6] = [
+    (.Priority, "Priority"),
+    (.Social, "Social"),
+    (.Promotions, "Promotions"),
+    (.Updates, "Updates"),
+    (.Forums, "Forums"),
+    (.Other, "Other"),
+]
+
+@derive(Eq, Show)
+pub struct Label {
+    pub id: u64
+    pub name: str
+    pub color: u32
+    pub unread_count: u64 = 0
+}
+
+/// One conversation, as the list shows it.
+@derive(Eq, Show)
+pub struct Thread {
+    pub id: u64
+    pub sender: str
+    pub address: str
+    pub subject: str
+    pub preview: str
+    pub minute: core.day.Minute
+    pub place: Place = .Inbox
+    pub category: Category = .Priority
+    /// The [[Label]] with this id.
+    pub label: Option<u64> = .None
+    pub messages_count: u64 = 1
+    pub is_unread: bool = false
+    pub is_starred: bool = false
+    pub has_files: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Message {
+    pub sender: str
+    pub address: str
+    pub recipients: str
+    pub minute: core.day.Minute
+    pub document: reader.Document
+}
+
+pub fn Mailbox.title(mailbox: Mailbox) -> str {
+    for row in MAILBOXES { if row.0 == mailbox { return row.1.clone() } }
+    assert false
+    ""
+}
+
+/// Whether `mailbox` shows `thread`.
+pub fn Mailbox.holds(mailbox: Mailbox, thread: Thread) -> bool {
+    match mailbox {
+        .Inbox => thread.place is .Inbox
+        .Snoozed => thread.place is .Snoozed
+        .Sent => thread.place is .Sent
+        .Starred => thread.is_starred && !(thread.place is .Trash | .Spam)
+        .AllMail => !(thread.place is .Trash | .Spam | .Drafts)
+        .Drafts => thread.place is .Drafts
+        .Spam => thread.place is .Spam
+        .Trash => thread.place is .Trash
+    }
+}
+
+/// The first line of text in a mail.
+pub fn Message.preview(message: Message) -> str {
+    for block in message.document.blocks {
+        let text = block.text().replace("\n", " ")
+        if text.is_empty() { continue }
+        assert !text.contains("\n")
+        return text
+    }
+    assert message.recipients.len() < 100_000
+    ""
+}

@@ -1,0 +1,224 @@
+/// An open conversation: its buttons, its messages, and what they say.
+namespace app.view
+
+priv const BAR_HEIGHT: f32 = 44.0
+/// Longer conversations show the first message and this many of the last ones.
+priv const LAST_SHOWN_COUNT: u64 = 2
+
+pub fn reading_id(visit: u64) -> ui.Id {
+    ui.key("root").child("main").child("thread").child("page$visit")
+}
+
+priv fn thread_page(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    reading: core.state.Reading,
+    thread: core.mail.Thread,
+    width: f32,
+) {
+    let look = desk.look
+    let inner = std.num.min(width - 48.0, app.look.READING_WIDTH_MAX)
+    let side = (width - inner) / 2.0
+    v.col("thread", ui.Box { w: .Fixed(width), h: .Fill }) { mut v =>
+        thread_bar(mut v, desk, thread)
+        rule(mut v, "rule", look.line)
+        // Each visit starts at the top.
+        v.scroll("page${desk.state.visit}", ui.Box {
+            h: .Fill, pad: spread(side, 28.0, side, 48.0),
+        }) { mut v =>
+            let title = v.style(ui.Style {
+                font: ui.Font { line_height: 30.0, ..font(24.0, app.look.SEMIBOLD) },
+                color: .Some(look.text.color()),
+            })
+            let subject = if thread.subject.is_empty() { "(No subject)" } else { thread.subject }
+            v.text_box("subject", subject, .Fixed(inner), .Hug, title)
+            v.describe_heading()
+            v.spacer("gap", .Fill, .Fixed(12.0))
+            let quiet = ink(mut v, font(13.0), look.text_muted)
+            match reading.load {
+                .Waiting => v.text("waiting", "Loading…", quiet)
+                .Failed => v.text("failed", "This conversation did not load. Open it again.", quiet)
+                .Ready => messages(mut v, desk, reading, inner)
+            }
+        }
+    }
+}
+
+priv fn thread_bar(mut v: ui.View<core.state.Msg>, desk: Desk, thread: core.mail.Thread) {
+    let look = desk.look
+    let left: f32 = if desk.state.has_sidebar { 20.0 } else { 118.0 }
+    v.row("bar", ui.Box {
+        h: .Fixed(BAR_HEIGHT), align: .Center, gap: 4.0, pad: spread(left, 0.0, 16.0, 0.0),
+    }) { mut v =>
+        let title = desk.state.title()
+        let width = v.measure_text(title, font(13.0, app.look.MEDIUM)) + 34.0
+        let hit = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0),
+            radius: 8.0,
+            bg: .Some(ui.Color.clear()),
+            hover_bg: .Some(look.ground.under(look.hover).color()),
+            pressed_bg: .Some(look.ground.under(look.active).color()),
+        })
+        v.stack("back", ui.Box { w: .Fixed(width), h: .Fixed(28.0) }) { mut v =>
+            v.button_box("hit", "Back to $title", .Fill, .Fill, hit, .Back)
+            let inside = ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(5.0, 0.0) }
+            v.row("mark", inside) { mut v =>
+                v.decorative()
+                symbol(mut v, "symbol", "chevron.left", 18.0, 13.0, look.text_second)
+                let style = ink(mut v, font(13.0, app.look.MEDIUM), look.text_second)
+                v.text("title", title, style)
+            }
+        }
+        v.space()
+        thread_buttons(mut v, look, thread)
+    }
+}
+
+priv fn thread_buttons(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    thread: core.mail.Thread,
+) {
+    let is_starred = thread.is_starred
+    let star = if is_starred { Face { symbol: "star.fill", label: "Unstar" } } else {
+        Face { symbol: "star", label: "Star" }
+    }
+    let read = if thread.is_unread { Face { symbol: "envelope.open", label: "Mark read" } } else {
+        Face { symbol: "envelope", label: "Mark unread" }
+    }
+    let buttons: [(str, Face, core.state.Action); 4] = [
+        ("star", star, .Star),
+        ("archive", Face { symbol: "archivebox", label: "Archive" }, .Archive),
+        ("read", read, .Unread),
+        ("trash", Face { symbol: "trash", label: "Move to Trash" }, .Trash),
+    ]
+    for button in buttons {
+        let is_star = button.2 is .Star && is_starred
+        let color = if is_star { look.star } else { look.text_second }
+        icon_button(mut v, look, button.0, button.1, color, .Act { action: button.2 })
+    }
+}
+
+priv fn messages(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    reading: core.state.Reading,
+    width: f32,
+) {
+    let count = reading.messages.len()
+    if count > 1 {
+        let quiet = ink(mut v, font(12.0), desk.look.text_muted)
+        v.text("count", "$count messages", quiet)
+        v.spacer("after", .Fill, .Fixed(14.0))
+    }
+    let hidden_end = if reading.shows_all || count <= LAST_SHOWN_COUNT + 2 { 1 } else {
+        count - LAST_SHOWN_COUNT
+    }
+    for i in 0..count {
+        if i >= 1 && i < hidden_end {
+            if i == 1 { hidden(mut v, desk.look, hidden_end - 1) }
+            continue
+        }
+        let message = reading.messages[i]
+        v.col_ix(i, ui.Box { w: .Fixed(width) }) { mut v =>
+            if reading.unfolded[i] {
+                message_head(mut v, desk, message, i, i + 1 == count, width)
+                v.spacer("gap", .Fill, .Fixed(16.0))
+                document(mut v, desk.look, message.document, i, reading.blocks_shown_count, width)
+                v.spacer("gap2", .Fill, .Fixed(28.0))
+            } else { folded(mut v, desk, message, i, width) }
+            // The line for the hidden ones stands in for the one below the first.
+            let is_before_hidden = i == 0 && hidden_end > 1
+            if i + 1 < count && !is_before_hidden { rule(mut v, "rule", desk.look.line) }
+        }
+    }
+}
+
+/// The messages in the middle, as one line.
+priv fn hidden(mut v: ui.View<core.state.Msg>, look: app.look.Palette, count: u64) {
+    v.row("hidden", ui.Box { h: .Fixed(50.0), align: .Center, gap: 12.0 }) { mut v =>
+        let label = "Show $count messages"
+        let style = v.style(ui.Style {
+            font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
+            color: .Some(look.text_second.color()),
+            corners: .Capsule,
+            border_w: 1.0,
+            border: .Some(look.line.color()),
+            bg: .Some(ui.Color.clear()),
+            hover_bg: .Some(look.ground.under(look.hover).color()),
+            pressed_bg: .Some(look.ground.under(look.active).color()),
+        })
+        rule(mut v, "left", look.line)
+        let width = v.measure_text(label, font(12.0, app.look.MEDIUM)) + 26.0
+        v.button_box("show", label, .Fixed(width), .Fixed(28.0), style, .ShowAll)
+        rule(mut v, "right", look.line)
+    }
+}
+
+priv const WHEN_WIDTH: f32 = 160.0
+
+priv fn when(mut v: ui.View<core.state.Msg>, desk: Desk, message: core.mail.Message) {
+    let right = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, app.look.REGULAR, .Right),
+        color: .Some(desk.look.text_muted.color()),
+    })
+    let text = core.day.full(message.minute, desk.state.now)
+    v.text_box("when", text, .Fixed(WHEN_WIDTH), .Hug, right)
+}
+
+/// A message that shows only its first line.
+priv fn folded(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    message: core.mail.Message,
+    at: u64,
+    width: f32,
+) {
+    let look = desk.look
+    let lit = v.style(ui.Style {
+        radius: 7.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+        inherit_hover: true,
+    })
+    v.stack("folded", ui.Box { h: .Fixed(45.0) }) { mut v =>
+        v.on_click(.Unfold { message: at })
+        v.rect("lit", ui.Box { h: .Fill, style: lit })
+        v.row("row", ui.Box { h: .Fill, align: .Center, gap: 11.0 }) { mut v =>
+            avatar(mut v, desk, message.sender, message.address, 24.0)
+            let face = font(13.0, app.look.SEMIBOLD)
+            let name_width = std.num.min(v.measure_text(message.sender, face), width * 0.4)
+            line(mut v, "sender", message.sender, name_width + 1.0, face, look.text)
+            let left = width - 24.0 - name_width - WHEN_WIDTH - 4.0 * 11.0
+            line(mut v, "preview", message.preview(), left, font(13.0), look.text_muted)
+            v.space()
+            when(mut v, desk, message)
+        }
+    }
+}
+
+priv fn message_head(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    message: core.mail.Message,
+    at: u64,
+    is_last: bool,
+    width: f32,
+) {
+    let look = desk.look
+    v.row("head", ui.Box { h: .Fixed(66.0), align: .Center, gap: 11.0 }) { mut v =>
+        if !is_last { v.on_click(.Unfold { message: at }) }
+        avatar(mut v, desk, message.sender, message.address, 36.0)
+        let left = width - 36.0 - WHEN_WIDTH - 2.0 * 11.0
+        v.col("names", ui.Box { w: .Fixed(left), gap: 3.0 }) { mut v =>
+            let face = font(14.0, app.look.SEMIBOLD)
+            // The address says who it was. The name is whatever the sender chose.
+            v.row("from", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                line(mut v, "sender", message.sender, left * 0.5, face, look.text)
+                line(mut v, "address", message.address, left * 0.45, font(12.0), look.text_muted)
+            }
+            line(mut v, "to", "to ${message.recipients}", left, font(12.0), look.text_muted)
+        }
+        when(mut v, desk, message)
+    }
+}

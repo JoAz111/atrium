@@ -1,0 +1,191 @@
+/// Draws what the reader made of a mail. The system draws one style at a time and sets its own
+/// distance between lines, so paragraphs are broken into lines here. Only text that runs from the
+/// right is left to the system, which knows the order of its words.
+namespace app.view
+
+priv const BODY_SIZE: f32 = 15.0
+priv const BODY_LINE: f32 = 23.0
+/// How far each level of a list or quote moves in.
+priv const LEVEL_WIDTH: f32 = 20.0
+
+priv fn document(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    mail: reader.Document,
+    message: u64,
+    blocks_count_max: u64,
+    width: f32,
+) {
+    let count = std.num.min(mail.blocks.len(), blocks_count_max)
+    v.col("body", ui.Box { w: .Fixed(width) }) { mut v =>
+        for i in 0..count {
+            let block = mail.blocks[i]
+            v.col_ix(i, ui.Box { w: .Fixed(width) }) { mut v =>
+                if block.has_gap && i > 0 { v.spacer("gap", .Fill, .Fixed(15.0)) }
+                block_row(mut v, look, mail, block, message, width)
+            }
+        }
+        let quiet = ink(mut v, font(13.0), look.text_muted)
+        if count < mail.blocks.len() {
+            v.spacer("before", .Fill, .Fixed(16.0))
+            let link = ink(mut v, font(13.0, app.look.MEDIUM), look.link)
+            v.text("more", "Show more of this mail", link)
+            v.on_click(.ShowMore)
+        } else if mail.is_cut {
+            v.spacer("before", .Fill, .Fixed(16.0))
+            v.text("cut", "The rest of this mail is too long to show.", quiet)
+        }
+    }
+}
+
+/// One block, behind the bars of its quotes and the marker of its list.
+priv fn block_row(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    mail: reader.Document,
+    block: reader.Block,
+    message: u64,
+    width: f32,
+) {
+    let quotes: u64 = block.quote_depth.to_u64()
+    let levels: u64 = block.list_depth.to_u64()
+    let left = (quotes + levels).to_f32() * LEVEL_WIDTH
+    v.row("block", ui.Box { w: .Fixed(width) }) { mut v =>
+        for i in 0..quotes {
+            let bar = v.style(ui.Style { bg: .Some(look.line.color()) })
+            v.row_ix(i, ui.Box { w: .Fixed(LEVEL_WIDTH), h: .Fill }) { mut v =>
+                v.rect("bar", ui.Box { w: .Fixed(2.0), h: .Fill, style: bar })
+            }
+        }
+        if levels > 0 {
+            v.row("marker", ui.Box {
+                w: .Fixed(levels.to_f32() * LEVEL_WIDTH),
+                justify: .End,
+                pad: spread(0.0, 0.0, 7.0, 0.0),
+            }) { mut v =>
+                let style = v.style(body_style(look, reader.Look {}, .Paragraph, quotes > 0))
+                match block.marker {
+                    .None => {}
+                    .Bullet => v.text("mark", "•", style)
+                    .Number { value } => v.text("mark", "$value.", style)
+                }
+            }
+        }
+        v.col("content", ui.Box { w: .Fixed(width - left) }) { mut v =>
+            block_content(mut v, look, mail, block, message, width - left)
+        }
+    }
+}
+
+priv fn block_content(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    mail: reader.Document,
+    block: reader.Block,
+    message: u64,
+    width: f32,
+) {
+    match block.shape {
+        .Rule => {
+            v.spacer("above", .Fill, .Fixed(8.0))
+            rule(mut v, "rule", look.line)
+            v.spacer("below", .Fill, .Fixed(8.0))
+        }
+        .Picture { index } => {
+            let description = mail.pictures[index].description
+            let name = if description.is_empty() { "Picture" } else { description }
+            // Nothing is fetched, so a sender cannot tell that this mail was read.
+            let quiet = ink(mut v, font(13.0), look.text_muted)
+            v.text_box("picture", "[$name]", .Fixed(width), .Hug, quiet)
+            if block.link is .Some(link) { v.on_click(.FollowLink { message, link }) }
+        }
+        .Preformatted => {
+            let ground = v.style(ui.Style { radius: 8.0, bg: .Some(look.code.color()) })
+            v.col("code", ui.Box { pad: ui.Insets.all(12.0), style: ground }) { mut v =>
+                let style = v.style(ui.Style {
+                    font: ui.Font { line_height: 19.0, ..font(13.0, app.look.MONO) },
+                    color: .Some(look.text.color()),
+                })
+                v.text_box("text", block.text(), .Fixed(width - 24.0), .Hug, style)
+            }
+        }
+        .Paragraph | .Heading { .. } => paragraph(mut v, look, block, message, width)
+    }
+}
+
+priv fn paragraph(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    block: reader.Block,
+    message: u64,
+    width: f32,
+) {
+    let is_quoted = block.quote_depth.to_u64() > 0
+    if is_from_right(block.text()) {
+        // In one style. Its links are lost when it has several looks, and the text is not.
+        let run = if block.runs.len() == 1 { block.runs[0].look } else { reader.Look {} }
+        let base = body_style(look, run, block.shape, is_quoted)
+        let style = v.style(ui.Style { text_align: .Some(.Right), ..base })
+        v.text_box("text", block.text(), .Fixed(width), .Hug, style)
+        if run.link is .Some(link) { v.on_click(.FollowLink { message, link }) }
+        return
+    }
+    let lines = break_lines(mut v, block, width)
+    for i in 0..lines.len() {
+        let box = ui.Box {
+            w: .Fixed(width), h: .Fixed(line_height(block.shape)), align: .Center,
+        }
+        v.row_ix(i, box) { mut v =>
+            for j in 0..lines[i].len() {
+                let piece = lines[i][j]
+                let style = v.style(body_style(look, piece.look, block.shape, is_quoted))
+                v.text("piece$j", piece.text, style)
+                if piece.look.link is .Some(link) { v.on_click(.FollowLink { message, link }) }
+            }
+        }
+    }
+}
+
+/// Whether the first letter that has a direction is Hebrew, Arabic or alike. Unicode decides the
+/// direction of a paragraph the same way.
+priv fn is_from_right(text: str) -> bool {
+    for c in text.chars() {
+        if (c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfefc) { return true }
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0xc0 { return false }
+    }
+    false
+}
+
+priv fn line_height(shape: reader.Shape) -> f32 { body_font(reader.Look {}, shape).line_height }
+
+priv fn body_font(run: reader.Look, shape: reader.Shape) -> ui.Font {
+    let size = match shape {
+        .Heading { level } => match level.to_u64() {
+            1 => 24.0
+            2 => 20.0
+            3 => 17.0
+            _ => BODY_SIZE
+        }
+        _ => BODY_SIZE
+    }
+    let is_strong = run.is_bold || shape is .Heading { .. }
+    let face = if run.is_code { app.look.MONO } else if is_strong { app.look.SEMIBOLD } else {
+        app.look.REGULAR
+    }
+    let line_height = size * BODY_LINE / BODY_SIZE
+    // Every line is as tall as the next, also the first.
+    let f = font(if run.is_code { size * 0.9 } else { size }, face)
+    ui.Font { line_height, trim_line_height: false, ..f }
+}
+
+priv fn body_style(
+    look: app.look.Palette,
+    run: reader.Look,
+    shape: reader.Shape,
+    is_quoted: bool,
+) -> ui.Style {
+    let color = if run.link.is_some() { look.link } else if is_quoted || run.is_struck {
+        look.text_muted
+    } else { look.text }
+    ui.Style { font: body_font(run, shape), color: .Some(color.color()) }
+}

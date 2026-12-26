@@ -1,0 +1,204 @@
+/// The invented inbox, as SwiftMail's sample mail has it.
+namespace app.demo
+
+/// One conversation. A label of 0 is none.
+priv struct Seed {
+    sender: str
+    address: str
+    subject: str
+    preview: str
+    /// Since 1970, in local time.
+    minute: u64
+    place: core.mail.Place = .Inbox
+    category: core.mail.Category = .Priority
+    label: u64 = 0
+    messages_count: u64 = 1
+    is_unread: bool = false
+    has_files: bool = false
+}
+
+priv const RECENT: [Seed; 23] = [
+    Seed {
+        sender: "Maya Chen",
+        address: "maya@northstar.example",
+        subject: "The launch plan is ready for Friday",
+        preview: "I tightened the final checklist and added the hero screenshots. Two decisions…",
+        minute: 29962800,
+        label: 1,
+        is_unread: true,
+        has_files: true,
+    },
+    Seed {
+        sender: "Linear",
+        address: "notifications@linear.app",
+        subject: "ZEN-247 moved to Ready for launch",
+        preview: "Maya moved Polish native onboarding layout from In Progress to Ready.",
+        minute: 29962770,
+        label: 7,
+        is_unread: true,
+    },
+    Seed {
+        sender: "Figma",
+        address: "notifications@figma.com",
+        subject: "Maya commented on Hero / Desktop",
+        preview: "“This framing feels much calmer. I’d ship this version.”",
+        minute: 29962740,
+        label: 3,
+        messages_count: 2,
+        is_unread: true,
+    },
+    Seed {
+        sender: "Stripe",
+        address: "support@stripe.com",
+        subject: "Your June payout is on the way",
+        preview: "$$8,420.16 is expected to arrive in your bank account tomorrow.",
+        minute: 29962710,
+        label: 2,
+    },
+    Seed {
+        sender: "Jonah Williams",
+        address: "jonah@fieldwork.example",
+        subject: "A cleaner pass on the onboarding motion",
+        preview: "Kept the rhythm, removed the visual noise, and exported the final desktop…",
+        minute: 29962680,
+        label: 5,
+        is_unread: true,
+        has_files: true,
+    },
+    Seed {
+        sender: "Daniel Brooks",
+        address: "daniel@brooks.example",
+        subject: "The new build feels dramatically faster",
+        preview: "The inbox is immediate now. I left two tiny notes on the keyboard flow.",
+        minute: 29962650,
+    },
+    Seed {
+        sender: "GitHub",
+        address: "notifications@github.com",
+        subject: "Review requested: polish native onboarding layout",
+        preview: "Maya requested your review on 3 files in example/swiftmail.",
+        minute: 29962620,
+        messages_count: 3,
+    },
+    Seed {
+        sender: "Notion",
+        address: "team@notion.so",
+        subject: "Q3 launch room — 6 updates",
+        preview: "The launch checklist, press notes, and customer FAQ were updated.",
+        minute: 29962590,
+    },
+    Seed {
+        sender: "Wise",
+        address: "updates@wise.com",
+        subject: "Your transfer arrived",
+        preview: "Your transfer of £2,400 has arrived in the recipient’s account.",
+        minute: 29962560,
+    },
+    Seed {
+        sender: "Priya Raman",
+        address: "priya@raman.example",
+        subject: "Launch room · Final week coordination",
+        preview: "We’re all set for Friday. Can someone stay on support until noon?",
+        minute: 29962530,
+        label: 1,
+        messages_count: 36,
+        has_files: true,
+    },
+    Seed {
+        sender: "Priya Raman",
+        address: "priya@raman.example",
+        subject: "Quick thought on the hero headline",
+        preview: "The shorter version reads faster and makes the product feel more confident.",
+        minute: 29961690,
+        is_unread: true,
+    },
+    Seed {
+        sender: "Airbnb",
+        address: "reservations@airbnb.com",
+        subject: "Your Lisbon stay is confirmed",
+        preview: "You’re all set for September 14–19. Your host Ana sent a welcome note.",
+        minute: 29961660,
+    },
+    Seed {
+        sender: "Dropbox",
+        address: "no-reply@dropbox.com",
+        subject: "Maya shared “Launch Assets” with you",
+        preview: "The folder contains the final app screenshots, wordmark, and press kit.",
+        minute: 29961630,
+    },
+    Seed {
+        sender: "Slack",
+        address: "team@slack.com",
+        subject: "3 new messages in #launch",
+        preview: "Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it.",
+        minute: 29961600,
+        messages_count: 4,
+        is_unread: true,
+    },
+    Seed {
+        sender: "Sophie Laurent",
+        address: "sophie@atelier-lune.example",
+        subject: "Friday dinner?",
+        preview: "I found a quiet place near the canal. Does 8:00 work for you?",
+        minute: 29961570,
+        is_unread: true,
+    },
+    Seed {
+        sender: "The Economist",
+        address: "newsletters@economist.com",
+        subject: "The world this week",
+        preview: "Our editors’ selection of the stories that shaped the past seven days.",
+        minute: 29961540,
+    },
+    Seed {
+        sender: "Studio Newsletter",
+        address: "studio@notes.example",
+        subject: "The new shape of product work",
+        preview: "How small teams are using agents to tighten the loop from idea to shipped…",
+        minute: 29961510,
+    },
+    Seed {
+        sender: "Spotify",
+        address: "no-reply@spotify.com",
+        subject: "Your Release Radar is ready",
+        preview: "Fresh music from artists you follow, selected for your Friday.",
+        minute: 29961480,
+    },
+    Seed {
+        sender: "Cal.com",
+        address: "notifications@cal.com",
+        subject: "New booking: Leo Martin — product walkthrough",
+        preview: "Thursday at 4:30 PM · 30 minutes · Google Meet",
+        minute: 29961450,
+    },
+    Seed {
+        sender: "Vercel",
+        address: "ship@vercel.com",
+        subject: "Production deployment is ready",
+        preview: "example.com deployed successfully from main in 38 seconds.",
+        minute: 29961420,
+    },
+    Seed {
+        sender: "Clara Silva",
+        address: "clara@silva.example",
+        subject: "The new portraits are ready",
+        preview: "I included the natural-light selects and a tighter crop for the team page.",
+        minute: 29961390,
+        is_unread: true,
+        has_files: true,
+    },
+    Seed {
+        sender: "Shopify",
+        address: "no-reply@shopify.com",
+        subject: "You made a sale",
+        preview: "Order #1048 is paid and ready to fulfill.",
+        minute: 29961360,
+    },
+    Seed {
+        sender: "OpenAI",
+        address: "team@openai.com",
+        subject: "Your weekly Codex activity",
+        preview: "A concise summary of the tasks completed across your repositories this week.",
+        minute: 29960230,
+    },
+]

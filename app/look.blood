@@ -1,0 +1,154 @@
+/// Colors, sizes and type. Every part of the window takes them from here.
+namespace app.look
+
+pub const SIDEBAR_WIDTH: f32 = 220.0
+pub const HEAD_HEIGHT: f32 = 58.0
+/// As tall as the buttons of a macOS window need.
+pub const LIGHTS_HEIGHT: f32 = 44.0
+pub const ROW_HEIGHT: f32 = 38.0
+/// Lines longer than this are hard to read.
+pub const READING_WIDTH_MAX: f32 = 842.0
+
+pub const REGULAR: u8 = ui.FACE_REGULAR
+pub const MEDIUM: u8 = ui.FACE_MEDIUM
+pub const SEMIBOLD: u8 = ui.FACE_SEMIBOLD
+pub const BOLD: u8 = ui.FACE_BOLD
+pub const MONO: u8 = ui.FACE_MONO
+
+/// A color and how much of it covers what is below.
+@derive(Copy)
+pub struct Ink { pub rgb: u32, pub alpha: f32 = 1.0 }
+
+/// Every color of the window, for a light or a dark one.
+pub struct Palette {
+    pub is_dark: bool
+    pub ground: Ink
+    pub sidebar: Ink
+    pub hover: Ink
+    pub active: Ink
+    pub nav_active: Ink
+    pub text: Ink
+    pub text_second: Ink
+    pub text_muted: Ink
+    pub text_meta: Ink
+    pub faint: Ink
+    pub line: Ink
+    pub line_row: Ink
+    pub unread: Ink
+    pub today: Ink
+    pub star: Ink
+    pub error: Ink
+    pub link: Ink
+    pub code: Ink
+}
+
+pub const LIGHT: Palette = Palette {
+    is_dark: false,
+    ground: Ink { rgb: 0xffffff },
+    sidebar: Ink { rgb: 0xf5f5f7 },
+    hover: Ink { rgb: 0, alpha: 0.03 },
+    active: Ink { rgb: 0, alpha: 0.05 },
+    nav_active: Ink { rgb: 0, alpha: 0.08 },
+    text: Ink { rgb: 0x292929 },
+    text_second: Ink { rgb: 0x5d5d5d },
+    text_muted: Ink { rgb: 0x65656a },
+    text_meta: Ink { rgb: 0x65656a },
+    faint: Ink { rgb: 0, alpha: 0.26 },
+    line: Ink { rgb: 0xe0e0e2 },
+    line_row: Ink { rgb: 0, alpha: 0.07 },
+    unread: Ink { rgb: 0x505058 },
+    today: Ink { rgb: 0xc52d32 },
+    star: Ink { rgb: 0xfeca32 },
+    error: Ink { rgb: 0x9b1c1c },
+    link: Ink { rgb: 0x0b57d0 },
+    code: Ink { rgb: 0xf0f0f2 },
+}
+
+pub const DARK: Palette = Palette {
+    is_dark: true,
+    ground: Ink { rgb: 0x1c1c1e },
+    sidebar: Ink { rgb: 0x232326 },
+    hover: Ink { rgb: 0xffffff, alpha: 0.10 },
+    active: Ink { rgb: 0xffffff, alpha: 0.14 },
+    nav_active: Ink { rgb: 0xffffff, alpha: 0.12 },
+    text: Ink { rgb: 0xf4f4f5 },
+    text_second: Ink { rgb: 0xd0d0d3 },
+    text_muted: Ink { rgb: 0x9a9aa0 },
+    text_meta: Ink { rgb: 0xaeaeb2 },
+    faint: Ink { rgb: 0xffffff, alpha: 0.25 },
+    line: Ink { rgb: 0x3e3e42 },
+    line_row: Ink { rgb: 0xffffff, alpha: 0.08 },
+    unread: Ink { rgb: 0xffffff },
+    today: Ink { rgb: 0xff615d },
+    star: Ink { rgb: 0xfeca32 },
+    error: Ink { rgb: 0xff8a80 },
+    link: Ink { rgb: 0x8ab4f8 },
+    code: Ink { rgb: 0x2c2c2e },
+}
+
+pub fn Ink.color(ink: Ink) -> ui.Color { ui.Color.from_rgb(ink.rgb, ink.alpha) }
+
+/// `over` laid on `ink`, for places where only a solid color will do. Shades mix as a screen
+/// shows them, not as light does, so that a faint one stays as faint as in SwiftMail.
+pub fn Ink.under(ink: Ink, over: Ink) -> Ink {
+    let mixed: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let (below, above) = (channel(ink.rgb, shift), channel(over.rgb, shift))
+        let level = below + (above - below) * over.alpha
+        mixed = mixed | (level + 0.5).to_u32() << shift
+    }
+    Ink { rgb: mixed, alpha: ink.alpha }
+}
+
+/// `ink` as a layer that looks the same on `base` as [[Ink.under]] does. The window mixes light, so
+/// the layer has to be thinner over dark, and thicker over bright. For glass, which has no color of
+/// its own to mix with. Only black and white are ever laid on glass.
+pub fn Ink.veil(ink: Ink, base: Ink) -> Ink {
+    let below = light(channel(base.rgb, 8))
+    let wanted = light(channel(base.under(ink).rgb, 8))
+    let alpha = if ink.rgb == 0 { 1.0 - wanted / below } else { (wanted - below) / (1.0 - below) }
+    Ink { rgb: ink.rgb, alpha: alpha.to_f32() }
+}
+
+/// How much light a level from 0 to 255 is, from 0 to 1.
+priv fn light(level: f32) -> f64 {
+    let x = level.to_f64() / 255.0
+    if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) }
+}
+
+priv fn channel(rgb: u32, shift: u32) -> f32 { (rgb >> shift & 255).to_f32() }
+
+/// The colors behind the initials of a sender without a picture.
+priv const AVATARS: [u32; 9] = [
+    0xe67e22, 0x3498db, 0x2ecc71, 0x9b59b6, 0xe74c3c, 0x1abc9c, 0xf39c12, 0x8e44ad, 0x16a085,
+]
+
+/// The same color for the same address, everywhere.
+pub fn avatar_ink(address: str) -> Ink {
+    let hash: u64 = 0
+    for c in address.chars() { hash = (hash * 31 + c.to_u64()) % 1_000_003 }
+    Ink { rgb: AVATARS[hash % AVATARS.len()] }
+}
+
+/// A label's color, made calm enough to sit beside text: its hue stays, and how strong and how
+/// bright it is moves into a narrow band.
+pub fn label_ink(rgb: u32, is_dark: bool) -> Ink {
+    let (red, green, blue) = (channel(rgb, 16), channel(rgb, 8), channel(rgb, 0))
+    let top = std.num.max(std.num.max(red, green), blue)
+    let low = std.num.min(std.num.min(red, green), blue)
+    if top <= 0.0 { return Ink { rgb } }
+    let strength = (top - low) / top
+    let (least, most): (f32, f32) = if is_dark { (0.44, 0.58) } else { (0.52, 0.68) }
+    // Greys stay grey.
+    let wanted = if strength < 0.08 { 0.0 } else { std.num.clamp(strength, least, most) }
+    let brightness = top / 255.0
+    let level = if is_dark { 0.78 + brightness * 0.16 } else { 0.58 + brightness * 0.22 }
+    let mixed: u32 = 0
+    for shift in [16u32, 8, 0] {
+        // How far this channel is below the strongest one, from 0 to 1.
+        let depth = if top > low { (top - channel(rgb, shift)) / (top - low) } else { 0.0 }
+        let shade = level * (1.0 - wanted * depth) * 255.0
+        mixed = mixed | (shade + 0.5).to_u32() << shift
+    }
+    Ink { rgb: mixed }
+}

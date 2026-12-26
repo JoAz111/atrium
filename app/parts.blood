@@ -1,0 +1,157 @@
+/// The small parts that everything in the window is made of.
+namespace app.view
+
+/// The picture of a sender, once the window has it.
+priv struct Portrait { address: str, image: ui.ImageId }
+
+/// What is drawn: the state, and what only the window knows.
+pub struct Desk {
+    pub state: core.state.State
+    pub look: app.look.Palette
+    /// Whether the desktop shines through the sidebar.
+    pub has_glass: bool = false
+    portraits: Vec<Portrait> = []
+}
+
+/// More senders than this show their initials.
+pub const PORTRAITS_COUNT_MAX: u64 = 512
+
+pub fn Desk.hang(mut desk: Desk, address: str, image: ui.ImageId) {
+    if desk.portraits.len() == PORTRAITS_COUNT_MAX { return }
+    desk.portraits.push(Portrait { address: address.clone(), image })
+}
+
+priv fn Desk.portrait(desk: Desk, address: str) -> Option<ui.ImageId> {
+    for p in desk.portraits { if p.address == address { return .Some(p.image) } }
+    .None
+}
+
+priv fn font(size: f32, face: u8 = app.look.REGULAR) -> ui.Font { ui.Font.sized(size, face) }
+
+priv fn ink(mut v: ui.View<core.state.Msg>, f: ui.Font, color: app.look.Ink) -> ui.StyleId {
+    v.style(ui.Style { font: f, color: .Some(color.color()) })
+}
+
+/// No line of the window has room for more than this.
+priv const LINE_BYTES_MAX: u64 = 512
+/// Words are measured one by one, and together they may be a little wider.
+priv const SLACK: f32 = 2.0
+
+/// `text` cut to one line of `width` points, with an ellipsis when it had to be cut.
+///
+/// The window measures what is new to it only after it has drawn, and draws again a few times at
+/// most. So everything is measured in one go, without guessing from one answer what to ask next.
+priv fn fit(mut v: ui.View<core.state.Msg>, text: str, width: f32, f: ui.Font) -> str {
+    let whole = text[0..text.floor_char_boundary(std.num.min(text.len(), LINE_BYTES_MAX))]
+    if whole.len() == text.len() && v.measure_text(text, f) <= width { return text.clone() }
+    let room = width - v.measure_text("…", f) - SLACK
+    let parts = words(whole)
+    let kept = keep(mut v, parts, room, f)
+    if !kept.trim().is_empty() || parts.is_empty() { return "${kept.trim_end()}…" }
+    // Not even one word fits.
+    "${keep(mut v, letters(parts[0]), room, f)}…"
+}
+
+/// As many of `parts` as there is room for.
+priv fn keep(mut v: ui.View<core.state.Msg>, parts: Vec<str>, room: f32, f: ui.Font) -> str {
+    let kept = ""
+    let used: f32 = 0.0
+    for part in parts {
+        if part == "\n" { break }
+        used += v.measure_text(part, f)
+        if used > room { break }
+        kept.push(part)
+    }
+    kept
+}
+
+/// One line of text, cut where it does not fit.
+priv fn line(
+    mut v: ui.View<core.state.Msg>,
+    key: str,
+    text: str,
+    width: f32,
+    f: ui.Font,
+    color: app.look.Ink,
+) {
+    let shown = fit(mut v, text, width, f)
+    let style = ink(mut v, f, color)
+    v.text(key, shown, style)
+}
+
+/// A symbol in the middle of a square. All symbols go through here.
+priv fn symbol(
+    mut v: ui.View<core.state.Msg>,
+    key: str,
+    name: str,
+    side: f32,
+    size: f32,
+    color: app.look.Ink,
+) {
+    v.system_symbol(key, name, side, size, 0, .Color { color: color.color() })
+}
+
+/// What a button that is only a symbol looks like and says.
+priv struct Face {
+    symbol: str
+    /// Read out by a screen reader.
+    label: str
+    side: f32 = 30.0
+    size: f32 = 15.0
+}
+
+priv fn icon_button(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    face: Face,
+    color: app.look.Ink,
+    msg: core.state.Msg,
+) {
+    let hit = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        radius: 8.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+        pressed_bg: .Some(look.ground.under(look.active).color()),
+    })
+    v.stack(key, ui.Box { w: .Fixed(face.side), h: .Fixed(face.side) }) { mut v =>
+        v.button_box("hit", face.label, .Fill, .Fill, hit, msg)
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            symbol(mut v, "symbol", face.symbol, face.side * 0.8, face.size, color)
+        }
+    }
+}
+
+/// The picture of a sender, or else the first letter of the name.
+priv fn avatar(mut v: ui.View<core.state.Msg>, desk: Desk, name: str, address: str, side: f32) {
+    let image = desk.portrait(address)
+    let fill = if image.is_none() { app.look.avatar_ink(address).color() } else { ui.Color.clear() }
+    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true, bg: .Some(fill) })
+    v.stack("avatar", ui.Box { w: .Fixed(side), h: .Fixed(side), style: round }) { mut v =>
+        v.decorative()
+        if image is .Some(id) {
+            v.image("picture", ui.Size { w: side, h: side }, id)
+            return
+        }
+        let letter = if name.is_empty() { "?" } else {
+            std.text.from_scalar(std.text.scalar_at(name, 0))
+        }
+        v.row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let white = app.look.Ink { rgb: 0xffffff }
+            let style = ink(mut v, font(side * 0.45, app.look.SEMIBOLD), white)
+            v.text("letter", letter.upper(), style)
+        }
+    }
+}
+
+priv fn spread(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets {
+    ui.Insets { left, top, right, bottom }
+}
+
+/// A thin line across.
+priv fn rule(mut v: ui.View<core.state.Msg>, key: str, color: app.look.Ink) {
+    let style = v.style(ui.Style { bg: .Some(color.color()) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style })
+}

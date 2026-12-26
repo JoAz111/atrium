@@ -1,0 +1,105 @@
+/// Breaks text into lines.
+namespace app.view
+
+/// Text of one look on one line.
+priv struct Piece { text: str, look: reader.Look }
+
+/// Breaks a paragraph into lines of at most `width` points.
+priv fn break_lines(
+    mut v: ui.View<core.state.Msg>,
+    block: reader.Block,
+    width: f32,
+) -> Vec<Vec<Piece>> {
+    let lines: Vec<Vec<Piece>> = [[]]
+    let used: f32 = 0.0
+    for run in block.runs {
+        let f = body_font(run.look, block.shape)
+        for part in parts_of(mut v, run.text, width, f) {
+            if part == "\n" {
+                lines.push([])
+                used = 0.0
+                continue
+            }
+            // A space at the end of a line may stand out, as it cannot be seen.
+            if used > 0.0 && used + v.measure_text(part.trim_end(), f) > width {
+                lines.push([])
+                used = 0.0
+            }
+            add_part(mut lines, if used == 0.0 { part.trim_start() } else { part }, run.look)
+            used += v.measure_text(part, f)
+        }
+    }
+    lines
+}
+
+/// The words of `text`, and the letters of a word that is wider than a whole line.
+priv fn parts_of(
+    mut v: ui.View<core.state.Msg>,
+    text: str,
+    width: f32,
+    f: ui.Font,
+) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in words(text) {
+        if v.measure_text(word, f) > width { out.append_move(letters(word)) } else {
+            out.push(word.clone())
+        }
+    }
+    out
+}
+
+/// Adds to the last line, and to its last piece if that looks the same.
+priv fn add_part(mut lines: Vec<Vec<Piece>>, part: str, look: reader.Look) {
+    let at = lines.len() - 1
+    let count = lines[at].len()
+    if count > 0 && lines[at][count - 1].look == look {
+        lines[at][count - 1].text.push(part)
+    } else { lines[at].push(Piece { text: part.clone(), look }) }
+}
+
+/// Words with the spaces after them, and each `\n` by itself. Chinese and Japanese have no spaces,
+/// and a line may break after any of their characters but not before a full stop or a comma.
+priv fn words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let is_whole = false
+    for letter in letters(text) {
+        let c = std.text.scalar_at(letter, 0)
+        if letter == "\n" {
+            if !word.is_empty() { out.push(word) }
+            out.push("\n")
+            word = ""
+            is_whole = false
+            continue
+        }
+        let is_wide = has_no_spaces(c)
+        let stays = c == ' ' || (c >= 0x3001 && c <= 0x3002) || c == 0xff0c || c == 0xff01
+        if (is_whole || is_wide) && !stays && !word.is_empty() {
+            out.push(word)
+            word = ""
+        }
+        word.push(letter)
+        is_whole = is_wide || c == ' ' || (is_whole && stays)
+    }
+    if !word.is_empty() { out.push(word) }
+    out
+}
+
+/// Whether `c` belongs to a script that is written without spaces.
+priv fn has_no_spaces(c: u32) -> bool {
+    (c >= 0x2e80 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff)
+}
+
+/// What a reader sees as single characters, such as an emoji made of several.
+priv fn letters(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    // Ends: every round moves `at` forward, up to the end of the text.
+    while at < text.len() {
+        let next = std.text.next_grapheme(text, at)
+        assert next > at
+        out.push(text[at..next].clone())
+        at = next
+    }
+    out
+}

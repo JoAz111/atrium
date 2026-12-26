@@ -63,7 +63,8 @@ priv fn run_folder(folder: str, update: bool, mut tally: Tally) needs {
     }
 }
 
-priv fn first_difference(want: str, got: str) -> u64 {
+/// The first line, from 1, that is not the same in both.
+pub fn first_difference(want: str, got: str) -> u64 {
     let (a, b) = (want.lines(), got.lines())
     let count = std.num.min(a.len(), b.len())
     for i in 0..count { if a[i] != b[i] { return i + 1 } }

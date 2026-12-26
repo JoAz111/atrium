@@ -1,0 +1,245 @@
+/// How the state answers what the reader of the mail does, and what the outside says.
+namespace core.state
+
+pub fn update(mut s: State, msg: Msg) {
+    assert s.is_sound()
+    s.is_jumping = msg is .StartJump
+    match msg {
+        .Step { is_down } => step(mut s, is_down)
+        .Scroll { is_down } => if s.reading.is_some() { send(mut s, .Scroll { is_down }) }
+        .OpenSelected => if s.selected is .Some(id) { open(mut s, id) }
+        .Open { thread } => open(mut s, thread)
+        .Back => s.reading = .None
+        .Act { action } => {
+            let current = if s.reading is .Some(r) { Option.Some(r.thread) } else { s.selected }
+            if current is .Some(id) { act(mut s, id, action) }
+        }
+        .ActOn { thread, action } => act(mut s, thread, action)
+        // Every message ends a jump, this one by itself.
+        .StartJump | .EndJump => {}
+        .ToggleSidebar => s.has_sidebar = !s.has_sidebar
+        .ShowMailbox { mailbox } => show(mut s, .Mailbox { mailbox })
+        .ShowLabel { label } => show(mut s, .Label { label })
+        .PickCategory { category } => pick(mut s, category)
+        .CycleCategory { is_forward } => if s.has_tabs() && s.reading.is_none() {
+            let next = neighbor(s.category, is_forward)
+            pick(mut s, next)
+        }
+        .Unfold { message } => unfold(mut s, message)
+        .ShowAll => if s.reading is .Some(r) {
+            s.reading = .Some(Reading { shows_all: true, ..r.clone() })
+        }
+        .ShowMore => if s.reading is .Some(r) {
+            let count = r.blocks_shown_count + BLOCKS_SHOWN_STEP
+            s.reading = .Some(Reading { blocks_shown_count: count, ..r.clone() })
+        }
+        .FollowLink { message, link } => follow(mut s, message, link)
+    }
+    assert s.is_sound()
+}
+
+/// Moves the selection, and what is open with it. It stops at both ends.
+priv fn step(mut s: State, is_down: bool) {
+    let shown = s.visible()
+    if shown.is_empty() { return }
+    let at = place_of_selected(s, shown)
+    let next = match at {
+        .None => 0
+        .Some(i) => if is_down { std.num.min(i + 1, shown.len() - 1) } else { i.saturating_sub(1) }
+    }
+    assert next < shown.len()
+    let id = s.threads[shown[next]].id
+    if s.selected == .Some(id) { return }
+    s.selected = .Some(id)
+    if s.reading.is_some() { open(mut s, id) }
+    assert s.selected == .Some(id)
+}
+
+priv fn place_of_selected(s: State, shown: Vec<u64>) -> Option<u64> {
+    assert shown.len() <= s.threads.len()
+    let .Some(id) = s.selected else { return .None }
+    assert s.find(id).is_some()
+    for i in 0..shown.len() { if s.threads[shown[i]].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn open(mut s: State, thread: u64) {
+    if s.find(thread).is_none() { return }
+    s.selected = .Some(thread)
+    // What is already open stays as it is, unless it did not load.
+    if is_open(s, thread) { return }
+    assert s.visit < std.u64.MAX
+    s.visit += 1
+    s.reading = .Some(Reading { thread })
+    send(mut s, .LoadThread { thread, visit: s.visit })
+    assert s.reading.is_some()
+}
+
+/// Whether `thread` is open, and did not fail to load.
+priv fn is_open(s: State, thread: u64) -> bool {
+    let .Some(r) = s.reading else { return false }
+    r.thread == thread && !(r.load is .Failed)
+}
+
+priv fn act(mut s: State, thread: u64, action: Action) {
+    let .Some(at) = s.find(thread) else { return }
+    assert s.threads[at].id == thread
+    match action {
+        .Star => s.threads[at].is_starred = !s.threads[at].is_starred
+        .Unread => {
+            let is_unread = !s.threads[at].is_unread
+            mark(mut s, at, is_unread)
+            if s.reading is .Some(r) && r.thread == thread {
+                s.reading = .Some(Reading { keeps_unread: is_unread, ..r.clone() })
+            }
+        }
+        .Archive => if s.threads[at].place is .Inbox | .Snoozed { move_to(mut s, at, .Archive) }
+        .Trash => move_to(mut s, at, .Trash)
+    }
+    assert s.threads[at].id == thread
+}
+
+/// Marks a conversation as read or unread, and keeps the count of its label right.
+priv fn mark(mut s: State, at: u64, is_unread: bool) {
+    assert at < s.threads.len()
+    if s.threads[at].is_unread == is_unread { return }
+    s.threads[at].is_unread = is_unread
+    let .Some(label) = s.threads[at].label else { return }
+    for i in 0..s.labels.len() {
+        if s.labels[i].id != label { continue }
+        let count = s.labels[i].unread_count
+        s.labels[i].unread_count = if is_unread { count + 1 } else { count.saturating_sub(1) }
+    }
+    assert s.threads[at].is_unread == is_unread
+}
+
+/// Moves a conversation elsewhere. The one below it is selected, or the last one.
+priv fn move_to(mut s: State, at: u64, place: core.mail.Place) {
+    assert at < s.threads.len()
+    let thread = s.threads[at].id
+    let was_at = place_of_selected(s, s.visible())
+    let was_selected = s.selected == .Some(thread)
+    s.threads[at].place = place
+    if s.reading is .Some(r) && r.thread == thread { s.reading = .None }
+    if !was_selected || s.shows(s.threads[at]) { return }
+    let shown = s.visible()
+    s.selected = if shown.is_empty() { .None } else {
+        .Some(s.threads[shown[std.num.min(was_at ?? 0, shown.len() - 1)]].id)
+    }
+    assert s.selected != .Some(thread)
+}
+
+priv fn show(mut s: State, source: Source) {
+    s.reading = .None
+    if s.source == source { return }
+    s.source = source
+    select_first(mut s)
+    assert s.source == source
+    assert s.reading.is_none()
+}
+
+priv fn pick(mut s: State, category: core.mail.Category) {
+    s.reading = .None
+    if s.category == category { return }
+    s.category = category
+    select_first(mut s)
+    assert s.category == category
+    assert s.reading.is_none()
+}
+
+priv fn select_first(mut s: State) {
+    let shown = s.visible()
+    assert shown.len() <= s.threads.len()
+    s.selected = if shown.is_empty() { .None } else { .Some(s.threads[shown[0]].id) }
+    assert s.selected.is_some() || shown.is_empty()
+}
+
+/// The tab beside `category`. After the last one comes the first.
+priv fn neighbor(category: core.mail.Category, is_forward: bool) -> core.mail.Category {
+    let count = core.mail.CATEGORIES.len()
+    let at: u64 = 0
+    for i in 0..count { if core.mail.CATEGORIES[i].0 == category { at = i } }
+    let next = (at + if is_forward { 1 } else { count - 1 }) % count
+    assert next < count
+    assert next != at
+    core.mail.CATEGORIES[next].0
+}
+
+priv fn unfold(mut s: State, message: u64) {
+    let .Some(r) = s.reading else { return }
+    let reading = r.clone()
+    assert reading.unfolded.len() == reading.messages.len()
+    // The last one is what the conversation was opened for, and stays open.
+    if message + 1 >= reading.messages.len() { return }
+    reading.unfolded[message] = !reading.unfolded[message]
+    s.reading = .Some(reading)
+    assert s.reading.is_some()
+}
+
+priv fn follow(mut s: State, message: u64, link: u64) {
+    let .Some(r) = s.reading else { return }
+    if message >= r.messages.len() { return }
+    if link >= r.messages[message].document.links.len() { return }
+    let address = r.messages[message].document.links[link].clone()
+    // Checked when the mail was read, and again here, before it leaves.
+    assert reader.is_safe_link(address)
+    send(mut s, .OpenAddress { address })
+    assert !s.outbox.is_empty()
+}
+
+pub fn receive(mut s: State, move news: News) {
+    assert s.is_sound()
+    match move news {
+        .Mail { threads, labels } => take_mail(mut s, threads, labels)
+        .Thread { visit, messages } => if visit == s.visit { take_thread(mut s, messages) }
+        .ThreadFailed { visit } => if s.reading is .Some(r) && visit == s.visit {
+            s.reading = .Some(Reading { load: .Failed, ..r.clone() })
+        }
+    }
+    assert s.is_sound()
+}
+
+/// More than the limits comes in only by mistake, and the rest is left out.
+priv fn take_mail(
+    mut s: State,
+    move threads: Vec<core.mail.Thread>,
+    move labels: Vec<core.mail.Label>,
+) {
+    threads.sort_by { a, b =>
+        let later: u64 = b.minute
+        let earlier: u64 = a.minute
+        later.cmp(earlier)
+    }
+    threads.truncate(core.mail.THREADS_COUNT_MAX)
+    labels.truncate(core.mail.LABELS_COUNT_MAX)
+    s.threads = threads
+    s.labels = labels
+    s.load = .Ready
+    if s.reading is .Some(r) && s.find(r.thread).is_none() { s.reading = .None }
+    if s.selected is .Some(id) && s.find(id).is_none() { s.selected = .None }
+    if s.selected.is_none() { select_first(mut s) }
+    assert s.selected.is_some() || s.visible().is_empty()
+    assert s.threads.len() <= core.mail.THREADS_COUNT_MAX
+    assert s.labels.len() <= core.mail.LABELS_COUNT_MAX
+}
+
+priv fn take_thread(mut s: State, move messages: Vec<core.mail.Message>) {
+    let .Some(r) = s.reading else { return }
+    let reading = r.clone()
+    if messages.is_empty() {
+        s.reading = .Some(Reading { load: .Failed, ..reading })
+        return
+    }
+    messages.truncate(core.mail.MESSAGES_COUNT_MAX)
+    let count = messages.len()
+    let .Some(at) = s.find(reading.thread) else { return }
+    if !reading.keeps_unread { mark(mut s, at, false) }
+    s.reading = .Some(Reading {
+        load: .Ready,
+        unfolded: [i + 1 == count for i in 0..count],
+        messages,
+        ..reading
+    })
+    assert count > 0
+    assert count <= core.mail.MESSAGES_COUNT_MAX
+}

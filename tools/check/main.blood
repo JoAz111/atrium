@@ -73,9 +73,9 @@ priv fn blood_passes(args: Vec<str>) -> bool needs { std.sys.Process, std.sys.St
     output.status == std.sys.Exit.Code { code: 0 } && clean
 }
 
-priv fn run(o: Options) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails {
-    std.sys.IoError, std.sys.Nonzero, std.Malformed
-} {
+priv fn run(o: Options) -> bool needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
     let words = private_words()?
     let found = match o.message {
         .Some(file) => inspect(COMMIT_MESSAGE, std.sys.Fs.read_text(file)?, words)
@@ -95,7 +95,14 @@ priv fn run(o: Options) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Std
     std.sys.Stdio.write_out("our rules: ok\n")?
     if o.quick { return true }
     if !blood_passes(["check"])? || !blood_passes(["lint"])? { return false }
-    blood_passes(["run", "goldens.main"])?
+    if !blood_passes(["run", "goldens.main"])? { return false }
+    // Fonts differ, so the answers only match on the owner's Mac. Elsewhere every script must
+    // still play to its end, and find what it clicks on.
+    let is_ci = std.sys.Env.var_non_empty("CI").is_some()
+    let scenarios: Vec<str> = if is_ci {
+        ["run", "scenarios.main", "--", "--only-play"]
+    } else { ["run", "scenarios.main"] }
+    blood_passes(scenarios)?
 }
 
 pub fn main() -> u8 {

@@ -1,0 +1,127 @@
+/// Joins the state, what is drawn, and the outside, one turn of the window at a time.
+namespace app.window
+
+pub const WIDTH: f32 = 1240.0
+pub const HEIGHT: f32 = 800.0
+priv const WIDTH_MIN: f32 = 700.0
+priv const HEIGHT_MIN: f32 = 420.0
+/// How often in a row an answer may lead to a new question before the window is drawn again.
+priv const ROUNDS_COUNT_MAX: u64 = 8
+/// How far the arrow keys move an open conversation, in points.
+priv const SCROLL_STEP: f32 = 90.0
+/// Further than any list is long, in points.
+priv const LIST_HEIGHT_MAX: f32 = 10_000_000.0
+/// After `g`, the name of a mailbox has to come this soon.
+priv const JUMP_WAIT_MS: i64 = 2_000
+
+priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.Msg>) {
+    let has_glass = desk.has_glass && desk.state.has_sidebar
+    let glass: f32 = if has_glass { app.look.SIDEBAR_WIDTH } else { 0.0 }
+    sh.window_with(ui.app.MAIN, "Atrium", ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size { w: WIDTH, h: HEIGHT },
+            min: .Some(ui.app.Size { w: WIDTH_MIN, h: HEIGHT_MIN }),
+            toolbar: .Unified { sidebar_w: glass },
+        }
+        theme: if desk.look.is_dark { .Dark } else { .Light }
+        capacity: 4_096
+    })
+    if desk.state.is_jumping { sh.every("jump", std.time.millis(JUMP_WAIT_MS), .EndJump) }
+}
+
+/// One turn: answers what was asked, draws, and takes in what the reader of the mail does.
+/// Returns whether the window is still there.
+pub fn turn(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) -> bool needs { app.Outside, ui.WindowHost } {
+    for _ in 0..ROUNDS_COUNT_MAX {
+        // Pictures go to the window, so nothing can be answered before it is there.
+        if !r.is_open(ui.app.MAIN) { break }
+        if work(mut desk, mut r) { r.invalidate(ui.app.MAIN) }
+        if desk.state.outbox.is_empty() { break }
+    }
+    let before = desk.state.selected
+    let is_there = r.next(
+        mut desk,
+        { desk, mut sh => shell(desk, mut sh) },
+        { _, desk, mut v => app.view.draw(desk, mut v) },
+        { mut desk, move msg, mut _cmds => core.state.update(mut desk.state, msg) },
+    )
+    if desk.state.selected != before { follow(desk.state, mut r) }
+    is_there
+}
+
+/// Hands over what the state asked for, and takes in what came back. Returns whether anything did.
+priv fn work(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) -> bool needs { app.Outside, ui.WindowHost } {
+    for effect in move std.mem.take(mut desk.state.outbox) {
+        if effect is .Scroll { is_down } {
+            let page = app.view.reading_id(desk.state.visit)
+            scroll(mut r, page, if is_down { SCROLL_STEP } else { -SCROLL_STEP })
+            continue
+        }
+        app.Outside.ask(effect)
+    }
+    let has_news = false
+    for parcel in move app.Outside.collect() {
+        has_news = true
+        match move parcel {
+            .News(news) => core.state.receive(mut desk.state, news)
+            .Picture { address, width, height, pixels } => {
+                let id = ui.ImageId.none()
+                let _ = r.with_window(ui.app.MAIN) { mut window =>
+                    id = window.upload_image(pixels, width, height)
+                }
+                if !id.is_none() { desk.hang(address, id) }
+            }
+        }
+    }
+    has_news
+}
+
+/// Moves the list so that the selected conversation can be seen.
+priv fn follow(s: core.state.State, mut r: ui.app.Runner<ui.app.Main, core.state.Msg>) {
+    let .Some(thread) = s.selected else { return }
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return }
+    let list = slot.session.scene.rect_of(app.view.list_id())
+    let row = slot.session.scene.rect_of(app.view.row_id(thread))
+    r.restore_slot(at, move slot)
+    let .Some(frame) = list else { return }
+    let shown = s.visible()
+    if !shown.is_empty() && s.threads[shown[0]].id == thread {
+        // All the way up, so that the day above the first conversation can be seen too.
+        scroll(mut r, app.view.list_id(), -LIST_HEIGHT_MAX)
+        return
+    }
+    let .Some(place) = row else { return }
+    let above = frame.y - place.y
+    let below = place.y + place.h - frame.y - frame.h
+    if above > 0.0 { scroll(mut r, app.view.list_id(), -above) } else if below > 0.0 {
+        scroll(mut r, app.view.list_id(), below)
+    }
+}
+
+/// Moves what is in the scroll `id` by `distance` points, and no further than its ends.
+priv fn scroll(
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    id: ui.Id,
+    distance: f32,
+) {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return }
+    if slot.session.scene.rect_of(id) is .Some(frame) {
+        let (x, y) = (frame.x + frame.w / 2.0, frame.y + frame.h / 2.0)
+        if slot.session.scene.scroll_range(x, y) is .Some(range) {
+            let now = slot.session.scene.now_ns
+            let _ = slot.session.scene.eph.scroll_by(id, distance, range.most, now)
+        }
+    }
+    r.restore_slot(at, move slot)
+    r.invalidate(ui.app.MAIN)
+}

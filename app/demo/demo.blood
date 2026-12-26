@@ -1,0 +1,134 @@
+/// The outside, pretended: an invented account that answers the same [[core.state.Effect]] with
+/// the same [[core.state.News]] as the real one will. No network, and nothing is stored.
+namespace app.demo
+
+/// Noon on Sunday, 20 December 2026. It never moves, so that every picture comes out the same.
+pub const NOW: u64 = 29_962_812
+
+/// Where the pictures of the invented senders are.
+priv const PICTURES: str = "app/demo/avatars"
+priv const PICTURE_PIXELS_MAX: u64 = 512 * 512
+priv const PARCELS_COUNT_MAX: u64 = 1_024
+
+priv const LABELS: [(u64, str, u32, u64); 8] = [
+    (1, "Projects", 0xe66550, 3),
+    (2, "Receipts", 0xeaa041, 25),
+    (3, "User feedback", 0x3c78d8, 36),
+    (4, "Legal", 0x44b984, 3),
+    (5, "Team", 0x8e63ce, 16),
+    (6, "Wedding", 0x44b984, 1),
+    (7, "Notifications", 0xc2c2c2, 0),
+    (8, "Newsletters", 0xd5ae49, 0),
+]
+
+priv fn thread(id: u64, seed: Seed) -> core.mail.Thread {
+    core.mail.Thread {
+        id,
+        sender: seed.sender.clone(),
+        address: seed.address.clone(),
+        subject: seed.subject.clone(),
+        preview: seed.preview.clone(),
+        minute: core.day.Minute(seed.minute),
+        place: seed.place,
+        category: seed.category,
+        label: if seed.label == 0 { .None } else { .Some(seed.label) },
+        messages_count: seed.messages_count,
+        is_unread: seed.is_unread,
+        has_files: seed.has_files,
+    }
+}
+
+/// The id of a conversation is its place in both tables, from 1.
+priv fn seed(id: u64) -> Option<Seed> {
+    if id == 0 { return .None }
+    if id <= RECENT.len() { return .Some(RECENT[id - 1].clone()) }
+    let at = id - 1 - RECENT.len()
+    if at < OLDER.len() { .Some(OLDER[at].clone()) } else { .None }
+}
+
+priv fn all_mail() -> core.state.News {
+    let count = RECENT.len() + OLDER.len()
+    let seeds = [(id, s) for id in 1..count + 1 if seed(id) is .Some(s)]
+    .Mail {
+        threads: [thread(id, s) for (id, s) in seeds],
+        labels: [
+            core.mail.Label { id: l.0, name: l.1.clone(), color: l.2, unread_count: l.3 }
+            for l in LABELS
+        ],
+    }
+}
+
+priv fn answer(effect: core.state.Effect) -> Option<core.state.News> {
+    match effect {
+        .LoadMail => .Some(all_mail())
+        .LoadThread { thread, visit } => match seed(thread) {
+            .Some(s) => .Some(.Thread { visit, messages: conversation(s) })
+            .None => .Some(.ThreadFailed { visit })
+        }
+        // An invented mail leads nowhere.
+        .OpenAddress { .. } | .Scroll { .. } => .None
+    }
+}
+
+/// The pictures of everyone who wrote. One that cannot be read is left out.
+priv fn pictures() -> Vec<app.Parcel> needs { std.sys.Fs } {
+    let out: Vec<app.Parcel> = []
+    let known: Vec<str> = [app.view.DEMO_ADDRESS]
+    for id in 1..RECENT.len() + OLDER.len() + 1 {
+        let .Some(s) = seed(id) else { continue }
+        if !known.contains(s.address) { known.push(s.address) }
+    }
+    for person in PEOPLE { if !known.contains(person.1) { known.push(person.1.clone()) } }
+    for address in known {
+        let at = address.find("@") ?? 0
+        let domain = address[at + 1..address.len()].clone()
+        for name in [address.clone(), domain] {
+            if picture(address, "$PICTURES/$name.png") is .Some(parcel) {
+                out.push(parcel)
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn picture(address: str, path: str) -> Option<app.Parcel> needs { std.sys.Fs } {
+    try {
+        let bytes = std.sys.Fs.read(path)?
+        let drawn = image.decode(bytes, image.Caps { max_pixels: PICTURE_PIXELS_MAX })?
+        .Some(.Picture {
+            address: address.clone(),
+            width: drawn.w.to_u64(),
+            height: drawn.h.to_u64(),
+            pixels: drawn.pixels,
+        })
+    } catch {
+        std.sys.IoError { .. } => .None
+        image.Error.Malformed => .None
+        image.Error.Unsupported => .None
+        image.Error.PixelLimit { .. } => .None
+    }
+}
+
+/// The invented outside. It answers at once, so nothing has to wake the window.
+pub layer app.Outside.Demo(box: std.sync.Channel<app.Parcel>): app.Outside needs { std.sys.Fs } {
+    fn ask(move effect: core.state.Effect) {
+        // The pictures come with the mail.
+        if effect is .LoadMail { for p in move pictures() { let _ = box.try_send(move p) } }
+        if move answer(effect) is .Some(news) { let _ = box.try_send(.News(move news)) }
+    }
+    fn collect() -> Vec<app.Parcel> {
+        let out: Vec<app.Parcel> = []
+        for _ in 0..PARCELS_COUNT_MAX {
+            match box.try_recv() {
+                .Ok(parcel) => out.push(parcel)
+                .Err(_) => break
+            }
+        }
+        out
+    }
+}
+
+pub fn open_box() -> std.sync.Channel<app.Parcel> {
+    std.sync.Channel.new<app.Parcel>(PARCELS_COUNT_MAX)
+}

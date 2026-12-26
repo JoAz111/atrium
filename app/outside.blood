@@ -1,0 +1,17 @@
+/// Everything outside the window, as one service. [[Outside.Demo]] in `demo/` is invented.
+/// The window cannot tell which one it has.
+namespace app
+
+/// What comes back from outside.
+pub enum Parcel {
+    News(core.state.News)
+    /// The picture of a sender, four bytes for each pixel.
+    Picture { address: str, width: u64, height: u64, pixels: Vec<u8> }
+}
+
+pub service Outside {
+    /// Hands over an effect. The answer comes later, through `collect`.
+    fn ask(move effect: core.state.Effect)
+    /// Everything that came back since the last call.
+    fn collect() -> Vec<Parcel>
+}

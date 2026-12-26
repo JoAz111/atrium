@@ -1,0 +1,48 @@
+/// Every key of the window, the same as in SwiftMail.
+namespace app.view
+
+/// After `g`, the next key names a mailbox.
+priv const JUMPS: [(u32, core.mail.Mailbox); 7] = [
+    ('i', .Inbox),
+    ('s', .Starred),
+    ('d', .Drafts),
+    ('t', .Sent),
+    ('h', .Snoozed),
+    ('a', .AllMail),
+    ('!', .Spam),
+]
+priv const ACTIONS: [(u32, core.state.Action); 4] = [
+    ('e', .Archive),
+    ('u', .Unread),
+    ('s', .Star),
+    ('#', .Trash),
+]
+
+priv fn on_char(mut v: ui.View<core.state.Msg>, ch: u32, msg: core.state.Msg) {
+    v.key(.Char { ch }, ui.Mods {}, msg)
+    // A character that needs Shift comes with it.
+    v.key(.Char { ch }, ui.Mods { shift: true }, msg)
+}
+
+priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .ToggleSidebar)
+    if s.is_jumping {
+        for jump in JUMPS { on_char(mut v, jump.0, .ShowMailbox { mailbox: jump.1 }) }
+        return
+    }
+    v.key(.Char { ch: 'g' }, ui.Mods {}, .StartJump)
+    v.key(.Char { ch: 'j' }, ui.Mods {}, .Step { is_down: true })
+    v.key(.Char { ch: 'k' }, ui.Mods {}, .Step { is_down: false })
+    for action in ACTIONS { on_char(mut v, action.0, .Act { action: action.1 }) }
+    if s.reading.is_some() {
+        v.key(.Escape, ui.Mods {}, .Back)
+        v.key(.Down, ui.Mods {}, .Scroll { is_down: true })
+        v.key(.Up, ui.Mods {}, .Scroll { is_down: false })
+        return
+    }
+    v.key(.Enter, ui.Mods {}, .OpenSelected)
+    v.key(.Down, ui.Mods {}, .Step { is_down: true })
+    v.key(.Up, ui.Mods {}, .Step { is_down: false })
+    v.key(.Tab, ui.Mods {}, .CycleCategory { is_forward: true })
+    v.key(.Tab, ui.Mods { shift: true }, .CycleCategory { is_forward: false })
+}

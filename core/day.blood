@@ -1,0 +1,104 @@
+/// Days and times as people write them. Everything here is local time, in minutes since 1970.
+namespace core.day
+
+pub const MINUTES: u64 = 24 * 60
+/// The end of the year 9999. Whatever claims to be later is wrong.
+pub const MINUTE_MAX: u64 = 2_932_897 * MINUTES - 1
+
+pub type Minute = u64 where self <= MINUTE_MAX
+
+@derive(Copy, Eq, Show)
+pub struct Date {
+    pub year: u64
+    /// From 1.
+    pub month: u64
+    /// From 1.
+    pub day: u64
+    /// 0 is Sunday.
+    pub weekday: u64
+}
+
+priv const WEEKDAYS: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+priv const MONTHS: [str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
+
+/// The date that holds `minute`. Years are counted from March, so that a leap day comes last.
+/// See Howard Hinnant, "chrono-Compatible Low-Level Date Algorithms", `civil_from_days`.
+pub fn date_of(minute: Minute) -> Date {
+    let days = minute / MINUTES
+    let from_march = days + 719_468
+    let era = from_march / 146_097
+    let day_of_era = from_march % 146_097
+    let leaps = day_of_era / 1_460 + day_of_era / 146_096 - day_of_era / 36_524
+    let year_of_era = (day_of_era - leaps) / 365
+    let year_days = 365 * year_of_era + year_of_era / 4 - year_of_era / 100
+    let day_of_year = day_of_era - year_days
+    let month_from_march = (5 * day_of_year + 2) / 153
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1
+    let month = if month_from_march < 10 { month_from_march + 3 } else { month_from_march - 9 }
+    let year = year_of_era + era * 400 + if month <= 2 { 1 } else { 0 }
+    assert month >= 1
+    assert month <= 12
+    assert day >= 1
+    assert day <= 31
+    // The first of January 1970 was a Thursday.
+    Date { year, month, day, weekday: (days + 4) % 7 }
+}
+
+/// `Sun, 20 Dec`.
+pub fn long_day(minute: Minute) -> str {
+    let date = date_of(minute)
+    assert date.weekday < 7
+    assert date.month <= 12
+    "${WEEKDAYS[date.weekday]}, ${date.day} ${MONTHS[date.month - 1]}"
+}
+
+/// `20 Dec`, or `20 Dec 2024` when that is not this year.
+pub fn short_day(minute: Minute, now: Minute) -> str {
+    let date = date_of(minute)
+    assert date.month >= 1
+    assert date.month <= 12
+    let day = "${date.day} ${MONTHS[date.month - 1]}"
+    if date.year == date_of(now).year { day } else { "$day ${date.year}" }
+}
+
+/// `9:05`.
+pub fn time(minute: Minute) -> str {
+    let rest = minute % MINUTES
+    let (hours, minutes) = (rest / 60, rest % 60)
+    assert hours < 24
+    assert minutes < 60
+    if minutes < 10 { "$hours:0$minutes" } else { "$hours:$minutes" }
+}
+
+/// How a day is called above the mails it holds.
+pub fn heading(minute: Minute, now: Minute) -> str {
+    let (day, today) = (minute / MINUTES, now / MINUTES)
+    assert day <= MINUTE_MAX / MINUTES
+    assert today <= MINUTE_MAX / MINUTES
+    if day == today { return "Today" }
+    if day + 1 == today { return "Yesterday" }
+    short_day(minute, now)
+}
+
+/// The time of today's and yesterday's mail, and the day of the rest.
+pub fn label(minute: Minute, now: Minute) -> str {
+    let text = if is_recent(minute, now) { time(minute) } else { short_day(minute, now) }
+    assert !text.is_empty()
+    assert text.len() <= 12
+    text
+}
+
+/// `20 Dec at 9:05`.
+pub fn full(minute: Minute, now: Minute) -> str {
+    let (day, clock) = (short_day(minute, now), time(minute))
+    assert !day.is_empty()
+    assert !clock.is_empty()
+    "$day at $clock"
+}
+
+pub fn is_recent(minute: Minute, now: Minute) -> bool {
+    let (day, today) = (minute / MINUTES, now / MINUTES)
+    day == today || day + 1 == today
+}

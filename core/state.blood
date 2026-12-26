@@ -1,0 +1,178 @@
+/// Everything the window knows and how it changes. What should happen outside goes into `outbox`
+/// as an [[Effect]], and the answer comes back as [[News]].
+namespace core.state
+
+/// The window empties the outbox many times a second. More than this is a mistake in our code.
+pub const OUTBOX_COUNT_MAX: u64 = 1_024
+/// A long mail is shown this many paragraphs at a time.
+pub const BLOCKS_SHOWN_STEP: u64 = 300
+
+@derive(Copy, Eq, Show)
+pub enum Action { Archive, Trash, Star, Unread }
+
+/// What the reader of the mail did.
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    /// To the next conversation, or the one before.
+    Step { is_down: bool }
+    /// Moves the open conversation up or down a little.
+    Scroll { is_down: bool }
+    OpenSelected
+    Open { thread: u64 }
+    Back
+    /// Acts on the conversation that is open, or else on the one that is selected.
+    Act { action: Action }
+    ActOn { thread: u64, action: Action }
+    /// The next key names a mailbox.
+    StartJump
+    /// It did not come in time.
+    EndJump
+    ToggleSidebar
+    ShowMailbox { mailbox: core.mail.Mailbox }
+    ShowLabel { label: u64 }
+    PickCategory { category: core.mail.Category }
+    CycleCategory { is_forward: bool }
+    /// Unfolds a message of the open conversation, or folds it.
+    Unfold { message: u64 }
+    /// Shows the messages between the first and the last ones.
+    ShowAll
+    ShowMore
+    FollowLink { message: u64, link: u64 }
+}
+
+/// What the outside is asked to do.
+@derive(Eq, Show)
+pub enum Effect {
+    LoadMail
+    LoadThread { thread: u64, visit: u64 }
+    Scroll { is_down: bool }
+    /// In the browser.
+    OpenAddress { address: str }
+}
+
+/// What the outside answers.
+@derive(Eq, Show)
+pub enum News {
+    Mail { threads: Vec<core.mail.Thread>, labels: Vec<core.mail.Label> }
+    Thread { visit: u64, messages: Vec<core.mail.Message> }
+    ThreadFailed { visit: u64 }
+}
+
+@derive(Copy, Eq, Show) pub enum Load { Waiting, Ready, Failed }
+
+/// What the list shows.
+@derive(Copy, Eq, Show)
+pub enum Source {
+    Mailbox { mailbox: core.mail.Mailbox }
+    Label { label: u64 }
+}
+
+/// The conversation that is open.
+@derive(Eq, Show)
+pub struct Reading {
+    pub thread: u64
+    pub load: Load = .Waiting
+    pub messages: Vec<core.mail.Message> = []
+    /// One for each message.
+    pub unfolded: Vec<bool> = []
+    /// Whether the messages in the middle are listed too.
+    pub shows_all: bool = false
+    pub blocks_shown_count: u64 = BLOCKS_SHOWN_STEP
+    /// Marked as unread by hand, so that its arrival does not mark it as read.
+    pub keeps_unread: bool = false
+}
+
+pub struct State {
+    pub now: core.day.Minute
+    pub load: Load = .Waiting
+    /// The newest first.
+    pub threads: Vec<core.mail.Thread> = []
+    pub labels: Vec<core.mail.Label> = []
+    pub source: Source = .Mailbox { mailbox: .Inbox }
+    pub category: core.mail.Category = .Priority
+    /// The id of a conversation in the list, if there is any.
+    pub selected: Option<u64> = .None
+    pub reading: Option<Reading> = .None
+    /// Counts what was opened, so that a late answer for an earlier one is recognized.
+    pub visit: u64 = 0
+    pub is_jumping: bool = false
+    pub has_sidebar: bool = true
+    pub outbox: Vec<Effect> = []
+}
+
+pub fn State.start(now: core.day.Minute) -> State {
+    let s = State { now }
+    send(mut s, .LoadMail)
+    assert s.outbox.len() == 1
+    assert s.reading.is_none()
+    assert s.threads.is_empty()
+    s
+}
+
+/// The only way into the outbox.
+priv fn send(mut s: State, move effect: Effect) {
+    assert s.outbox.len() < OUTBOX_COUNT_MAX
+    s.outbox.push(effect)
+    assert !s.outbox.is_empty()
+}
+
+pub fn State.find(s: State, thread: u64) -> Option<u64> {
+    assert s.threads.len() <= core.mail.THREADS_COUNT_MAX
+    for i in 0..s.threads.len() { if s.threads[i].id == thread { return .Some(i) } }
+    .None
+}
+
+/// Whether tabs divide the list. Only the inbox has them.
+pub fn State.has_tabs(s: State) -> bool { s.source is .Mailbox { mailbox: .Inbox } }
+
+pub fn State.shows(s: State, thread: core.mail.Thread) -> bool {
+    match s.source {
+        .Mailbox { mailbox } => {
+            if !mailbox.holds(thread) { return false }
+            !(mailbox is .Inbox) || thread.category == s.category
+        }
+        .Label { label } => core.mail.Mailbox.AllMail.holds(thread) && thread.label == .Some(label)
+    }
+}
+
+/// The places in `threads` of what the list shows, in its order.
+pub fn State.visible(s: State) -> Vec<u64> {
+    let shown = [i for i in 0..s.threads.len() if s.shows(s.threads[i])]
+    assert shown.len() <= s.threads.len()
+    for i in 1..shown.len() { assert s.threads[shown[i - 1]].minute >= s.threads[shown[i]].minute }
+    shown
+}
+
+pub fn State.title(s: State) -> str {
+    let title = match s.source {
+        .Mailbox { mailbox } => mailbox.title()
+        .Label { label } => s.label_name(label)
+    }
+    assert s.labels.len() <= core.mail.LABELS_COUNT_MAX
+    title
+}
+
+priv fn State.label_name(s: State, label: u64) -> str {
+    for l in s.labels { if l.id == label { return l.name.clone() } }
+    assert s.labels.len() <= core.mail.LABELS_COUNT_MAX
+    ""
+}
+
+pub fn State.unread_count(s: State) -> u64 {
+    assert s.threads.len() <= core.mail.THREADS_COUNT_MAX
+    let count: u64 = 0
+    for t in s.threads { if t.is_unread && t.place is .Inbox { count += 1 } }
+    assert count <= s.threads.len()
+    count
+}
+
+/// Everything that is always true, whatever arrives in whatever order.
+pub fn State.is_sound(s: State) -> bool {
+    if s.threads.len() > core.mail.THREADS_COUNT_MAX { return false }
+    if s.labels.len() > core.mail.LABELS_COUNT_MAX { return false }
+    if s.outbox.len() > OUTBOX_COUNT_MAX { return false }
+    if s.selected is .Some(id) && s.find(id).is_none() { return false }
+    let .Some(reading) = s.reading else { return true }
+    if s.find(reading.thread).is_none() { return false }
+    reading.unfolded.len() == reading.messages.len()
+}

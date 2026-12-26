@@ -1,0 +1,99 @@
+/// What the invented conversations say. Each mail goes through the real reader.
+namespace app.demo
+
+/// A name, an address, and what the others call them.
+priv const PEOPLE: [(str, str, str); 8] = [
+    ("Maya Chen", "maya@northstar.example", "Maya"),
+    ("Demo User", "demo@swiftmail.example", "Me"),
+    ("Jonah Williams", "jonah@fieldwork.example", "Jonah"),
+    ("Priya Raman", "priya@raman.example", "Priya"),
+    ("Sophie Laurent", "sophie@atelier-lune.example", "Sophie"),
+    ("Clara Silva", "clara@silva.example", "Clara"),
+    ("Sarah Chen", "sarah@chen.example", "Sarah"),
+    ("Daniel Brooks", "daniel@brooks.example", "Daniel"),
+]
+
+/// The one long conversation. Its messages are 52 minutes apart.
+priv const LAUNCH_COUNT: u64 = 36
+priv const MINUTES_APART: u64 = 52
+
+priv const LAST: str = r#"<p>Hi everyone,</p>
+<p>We’re all set for Friday. I’ve got the approvals from Maya and Jonah, and Clara just sent
+the final screenshots.</p>
+<p><strong>Here’s the plan for the morning</strong></p>
+<ul><li>9:00 · Maya opens the waitlist.</li>
+<li>9:30 · I’ll check the first few signups with Daniel.</li>
+<li>10:00 · Clara publishes the announcement.</li></ul>
+<p>Can someone stay on support until noon? I’ll take the afternoon shift.</p>
+<p>Thanks for getting this over the line!<br>Priya</p>"#
+
+priv const TALK: [str; 9] = [
+    r#"<h2>Launch checkpoint</h2>
+<p>Here is the latest state across owners. Please reply inline if anything moved overnight.</p>
+<table><tr><th>Surface</th><th>Owner</th><th>Status</th></tr>
+<tr><td>Inbox</td><td>Maya</td><td>Ready</td></tr>
+<tr><td>Reply flow</td><td>Jonah</td><td>Review</td></tr></table>"#,
+    r#"<p><strong>Quick update:</strong> the copy pass is done.</p>
+<ul><li>Shortened the empty state</li><li>Checked truncation at narrow widths</li>
+<li>Kept keyboard hints visible</li></ul>
+<p>Long token test: <code>release_candidate_2026_07_27_BUILD_0000000000000001</code></p>"#,
+    r#"<p>I replied beneath the exact decision that changed.</p>
+<div><div>On 27 Jul 2026, Maya wrote:</div>
+<blockquote type="cite">Can we keep the conversation readable once it reaches dozens of
+replies?</blockquote></div>"#,
+    r#"<h3>Build output</h3><pre><code>suite: preview-mailbox
+messages: 36
+attachments: 15
+status: passing</code></pre>"#,
+    r#"<div dir="rtl" lang="he"><h3>בדיקת פריסה</h3>
+<p>ההודעה הזו בודקת טקסט מימין לשמאל, מספרים 12345 ושמות קבצים ארוכים.</p></div>
+<p lang="ja">長いスレッドでも自然な改行と読みやすい余白を保ちます。🚀 ✅
+設定画面と返信フローの翻訳を確認しました。来週の会議までに残りの用語をそろえて、最終版をお送りします。ご不明な点はお知らせください。</p>
+<h1>https://northstar.example/a/long/link/without/spaces/and/so/with/no/place/to/break</h1>"#,
+    r#"<h3>Meeting notes</h3>
+<p><strong>Decision:</strong> keep the reply in the conversation. <em>Due today, 17:00.</em></p>"#,
+    r#"<p>Forwarding the final approval so it stays visible in context.</p><hr>
+<p><b>From:</b> Launch Review<br><b>Subject:</b> Final approval</p>
+<blockquote><p>Approved with the two spacing notes resolved.</p></blockquote>"#,
+    r#"<p>The new build opens in 18 ms. I’ve attached the latest numbers, and the whole report is
+<a href="https://northstar.example/report">on the project page</a>, next to the
+<strong>open questions</strong> that we still have to settle before Friday.</p>"#,
+    r#"<p>Attached is the latest working file. This message also has a picture:</p>
+<img alt="The new artwork" src="https://northstar.example/artwork.png" width="480" height="200">
+<p>Nothing in it is fetched by itself.</p>"#,
+]
+
+priv fn conversation(seed: Seed) -> Vec<core.mail.Message> {
+    if seed.messages_count == LAUNCH_COUNT { return launch(seed.minute) }
+    let first = if seed.sender.is_empty() { "there" } else { seed.sender.split(" ")[0].clone() }
+    let html = "<p>${seed.preview}</p><p>$first</p>"
+    [
+        core.mail.Message {
+            sender: seed.sender.clone(),
+            address: seed.address.clone(),
+            recipients: "Me",
+            minute: core.day.Minute(seed.minute - (seed.messages_count - 1 - i) * MINUTES_APART),
+            document: reader.from_html(html),
+        }
+        for i in 0..seed.messages_count
+    ]
+}
+
+priv fn launch(minute: u64) -> Vec<core.mail.Message> {
+    let out: Vec<core.mail.Message> = []
+    for i in 0..LAUNCH_COUNT {
+        let person = PEOPLE[i % PEOPLE.len()]
+        // Priya sends the last one.
+        let is_last = i + 1 == LAUNCH_COUNT
+        let html = if is_last { LAST } else { TALK[i % TALK.len()] }
+        let others = [p.2.clone() for p in PEOPLE if p.2 != person.2]
+        out.push(core.mail.Message {
+            sender: person.0.clone(),
+            address: person.1.clone(),
+            recipients: "${others[0]}, ${others[1]} & ${others[2]}",
+            minute: core.day.Minute(minute - (LAUNCH_COUNT - 1 - i) * MINUTES_APART),
+            document: reader.from_html(html),
+        })
+    }
+    out
+}

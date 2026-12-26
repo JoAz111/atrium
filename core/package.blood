@@ -1,0 +1,7 @@
+/// What a mailbox holds and how it changes. Pure: it asks for what it needs, and hears back.
+Package {
+    name: "core"
+    version: "0.0.1"
+    caps: []
+    deps: [Dep { name: "reader", caps: [] }]
+}

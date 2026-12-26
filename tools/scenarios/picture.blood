@@ -1,0 +1,28 @@
+/// Compares pictures of the window, point by point.
+namespace scenarios
+
+priv fn picture(mut stage: Stage, name: str, update: bool) needs {
+    std.sys.Env, std.sys.Fs, ui.WindowHost
+} fails { std.sys.IoError, Wrong } {
+    let golden = "$FOLDER/$name.png"
+    let folder = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    let path = if update { golden } else { "$folder/atrium-$name.png" }
+    let is_saved = false
+    let _ = stage.runner.with_window(ui.app.MAIN) { mut w => is_saved = w.screenshot(path) }
+    if !is_saved { fail Wrong { why: "cannot save a picture to $path" } }
+    if update { return }
+    if !std.sys.Fs.exists(golden)? { fail Wrong { why: "$golden is missing. See $path" } }
+    let (want, got) = (points(golden)?, points(path)?)
+    if want == got { return }
+    fail Wrong { why: "$golden no longer looks the same. See $path" }
+}
+
+priv fn points(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, Wrong } {
+    let bytes = std.sys.Fs.read(path)?
+    let drawn = image.decode(bytes, image.Caps {}) catch {
+        image.Error.Malformed => fail Wrong { why: "$path is not a picture" }
+        image.Error.Unsupported => fail Wrong { why: "$path is no PNG that can be read" }
+        image.Error.PixelLimit { w, h } => fail Wrong { why: "$path is too large: $w by $h" }
+    }
+    move drawn.pixels
+}

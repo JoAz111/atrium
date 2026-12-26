@@ -1,0 +1,8 @@
+/// What only the window of one system looks like.
+namespace app.platform
+
+/// Blood draws them on macOS only.
+pub fn has_glass() -> bool { std.os.target() is .MacOs }
+
+/// Whether this is the system that the pictures in `goldens/window/` were made on.
+pub fn made_the_pictures() -> bool { std.os.target() is .MacOs }
