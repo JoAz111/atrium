@@ -143,7 +143,7 @@ priv fn note(id: u64, seed: Seed, ms: u64) -> pretend.Note {
 
 priv bundle Theatre = {
     app.platform.Rope,
-    hand.Hand, page.Engine, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random,
+    hand.Hand, page.Engine, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random,
     std.tasks.Tasks, ui.WindowHost,
 }
 

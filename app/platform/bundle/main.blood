@@ -1,0 +1,165 @@
+/// `blood run bundle.main` makes `out/Atrium.app`. Only as such does macOS give the app its icon,
+/// and let it tell of new mail.
+namespace bundle
+
+/// Makes the app that the system knows by its name and icon.
+@derive(cli.Command)
+@cli.Command(name: "bundle")
+priv struct Options {
+    @cli.Command(help: "The name of the certificate to sign with, instead of the first one here")
+    identity: Option<str>,
+}
+
+/// Something that has to be there is not, or a tool was not content.
+@derive(Show)
+priv struct Unmade { pub why: str }
+
+priv const APP: str = "out/Atrium.app"
+/// What `actool` and the compiler make on the way.
+priv const PARTS: str = "out/parts"
+priv const ICON: str = "app/platform/bundle/AppIcon.icon"
+priv const MANIFEST: str = "app/package.blood"
+/// macOS remembers permissions by this name, so it never changes.
+priv const IDENTIFIER: str = "app.atrium.mac"
+/// The oldest macOS that the app is made for.
+priv const SYSTEM_MIN: str = "15.0"
+priv const STEP_LIMIT_NS: u64 = 1_200_000_000_000
+/// Certificates by what they are good for, the best first.
+priv const CERTIFICATES: [str; 2] = ["Developer ID Application:", "Apple Development:"]
+
+/// Runs a program, and returns what it said.
+priv fn call(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Unmade } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.timeout_ns = STEP_LIMIT_NS
+    let output = try { std.sys.Process.run_status(command)? } catch {
+        std.sys.IoError { .. } => fail Unmade { why: "$program is not here" }
+    }
+    if output.status != (std.sys.Exit.Code { code: 0 }) {
+        let line = "$program ${std.text.join(args, " ")}"
+        fail Unmade { why: "$line\n${output.stdout}${output.stderr}" }
+    }
+    output.stdout
+}
+
+/// The version stands in the manifest of the app, and only there.
+priv fn version_in(manifest: str) -> str fails { Unmade } {
+    for line in manifest.split("\n") {
+        let text = line.trim()
+        if !text.starts_with("version: \"") || !text.ends_with("\"") { continue }
+        let version = text["version: \"".len()..text.len() - 1].clone()
+        // It goes into a file of the system as it is.
+        for part in version.split(".") {
+            let number: Option<u64> = try std.num.parse_u64(part)
+            if number.is_none() { fail Unmade { why: "$MANIFEST: $version is no version" } }
+        }
+        return version
+    }
+    fail Unmade { why: "$MANIFEST has no version like 1.2.3" }
+}
+
+/// What macOS reads about the app before it starts.
+priv fn describe(version: str) -> str {
+    let rows = [
+        ("CFBundleDevelopmentRegion", "en"),
+        ("CFBundleDisplayName", "Atrium"),
+        ("CFBundleExecutable", "Atrium"),
+        ("CFBundleIconFile", "AppIcon"),
+        ("CFBundleIconName", "AppIcon"),
+        ("CFBundleIdentifier", IDENTIFIER),
+        ("CFBundleInfoDictionaryVersion", "6.0"),
+        ("CFBundleName", "Atrium"),
+        ("CFBundlePackageType", "APPL"),
+        ("CFBundleShortVersionString", version.clone()),
+        ("CFBundleVersion", version.clone()),
+        ("LSApplicationCategoryType", "public.app-category.productivity"),
+        ("LSMinimumSystemVersion", SYSTEM_MIN),
+    ]
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    out.push("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" ")
+    out.push("\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
+    out.push("<plist version=\"1.0\">\n<dict>\n")
+    for (key, value) in rows { out.push("\t<key>$key</key>\n\t<string>$value</string>\n") }
+    out.push("\t<key>NSHighResolutionCapable</key>\n\t<true/>\n")
+    // Many mails still have pictures at addresses without encryption. This opens the web views to
+    // them, and nothing else.
+    out.push("\t<key>NSAppTransportSecurity</key>\n\t<dict>\n")
+    out.push("\t\t<key>NSAllowsArbitraryLoadsInWebContent</key>\n\t\t<true/>\n\t</dict>\n")
+    out.push("</dict>\n</plist>\n")
+    out
+}
+
+/// The certificate to sign with. Without one, the app only runs on this computer.
+priv fn identity(wished: Option<str>) -> str needs { std.sys.Process } fails { Unmade } {
+    if wished is .Some(name) { return name.clone() }
+    let listed = call("security", ["find-identity", "-v", "-p", "codesigning"])?
+    for kind in CERTIFICATES {
+        for line in listed.split("\n") {
+            if !line.contains("\"$kind") { continue }
+            // A number, then the fingerprint, then the name.
+            let words = [w.clone() for w in line.trim().split(" ") if !w.is_empty()]
+            if words.len() > 1 { return words[1].clone() }
+        }
+    }
+    "-"
+}
+
+priv fn make(o: Options) needs {
+    std.sys.Fs, std.sys.Process, std.sys.Stdio
+} fails { Unmade, std.sys.IoError, std.Malformed } {
+    if !(std.os.target() is .MacOs) {
+        fail Unmade { why: "only macOS has such a bundle, and nobody has made one for this system" }
+    }
+    let version = version_in(std.sys.Fs.read_text(MANIFEST)?)?
+    let _ = call("rm", ["-rf", PARTS, APP])?
+    let _ = call("mkdir", ["-p", PARTS, "$APP/Contents/MacOS", "$APP/Contents/Resources"])?
+    std.sys.Stdio.write_out("building, which takes a moment\n")?
+    let program = "$APP/Contents/MacOS/Atrium"
+    // The linker reads the oldest system from there.
+    let _ = call("env", [
+        "MACOSX_DEPLOYMENT_TARGET=$SYSTEM_MIN", "blood", "build", "app.main", "--release", "-o",
+        program,
+    ])?
+    let _ = call("xcrun", [
+        "actool", ICON, "--compile", PARTS, "--app-icon", "AppIcon",
+        "--enable-on-demand-resources", "NO", "--development-region", "en",
+        "--target-device", "mac", "--platform", "macosx",
+        "--minimum-deployment-target", SYSTEM_MIN,
+        "--output-partial-info-plist", "$PARTS/icon.plist", "--include-all-app-icons",
+    ])?
+    for name in ["Assets.car", "AppIcon.icns"] {
+        let _ = std.sys.Fs.copy_file("$PARTS/$name", "$APP/Contents/Resources/$name")?
+    }
+    std.sys.Fs.write_atomic("$APP/Contents/Info.plist", std.bytes.of_str(describe(version)))?
+    let _ = call("plutil", ["-lint", "$APP/Contents/Info.plist"])?
+    // Not only whoever made it may read it.
+    let _ = call("chmod", ["-R", "a+rX", APP])?
+    let signer = identity(o.identity)?
+    let _ = call("codesign", [
+        "--force", "--options", "runtime", "--timestamp=none",
+        "--sign", signer.clone(), "--identifier", IDENTIFIER, APP,
+    ])?
+    let _ = call("codesign", ["--verify", "--deep", "--strict", APP])?
+    let _ = call("rm", ["-rf", PARTS])?
+    let who = if signer == "-" { "for this computer only" } else { "with a certificate" }
+    std.sys.Stdio.write_out("$APP $version, signed $who\n")?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            make(cli.parse<Options>(std.os.args())?)?
+            0
+        } catch {
+            Unmade { why } => stop(why)
+            std.sys.IoError { path, .. } => stop("cannot use $path")
+            std.Malformed { .. } => stop("$MANIFEST is not UTF-8 text")
+            u => cli.report(u)
+        }
+    }
+}
+
+priv fn stop(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bundle: $why")
+    1
+}

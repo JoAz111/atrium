@@ -54,6 +54,7 @@ pub fn main() -> u8 {
         consent.Browser,
         page.Engine,
         preview.Panel,
+        stay.App,
         std.sys.Host,
         std.tasks.PoolTasks,
         ui.WindowHost,

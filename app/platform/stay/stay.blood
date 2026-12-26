@@ -1,0 +1,9 @@
+/// What becomes of the app when its window closes.
+namespace stay
+
+/// `stay.h` says more. Everything runs on the thread of the window.
+pub extern service App {
+    /// From now on, closing this window of Blood only hides the app. Returns 0 where it still ends.
+    fn keep(host: u64) -> u32 = "atrium_stay_keep"
+    fn is_hidden() -> u32 = "atrium_stay_is_hidden"
+}

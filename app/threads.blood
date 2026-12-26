@@ -5,6 +5,7 @@ namespace app
 priv bundle Computer = {
     app.platform.Rope,
     preview.Panel,
+    stay.App,
     consent.Browser,
     page.Engine,
     std.sys.Clock,

@@ -16,7 +16,7 @@ priv struct Options {
 priv const FOLDER: str = "goldens/window"
 
 priv fn run_all(o: Options) -> u8 needs {
-    app.platform.Rope, hand.Hand, page.Engine, std.sys.Clock, std.sys.Env, std.sys.Fs,
+    app.platform.Rope, hand.Hand, page.Engine, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
     std.sys.Random, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost
 } fails { std.sys.IoError, std.Malformed, Wrong } {
     let names = [e.name.clone() for e in std.sys.Fs.list(FOLDER)?]
@@ -55,6 +55,7 @@ pub fn main() -> u8 {
         app.platform.Rope,
         hand.Hand,
         page.Engine,
+        stay.App,
         std.sys.Host,
         std.tasks.PoolTasks,
         ui.WindowHost,

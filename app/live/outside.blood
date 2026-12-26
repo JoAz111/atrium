@@ -7,7 +7,8 @@ pub layer app.Outside.Live(
     ways: Ways,
     attempt: Mutex<Option<Try>>,
 ): app.Outside needs {
-    app.platform.Asking, app.platform.Files, std.sys.Clock, std.sys.Random, ui.desktop.Host
+    app.platform.Asking, app.platform.Files, std.sys.Clock, std.sys.Random, stay.App,
+    ui.desktop.Host
 } {
     fn ask(move effect: core.state.Effect) {
         match move effect {
@@ -72,7 +73,11 @@ pub layer app.Outside.Live(
         out
     }
     fn minute() -> core.day.Minute { minute_of(now_ms()) }
-    fn hang_bell(window: u64) { ways.bell.hang(window) }
+    fn hang_bell(window: u64) {
+        ways.bell.hang(window)
+        // Mail goes on coming in without a window. Where that cannot be, closing it ends the app.
+        let _ = stay.App.keep(window)
+    }
 }
 
 priv fn reveal(ways: Ways, path: str) needs { ui.desktop.Host } {
