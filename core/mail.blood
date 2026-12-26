@@ -38,6 +38,12 @@ pub const CATEGORIES: [(Category, str); 6] = [
     (.Other, "Other"),
 ]
 
+/// The other way round of `name`, for what was written down.
+pub fn Category.named(text: str) -> Option<Category> {
+    for row in CATEGORIES { if row.0.name() == text { return .Some(row.0) } }
+    .None
+}
+
 @derive(Eq, Show)
 pub struct Label {
     pub id: u64
@@ -72,6 +78,8 @@ pub struct Message {
     pub recipients: str
     pub minute: core.day.Minute
     pub document: reader.Document
+    /// The mail itself, when it has to be shown the way it was designed.
+    pub design: Option<str> = .None
 }
 
 pub fn Mailbox.title(mailbox: Mailbox) -> str {

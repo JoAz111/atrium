@@ -1,0 +1,11 @@
+/// Keeps the mail on this computer and the mail on a server the same. It decides, and asks for the
+/// rest: a `sync.Endpoint` for the server, and a `sql.Db` for the disk.
+Package {
+    name: "sync"
+    version: "0.0.1"
+    caps: [.Clock]
+    deps: [
+        Dep { name: "core", caps: [] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+    ]
+}

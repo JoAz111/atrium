@@ -1,0 +1,189 @@
+/// One random day: what may happen, and how the engine is kept going meanwhile.
+namespace simulation
+
+priv const EVENTS_COUNT: u64 = 250
+priv const MAILS_COUNT_FIRST: u64 = 70
+priv const START_MS: u64 = 1_797_768_720_000
+/// Far more than the engine should ever need in a row without waiting.
+priv const STEPS_COUNT_MAX: u64 = 2_000
+/// After this long with a calm server, both sides have to agree.
+priv const CALM_MS: u64 = 45 * 60_000
+
+priv const STORM: pretend.Odds = pretend.Odds {
+    is_lost: 5, is_unanswered: 5, is_too_much: 4, is_partial: 8, is_refused: 3, is_late: 50,
+}
+
+/// Something that must always hold did not.
+@derive(Show)
+pub struct Broken { pub why: str }
+
+/// What the reader of the mail decided about one message, and still has to see.
+@derive(Eq, Show)
+priv struct Claim { remote: str, deed: core.replay.Deed }
+
+pub struct Day {
+    priv dice: std.rand.Rng
+    priv now_ms: u64
+    priv claims: Vec<Claim> = []
+    priv engine: sync.Engine
+    /// Counts the names of messages and boxes.
+    priv named_count: u64 = 0
+    priv trace: bool
+    /// What happened, when `trace` asks for it.
+    pub notes: Vec<str> = []
+}
+
+/// The roles that every account starts with, and two boxes of its own.
+priv fn first_boxes() -> Vec<sync.RemoteBox> {
+    let out = [
+        sync.RemoteBox { remote: role.name(), role, name: role.name() }
+        for role in [core.replay.Role.Inbox, .Archive, .Sent, .Drafts, .Spam, .Trash]
+    ]
+    for name in ["Receipts", "Travel"] {
+        out.push(sync.RemoteBox { remote: name.clone(), role: .Custom, name: name.clone() })
+    }
+    assert out.len() == 8
+    out
+}
+
+pub fn new_world(layout: core.replay.Layout, seed: u64) -> pretend.World {
+    let boxes = first_boxes()
+    // Gmail has no archive: what is archived merely carries no inbox.
+    if layout is .Labels { boxes.retain { box => !(box.role is .Archive) } }
+    let units = match layout {
+        .Labels => pretend.GMAIL_UNITS_PER_MINUTE
+        .Folders => pretend.OUTLOOK_UNITS_PER_MINUTE
+    }
+    let world = pretend.World {
+        layout,
+        now_ms: START_MS,
+        boxes,
+        weather: pretend.Weather { dice: std.rand.seeded(seed), units_per_minute: units },
+    }
+    let dice = std.rand.seeded(seed + 1)
+    for i in 0..MAILS_COUNT_FIRST { arrive(mut world, mut dice, "old$i") }
+    assert world.mails.len() == MAILS_COUNT_FIRST
+    world
+}
+
+/// A new message, in a conversation that may be there already.
+priv fn arrive(mut w: pretend.World, mut dice: std.rand.Rng, name: str) {
+    let box = w.boxes[dice.below(w.boxes.len())].clone()
+    let boxes: Vec<str> = if dice.below(3) > 0 { [w.box_of(.Inbox)] } else {
+        [box.remote.clone()]
+    }
+    if w.layout is .Labels && dice.below(4) == 0 && !boxes.contains(box.remote) {
+        boxes.push(box.remote.clone())
+    }
+    let thread = "t${dice.below(w.mails.len() / 2 + 3)}"
+    w.deliver(sync.Letter {
+        remote: name.clone(),
+        thread,
+        version: 0,
+        sent_ms: w.now_ms - dice.below(5_000),
+        sender: "Maya Chen",
+        address: "maya@northstar.example",
+        recipients: "you@example.com",
+        subject: "About $name",
+        preview: "Hello",
+        category: .Priority,
+        has_files: dice.below(5) == 0,
+        is_unread: dice.below(2) == 0,
+        is_starred: dice.below(8) == 0,
+        boxes,
+    }, sync.Body { html: "<p>$name</p>", text: "" })
+}
+
+pub fn start(
+    world: Mutex<pretend.World>,
+    seed: u64,
+    trace: bool,
+) -> Day needs { sync.Endpoint, sql.Db } fails { sql.Error } {
+    sync.store.prepare()?
+    world.with { mut w => w.weather.odds = STORM }
+    let engine = sync.Engine.start("you@example.com", START_MS)?
+    assert START_MS > 0
+    assert engine.account > 0
+    Day { dice: std.rand.seeded(seed + 2), now_ms: START_MS, engine, trace }
+}
+
+/// Plays the whole day, and then a calm hour after which nothing may be left to do.
+pub fn Day.play(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
+    for _ in 0..EVENTS_COUNT {
+        d.happen(world)?
+        d.pass_time(world, d.dice.below(25_000))?
+    }
+    d.note("calm")
+    world.with { mut w =>
+        w.weather.odds = pretend.Odds {}
+        w.weather.is_offline = false
+        w.weather.is_signed_out = false
+    }
+    d.engine.sign_in()
+    d.pass_time(world, CALM_MS)?
+    d.check_agreement(world)?
+    let overdrafts_count = world.with { mut w => w.weather.overdrafts_count }
+    if overdrafts_count > 0 { fail Broken { why: "asked for more than the quota" } }
+}
+
+/// Lets the engine do what it wants to until `length_ms` from now.
+priv fn Day.pass_time(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+    length_ms: u64,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
+    let end_ms = d.now_ms + length_ms
+    let steps_count: u64 = 0
+    // Ends: every step without a wait is counted, and a wait moves the time towards its end.
+    while true {
+        let now_ms = d.now_ms
+        world.with { mut w => w.now_ms = now_ms }
+        let report = sync.step(mut d.engine, now_ms)?
+        for notice in report.notices { d.hear(notice, world)? }
+        d.check_claims(world)?
+        steps_count += 1
+        if steps_count > STEPS_COUNT_MAX { fail Broken { why: "the engine never rests" } }
+        match report.next {
+            .Now => {}
+            .At { ms } => {
+                if ms <= d.now_ms { fail Broken { why: "the engine waits for the past" } }
+                if ms >= end_ms { break }
+                d.now_ms = ms
+                steps_count = steps_count.saturating_sub(1)
+            }
+            .AfterSignIn => break
+        }
+    }
+    d.now_ms = end_ms
+    // What happens next happens now, and not when the engine last did something.
+    world.with { mut w => w.now_ms = end_ms }
+}
+
+/// A server that says no gives back what was there, so there is nothing to see any more.
+priv fn Day.hear(
+    mut d: Day,
+    notice: sync.Notice,
+    world: Mutex<pretend.World>,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    if notice is .Changed { return }
+    d.note("engine: $notice")
+    let .Undone { thread, message, deed, .. } = notice else { return }
+    let now_ms = d.now_ms
+    let kept_count = sql"SELECT count(*) FROM action_targets t JOIN actions a ON a.id = t.action
+        WHERE t.message = $message AND a.deed = ${deed.name()} AND a.accepted_ms = $now_ms"
+        .scalar<u64>()?
+    if kept_count > 0 { fail Broken { why: "$deed was refused, and still shows" } }
+    let .Some(remote) = sync.store.remote_thread(thread)? else { return }
+    let names = world.with { mut w =>
+        [m.letter.remote.clone() for m in w.mails if m.letter.thread == remote]
+    }
+    d.claims.retain { claim => !names.contains(claim.remote) }
+}
+
+pub fn Day.note(mut d: Day, text: str) {
+    if d.trace { d.notes.push("${(d.now_ms - START_MS) / 1000}s $text") }
+    assert d.now_ms >= START_MS
+}

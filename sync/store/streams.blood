@@ -1,0 +1,86 @@
+/// How far each stream was read. A position is only ever written together with what came before it.
+namespace sync.store
+
+@derive(Eq, Show, sql.Row)
+pub struct Stream {
+    pub id: u64
+    pub remote: str
+    pub position: str
+    pub round: u64
+    pub is_listed: bool
+}
+
+pub fn open_stream(account: u64, remote: str) needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let opened = sql"INSERT INTO streams (account, remote, position, round, is_listed)
+        SELECT id, $remote, '', round, 0 FROM accounts WHERE id = $account
+        ON CONFLICT DO NOTHING".exec()?
+    assert opened <= 1
+}
+
+pub fn stream(id: u64) -> Option<Stream> needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let found = sql"SELECT id, remote, position, round, is_listed FROM streams WHERE id = $id"
+        .query_opt<Stream>()?
+    if found is .Some(s) { assert s.id == id }
+    found
+}
+
+/// Those of an account, the inbox first.
+pub fn stream_ids(account: u64) -> Vec<u64> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let first = core.replay.Role.Inbox.name()
+    let ids = sql.column<u64>(sql"SELECT s.id FROM streams s
+        LEFT JOIN boxes b ON b.account = s.account AND b.remote = s.remote
+        WHERE s.account = $account
+        ORDER BY CASE b.role WHEN $first THEN 0 ELSE 1 END, s.id")?
+    assert ids.len() <= BOXES_COUNT_MAX + 1
+    ids
+}
+
+pub fn move_on(
+    id: u64,
+    position: str,
+    is_listed: bool,
+) needs { sql.Db } fails { sql.Error } {
+    assert !position.is_empty()
+    let moved = sql"UPDATE streams SET position = $position, is_listed = $is_listed
+        WHERE id = $id".exec()?
+    assert moved == 1
+}
+
+/// Has a stream read from the start again. What it does not mention by the end has left it.
+pub fn restart(account: u64, id: u64) needs { sql.Db } fails { sql.Error } {
+    let counted = sql"UPDATE accounts SET round = round + 1 WHERE id = $account".exec()?
+    assert counted == 1
+    let started = sql"UPDATE streams SET position = '', is_listed = 0,
+        round = (SELECT round FROM accounts WHERE id = $account) WHERE id = $id".exec()?
+    assert started == 1
+}
+
+/// After a stream was read to its end: asks for each message that it should have mentioned and
+/// did not. Returns how many those are.
+pub fn sweep(
+    account: u64,
+    s: Stream,
+    now_ms: u64,
+    settled_ms: u64,
+) -> i64 needs { sql.Db } fails { sql.Error } {
+    // A copy that has not heard of a deletion yet still has the message.
+    assert settled_ms > now_ms
+    assert account > 0
+    assert s.round > 0
+    if s.remote.is_empty() {
+        return sql"INSERT INTO wanted (account, remote, version, left_box, is_backlog,
+            settled_ms, due_ms)
+            SELECT account, remote, 0, '', 0, $settled_ms, $now_ms FROM messages
+            WHERE account = $account AND round < ${s.round}
+            ON CONFLICT DO NOTHING".exec()?
+    }
+    sql"INSERT INTO wanted (account, remote, version, left_box, is_backlog,
+            settled_ms, due_ms)
+        SELECT m.account, m.remote, 0, ${s.remote}, 0, $settled_ms, $now_ms FROM boxes b
+        JOIN message_boxes mb ON mb.box = b.id JOIN messages m ON m.id = mb.message
+        WHERE b.account = $account AND b.remote = ${s.remote} AND m.round < ${s.round}
+        ON CONFLICT DO NOTHING".exec()?
+}

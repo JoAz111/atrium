@@ -1,0 +1,77 @@
+/// What goes wrong on the way to the pretended server, and how much it lets through.
+namespace pretend
+
+/// A copy of the server is never further behind than this.
+pub const LAG_MS_MAX: u64 = 20_000
+priv const MINUTE_MS: u64 = 60_000
+
+/// How many of a hundred requests go wrong, in each way.
+@derive(Copy, Eq, Show)
+pub struct Odds {
+    /// The request never arrives.
+    pub is_lost: u64 = 0
+    /// It is done, but the answer never arrives.
+    pub is_unanswered: u64 = 0
+    pub is_too_much: u64 = 0
+    /// It is done for some of the messages only.
+    pub is_partial: u64 = 0
+    pub is_refused: u64 = 0
+    /// The answer comes from a copy that lags behind.
+    pub is_late: u64 = 0
+}
+
+pub struct Weather {
+    pub odds: Odds = Odds {}
+    pub dice: std.rand.Rng
+    pub is_offline: bool = false
+    pub is_signed_out: bool = false
+    /// What was used in the minute that started at `minute_ms`.
+    pub units_per_minute: u64
+    pub units_used: u64 = 0
+    pub minute_ms: u64 = 0
+    /// How often more was asked than is allowed. Our engine should never get there.
+    pub overdrafts_count: u64 = 0
+}
+
+/// Whether something with these odds happens this time.
+pub fn Weather.strikes(mut w: Weather, percent: u64) -> bool {
+    assert percent <= 100
+    // Without odds no dice are thrown, so a calm world stays the same whatever is added here.
+    if percent == 0 { false } else { w.dice.below(100) < percent }
+}
+
+/// Lets a request through to the server, or says why it did not get there.
+pub fn Weather.admit(mut w: Weather, cost: u64, now_ms: u64) fails { sync.Trouble } {
+    if w.is_offline || w.strikes(w.odds.is_lost) { fail sync.Trouble.Unreachable }
+    if w.is_signed_out { fail sync.Trouble.SignIn }
+    if now_ms >= w.minute_ms + MINUTE_MS {
+        w.minute_ms = now_ms
+        w.units_used = 0
+    }
+    w.units_used += cost
+    if w.units_used > w.units_per_minute {
+        w.overdrafts_count += 1
+        fail sync.Trouble.SlowDown { wait_ms: w.minute_ms + MINUTE_MS - now_ms }
+    }
+    if w.strikes(w.odds.is_too_much) {
+        fail sync.Trouble.SlowDown { wait_ms: w.dice.below(3) * 5_000 }
+    }
+    assert w.units_used <= w.units_per_minute
+    assert !w.is_offline
+}
+
+/// Loses the answer on its way back, sometimes.
+pub fn Weather.reply(mut w: Weather) fails { sync.Trouble } {
+    if w.strikes(w.odds.is_unanswered) { fail sync.Trouble.Unreachable }
+}
+
+/// The last change that the copy knows which happens to answer.
+pub fn World.horizon(mut w: World) -> u64 {
+    let known = w.log.len()
+    if !w.weather.strikes(w.weather.odds.is_late) { return known }
+    let seen_ms = w.now_ms.saturating_sub(w.weather.dice.below(LAG_MS_MAX))
+    // Ends: at the first change, if not before.
+    while known > 0 && w.log[known - 1].ms > seen_ms { known -= 1 }
+    assert known <= w.log.len()
+    known
+}

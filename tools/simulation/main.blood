@@ -1,0 +1,77 @@
+/// `blood run simulation.main` plays random days with the sync engine: mail arrives, things are
+/// decided here and on another device, and the server fails in every way we know of. The same
+/// number always gives the same day, so a day that goes wrong can be played again.
+namespace simulation
+
+/// Plays random days with the sync engine against pretended servers.
+@derive(cli.Command, Copy)
+@cli.Command(name: "simulation")
+priv struct Options {
+    @cli.Command(help: "How many days for each server", default: "40")
+    days: u64,
+    @cli.Command(help: "The number of the first day", default: "1")
+    first: u64,
+    @cli.Command(help: "Say what happened in a day that went wrong")
+    trace: bool,
+}
+
+/// One day to play.
+@derive(Copy)
+priv struct Order { layout: core.replay.Layout, seed: u64, trace: bool }
+
+/// Plays a day, and says what went wrong in it. An empty text is a good day.
+priv fn play(order: Order) -> str {
+    let world = Mutex.new(new_world(order.layout, order.seed))
+    defer { let _ = Mutex.into_inner(move world) }
+    let why = provide { std.sys.Clock.Fixed } {
+        try { play_in(world, order)? } catch { e => "the database said $e" }
+    }
+    if why.is_empty() { "" } else { "${order.layout}, day ${order.seed}: $why" }
+}
+
+priv fn play_in(
+    world: view Mutex<pretend.World>,
+    order: Order,
+) -> str needs { std.sys.Clock } fails { sql.Error } {
+    match order.layout {
+        .Labels => provide { sql.sqlite.Memory, sync.Endpoint.Gmail(world) } {
+            play_out(world, order)?
+        }
+        .Folders => provide { sql.sqlite.Memory, sync.Endpoint.Outlook(world) } {
+            play_out(world, order)?
+        }
+    }
+}
+
+priv fn play_out(
+    world: Mutex<pretend.World>,
+    order: Order,
+) -> str needs { sync.Endpoint, sql.Db } fails { sql.Error } {
+    let day = start(world, order.seed, order.trace)?
+    let why = try {
+        day.play(world)?
+        ""
+    } catch {
+        Broken { why } => why
+        _ => ?
+    }
+    if why.is_empty() { return "" }
+    for note in day.notes { why.push("\n$note") }
+    why
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let o = try { cli.parse<Options>(std.os.args())? } catch { u => return cli.report(u) }
+        let orders: Vec<Order> = []
+        for seed in o.first..o.first + o.days {
+            orders.push(Order { layout: .Labels, seed, trace: o.trace })
+            orders.push(Order { layout: .Folders, seed, trace: o.trace })
+        }
+        let all = std.tasks.par_map_dynamic(orders, 1) { order => play(order) }
+        let wrong = all.filter { why => !why.is_empty() }
+        for why in wrong { std.sys.Stdio.eprintln("simulation: ${why.trim_end()}") }
+        std.sys.Stdio.eprintln("${orders.len()} days, ${wrong.len()} wrong")
+        if wrong.is_empty() && !orders.is_empty() { 0 } else { 1 }
+    }
+}

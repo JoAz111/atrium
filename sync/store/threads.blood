@@ -1,0 +1,127 @@
+/// Conversations as the reader of the mail sees them: what the server said, with every action
+/// played on top. This is the only place that writes them, and it always starts from scratch.
+namespace sync.store
+
+/// More messages in one conversation than this are kept, but not shown.
+pub const MESSAGES_COUNT_MAX: u64 = 1_000
+
+@derive(Copy, sql.Row)
+priv struct StandingRow { id: u64, is_unread: bool, is_starred: bool }
+@derive(Copy, sql.Row)
+priv struct BoxOf { message: u64, box: u64 }
+@derive(sql.Row)
+priv struct DeedOf { message: u64, deed: str }
+
+/// What a conversation takes from its last message.
+@derive(sql.Row)
+priv struct Face {
+    sent_ms: u64
+    sender: str
+    address: str
+    subject: str
+    preview: str
+    category: str
+}
+
+@derive(Eq, Show)
+pub struct Standings {
+    /// The ids of the messages, the oldest first.
+    pub ids: Vec<u64>
+    /// One for each.
+    pub each: Vec<core.replay.Standing>
+}
+
+/// What the server calls a conversation.
+pub fn remote_thread(thread: u64) -> Option<str> needs { sql.Db } fails { sql.Error } {
+    assert thread > 0
+    sql"SELECT remote FROM threads WHERE id = $thread".scalar_opt<str>()?
+}
+
+/// What the server last said about each message of a conversation.
+pub fn confirmed(thread: u64) -> Standings needs { sql.Db } fails { sql.Error } {
+    assert thread > 0
+    let rows = sql"SELECT id, is_unread, is_starred FROM messages WHERE thread = $thread
+        ORDER BY sent_ms, id LIMIT $MESSAGES_COUNT_MAX".query_as<StandingRow>()?
+    let ids = [row.id for row in rows]
+    let each = [
+        core.replay.Standing { is_unread: row.is_unread, is_starred: row.is_starred }
+        for row in rows
+    ]
+    let boxes = sql"SELECT mb.message, mb.box FROM messages m
+        JOIN message_boxes mb ON mb.message = m.id WHERE m.thread = $thread
+        ORDER BY mb.message, mb.box".query_as<BoxOf>()?
+    for row in boxes {
+        let .Some(at) = ids.find_index { id => id == row.message } else { continue }
+        each[at].boxes.push(row.box)
+    }
+    assert ids.len() == each.len()
+    Standings { ids, each }
+}
+
+/// The same, with everything played on top that the server has not shown yet.
+pub fn visible(
+    thread: u64,
+    shelf: core.replay.Shelf,
+) -> Standings needs { sql.Db } fails { sql.Error } {
+    let s = confirmed(thread)?
+    let deeds = sql"SELECT t.message, a.deed FROM messages m
+        JOIN action_targets t ON t.message = m.id JOIN actions a ON a.id = t.action
+        WHERE m.thread = $thread ORDER BY a.id".query_as<DeedOf>()?
+    for row in deeds {
+        let .Some(deed) = core.replay.Deed.named(row.deed) else { fail sql.Error.Decode }
+        let .Some(change) = shelf.change(deed) else { continue }
+        let .Some(at) = s.ids.find_index { id => id == row.message } else { continue }
+        s.each[at] = s.each[at].with(change, shelf.layout)
+    }
+    assert s.ids.len() == s.each.len()
+    s
+}
+
+/// Puts a conversation together again. One without messages goes.
+pub fn refresh(
+    thread: u64,
+    shelf: core.replay.Shelf,
+) needs { sql.Db } fails { sql.Error } {
+    let s = visible(thread, shelf)?
+    let _ = sql"DELETE FROM thread_boxes WHERE thread = $thread".exec()?
+    if s.ids.is_empty() {
+        let _ = sql"DELETE FROM threads WHERE id = $thread".exec()?
+        return
+    }
+    let last = s.ids[s.ids.len() - 1]
+    let is_unread = s.each.any { m => m.is_unread }
+    let is_starred = s.each.any { m => m.is_starred }
+    let aside = [
+        shelf.find(role) for role in [core.replay.Role.Trash, .Spam, .Drafts]
+    ]
+    let is_kept = s.each.any { m => !m.boxes.any { box => aside.contains(.Some(box)) } }
+    let f = sql"SELECT sent_ms, sender, address, subject, preview, category FROM messages
+        WHERE id = $last".query_one<Face>()?
+    let put = sql"UPDATE threads SET sent_ms = ${f.sent_ms}, sender = ${f.sender},
+            address = ${f.address}, subject = ${f.subject}, preview = ${f.preview},
+            category = ${f.category}, messages_count = ${s.ids.len()},
+            is_unread = $is_unread, is_starred = $is_starred,
+            has_files = (SELECT max(has_files) FROM messages WHERE thread = $thread),
+            is_kept = $is_kept WHERE id = $thread".exec()?
+    assert put == 1
+    let boxes: Vec<u64> = []
+    for m in s.each { for box in m.boxes { if !boxes.contains(box) { boxes.push(box) } } }
+    for box in boxes {
+        let added = sql"INSERT INTO thread_boxes (box, thread, category, is_unread, sent_ms)
+            SELECT $box, id, category, is_unread, sent_ms FROM threads WHERE id = $thread".exec()?
+        assert added == 1
+    }
+}
+
+/// Puts each of them together once, however often it is named.
+pub fn refresh_all(
+    move threads: Vec<u64>,
+    shelf: core.replay.Shelf,
+) needs { sql.Db } fails { sql.Error } {
+    threads.sort()
+    threads.dedup()
+    for thread in threads {
+        assert thread > 0
+        refresh(thread, shelf)?
+    }
+}

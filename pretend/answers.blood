@@ -1,0 +1,103 @@
+/// What both pretended services answer in the same way.
+namespace pretend
+
+/// What a position says: the kind of reading, the change it is about, and how far it got.
+@derive(Eq, Show)
+pub struct Position { kind: str, at: u64, offset: u64 }
+
+pub fn Position.write(p: Position) -> str {
+    assert !p.kind.contains(":")
+    "${p.kind}:${p.at}:${p.offset}"
+}
+
+pub fn Position.parse(text: str) -> Position fails { sync.Trouble } {
+    let parts = text.split(":")
+    if parts.len() != 3 { fail sync.Trouble.Expired }
+    let at = parts[1].parse_u64() ?? std.u64.MAX
+    let offset = parts[2].parse_u64() ?? std.u64.MAX
+    assert at < std.u64.MAX
+    assert offset < std.u64.MAX
+    Position { kind: parts[0].clone(), at, offset }
+}
+
+pub fn World.list_boxes(mut w: World, cost: u64) -> Vec<sync.RemoteBox> fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    w.weather.reply()?
+    assert !w.boxes.is_empty()
+    w.boxes.clone()
+}
+
+pub fn World.fetch(
+    mut w: World,
+    remotes: [str],
+    cost: u64,
+) -> Vec<sync.Answer> fails { sync.Trouble } {
+    w.weather.admit(cost * remotes.len(), w.now_ms)?
+    let horizon = w.horizon()
+    let answers: Vec<sync.Answer> = []
+    for remote in remotes {
+        // An answer to many questions may leave some of them out.
+        if w.weather.strikes(w.weather.odds.is_partial) { continue }
+        let letter = w.letter_at(remote, horizon)
+        answers.push(match letter {
+            .Some(l) => .Letter(l)
+            .None => .Missing { remote: remote.clone() }
+        })
+    }
+    w.weather.reply()?
+    assert answers.len() <= remotes.len()
+    answers
+}
+
+/// The message as it was after the change `at`, if it was there.
+pub fn World.letter_at(w: World, remote: str, at: u64) -> Option<sync.Letter> {
+    let .Some(i) = w.find(remote) else { return .None }
+    let .Some(state) = w.mails[i].state(at) else { return .None }
+    assert state.at <= at
+    if state.is_gone { .None } else { .Some(w.mails[i].describe(state, w.layout)) }
+}
+
+pub fn World.conversation(
+    mut w: World,
+    thread: str,
+    cost: u64,
+) -> Vec<sync.FullLetter> fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    let horizon = w.horizon()
+    let found: Vec<sync.FullLetter> = []
+    for mail in w.mails {
+        if mail.letter.thread != thread { continue }
+        let .Some(state) = mail.state(horizon) else { continue }
+        if state.is_gone { continue }
+        let letter = mail.describe(state, w.layout)
+        found.push(sync.FullLetter { letter, body: mail.body.clone() })
+    }
+    w.weather.reply()?
+    assert found.len() <= w.mails.len()
+    found
+}
+
+/// Changes what is true, not what a copy knows, so an answer may still show the old state later.
+pub fn World.apply(
+    mut w: World,
+    remotes: [str],
+    change: sync.RemoteChange,
+    cost: u64,
+) -> Vec<sync.Verdict> fails { sync.Trouble } {
+    w.weather.admit(cost * remotes.len(), w.now_ms)?
+    let has_place = change.add.is_none() || w.has_box(change.add ?? "")
+    let verdicts: Vec<sync.Verdict> = []
+    for remote in remotes {
+        if !has_place || w.weather.strikes(w.weather.odds.is_refused) {
+            verdicts.push(.Refused { why: "the server said no" })
+        } else if w.weather.strikes(w.weather.odds.is_partial) {
+            verdicts.push(.Later)
+        } else {
+            if w.find(remote) is .Some(i) { w.change(i, change) }
+            verdicts.push(.Done)
+        }
+    }
+    w.weather.reply()?
+    assert verdicts.len() == remotes.len()
+    verdicts
+}

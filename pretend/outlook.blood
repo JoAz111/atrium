@@ -1,0 +1,121 @@
+/// The pretended Outlook. A message is in one folder, and each folder is a stream of its own that
+/// describes what came or changed, and names what left without saying where to.
+namespace pretend
+
+pub const OUTLOOK_UNITS_PER_MINUTE: u64 = 1_000
+priv const FOLDER_PAGE_COUNT: u64 = 10
+
+priv fn outlook_traits() -> sync.Traits {
+    // 10,000 requests in 10 minutes. See "Outlook service limits" in the documentation of Graph.
+    sync.Traits {
+        layout: .Folders,
+        units_per_minute: OUTLOOK_UNITS_PER_MINUTE,
+        boxes_cost: 1,
+        pull_cost: 1,
+        fetch_cost: 1,
+        conversation_cost: 1,
+        apply_cost: 1,
+        fetch_count_max: 20,
+        apply_count_max: 20,
+    }
+}
+
+/// What was in the folder after the change `p.at`, the newest first.
+pub fn World.outlook_list(w: World, box: str, p: Position) -> sync.Page {
+    let letters: Vec<sync.Item> = []
+    let has_more = false
+    let seen_count: u64 = 0
+    for i in 0..w.mails.len() {
+        let mail = w.mails[w.mails.len() - 1 - i].clone()
+        let .Some(state) = mail.state(p.at) else { continue }
+        if state.is_gone || !state.boxes.contains(box) { continue }
+        seen_count += 1
+        if seen_count <= p.offset { continue }
+        if letters.len() == FOLDER_PAGE_COUNT {
+            has_more = true
+            break
+        }
+        letters.push(.Letter(mail.describe(state, .Folders)))
+    }
+    let next = if has_more {
+        Position { kind: "list", at: p.at, offset: p.offset + FOLDER_PAGE_COUNT }
+    } else { Position { kind: "delta", at: p.at, offset: 0 } }
+    assert letters.len() <= FOLDER_PAGE_COUNT
+    sync.Page { items: letters, position: next.write(), has_more }
+}
+
+/// What happened in the folder after the change `p.at`, each message once.
+pub fn World.outlook_delta(
+    mut w: World,
+    box: str,
+    p: Position,
+) -> sync.Page fails { sync.Trouble } {
+    if p.at < w.expired_at { fail sync.Trouble.Expired }
+    let horizon = std.num.max(w.horizon(), p.at)
+    let end = std.num.min(horizon, p.at + FOLDER_PAGE_COUNT)
+    let items: Vec<sync.Item> = []
+    let seen: Vec<u64> = []
+    for at in p.at + 1..end + 1 {
+        let i = w.log[at - 1].mail
+        if seen.contains(i) { continue }
+        seen.push(i)
+        let mail = w.mails[i].clone()
+        let .Some(state) = mail.state(end) else { continue }
+        if !state.is_gone && state.boxes.contains(box) {
+            items.push(.Letter(mail.describe(state, .Folders)))
+        } else if was_in(mail, box, p.at, end) {
+            items.push(.Left { remote: mail.letter.remote })
+        }
+    }
+    assert items.len() <= FOLDER_PAGE_COUNT
+    let next = Position { kind: "delta", at: end, offset: 0 }
+    sync.Page { items, position: next.write(), has_more: end < horizon }
+}
+
+/// Whether a message was in `box` at any time from the change `start` to the change `end`.
+priv fn was_in(mail: Mail, box: str, start: u64, end: u64) -> bool {
+    if mail.state(start) is .Some(s) && s.boxes.contains(box) { return true }
+    mail.states.any { s => s.at > start && s.at <= end && s.boxes.contains(box) }
+}
+
+pub fn World.outlook_pull(
+    mut w: World,
+    box: str,
+    position: str,
+) -> sync.Page fails { sync.Trouble } {
+    w.weather.admit(outlook_traits().pull_cost, w.now_ms)?
+    if !w.has_box(box) { return sync.Page { items: [], position: "gone:0:0", has_more: false } }
+    let page = if position.is_empty() {
+        let at = w.horizon()
+        w.outlook_list(box, Position { kind: "list", at, offset: 0 })
+    } else {
+        let p = Position.parse(position)?
+        if p.kind == "list" { w.outlook_list(box, p) } else { w.outlook_delta(box, p)? }
+    }
+    w.weather.reply()?
+    assert !page.position.is_empty()
+    page
+}
+
+pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
+    fn traits() -> sync.Traits { outlook_traits() }
+    fn boxes() -> Vec<sync.RemoteBox> fails { sync.Trouble } {
+        world.with { mut w => w.list_boxes(outlook_traits().boxes_cost)? }
+    }
+    fn pull(box: str, position: str) -> sync.Page fails { sync.Trouble } {
+        assert !box.is_empty()
+        world.with { mut w => w.outlook_pull(box, position)? }
+    }
+    fn fetch(remotes: [str]) -> Vec<sync.Answer> fails { sync.Trouble } {
+        world.with { mut w => w.fetch(remotes, outlook_traits().fetch_cost)? }
+    }
+    fn conversation(thread: str) -> Vec<sync.FullLetter> fails { sync.Trouble } {
+        world.with { mut w => w.conversation(thread, outlook_traits().conversation_cost)? }
+    }
+    fn apply(
+        remotes: [str],
+        change: sync.RemoteChange,
+    ) -> Vec<sync.Verdict> fails { sync.Trouble } {
+        world.with { mut w => w.apply(remotes, change, outlook_traits().apply_cost)? }
+    }
+}

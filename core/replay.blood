@@ -1,0 +1,168 @@
+/// What an action makes of a message. The server's word is kept apart from what the reader of the
+/// mail did since, and what is shown is always the one with the other played on top. So nothing
+/// has to be put back when a server says no: the action goes, and the rest is played again.
+namespace core.replay
+
+/// More boxes on one message than this is a mistake, theirs or ours.
+pub const BOXES_COUNT_MAX: u64 = 100
+
+/// What a box is for. Each service has its own names for them, and says which is which.
+@derive(Copy, Eq, Show, std.Name)
+pub enum Role { Inbox, Archive, Sent, Drafts, Spam, Trash, Custom }
+
+priv const ROLES: [Role; 7] = [.Inbox, .Archive, .Sent, .Drafts, .Spam, .Trash, .Custom]
+
+/// The other way round of `name`, for what was written down.
+pub fn Role.named(text: str) -> Option<Role> {
+    for role in ROLES { if role.name() == text { return .Some(role) } }
+    .None
+}
+
+/// How a service keeps its mail.
+@derive(Copy, Eq, Show, std.Name)
+pub enum Layout {
+    /// A message carries any number of labels, and archived is what carries no inbox.
+    Labels
+    /// A message is in one folder, and archived is a folder too.
+    Folders
+}
+
+@derive(Copy, Eq, Show)
+pub struct Box {
+    pub id: u64
+    pub role: Role
+}
+
+/// The boxes of one account.
+@derive(Eq, Show)
+pub struct Shelf {
+    pub layout: Layout
+    pub boxes: Vec<Box>
+}
+
+/// Everything about a message that can still change.
+@derive(Eq, Show)
+pub struct Standing {
+    pub is_unread: bool = false
+    pub is_starred: bool = false
+    /// The ids of its boxes, in rising order.
+    pub boxes: Vec<u64> = []
+}
+
+/// What was decided about a conversation. Always what it should be, never "the other way round",
+/// so that doing it twice does no harm.
+@derive(Copy, Eq, Show, std.Name)
+pub enum Deed { Archive, Trash, Star, Unstar, Read, Unread }
+
+priv const DEEDS: [Deed; 6] = [.Archive, .Trash, .Star, .Unstar, .Read, .Unread]
+
+/// The other way round of `name`, for what was written down.
+pub fn Deed.named(text: str) -> Option<Deed> {
+    for deed in DEEDS { if deed.name() == text { return .Some(deed) } }
+    .None
+}
+
+/// What a [[Deed]] comes down to for each message. The same value is played over what is shown
+/// and sent to the server, so the two cannot differ.
+@derive(Eq, Show)
+pub struct Change {
+    pub is_unread: Option<bool> = .None
+    pub is_starred: Option<bool> = .None
+    /// Leaves alone what is not in this box.
+    pub from: Option<u64> = .None
+    /// In a [[Layout]] of folders, this is where it moves.
+    pub add: Option<u64> = .None
+    pub drop: Vec<u64> = []
+}
+
+pub fn Shelf.find(shelf: Shelf, role: Role) -> Option<u64> {
+    // Any number of boxes are custom, so there is no such thing as the custom one.
+    assert !(role is .Custom)
+    for box in shelf.boxes { if box.role == role { return .Some(box.id) } }
+    assert shelf.boxes.len() < std.u32.MAX.to_u64()
+    .None
+}
+
+/// `.None` when this account has no place to put it.
+pub fn Shelf.change(shelf: Shelf, deed: Deed) -> Option<Change> {
+    let change = match deed {
+        .Star => Change { is_starred: .Some(true) }
+        .Unstar => Change { is_starred: .Some(false) }
+        .Read => Change { is_unread: .Some(false) }
+        .Unread => Change { is_unread: .Some(true) }
+        .Archive => {
+            let .Some(inbox) = shelf.find(.Inbox) else { return .None }
+            let add = match shelf.layout {
+                .Labels => Option<u64>.None
+                .Folders => shelf.find(.Archive)
+            }
+            if shelf.layout is .Folders && add.is_none() { return .None }
+            Change { from: .Some(inbox), add, drop: [inbox] }
+        }
+        .Trash => {
+            let .Some(trash) = shelf.find(.Trash) else { return .None }
+            let left = [shelf.find(role) for role in [Role.Inbox, .Spam]]
+            Change { add: .Some(trash), drop: [box for found in left if found is .Some(box)] }
+        }
+    }
+    assert change.from.is_none() || !change.drop.is_empty()
+    assert change.add.is_none() || change.is_unread.is_none()
+    // One deed changes one thing, so that taking one back leaves the others alone.
+    assert change.is_unread.is_none() || change.is_starred.is_none()
+    assert change.drop.len() <= 2
+    .Some(change)
+}
+
+/// What `standing` becomes. Playing the same change again alters nothing.
+pub fn Standing.with(standing: Standing, change: Change, layout: Layout) -> Standing {
+    assert standing.is_sound()
+    if change.from is .Some(box) && !standing.boxes.contains(box) { return standing.clone() }
+    let boxes: Vec<u64> = match (change.add, layout) {
+        (.Some(box), .Folders) => [box]
+        (.Some(box), .Labels) => {
+            let kept = [b for b in standing.boxes if b != box && !change.drop.contains(b)]
+            kept.push(box)
+            kept.sort()
+            kept
+        }
+        (.None, _) => [b for b in standing.boxes if !change.drop.contains(b)]
+    }
+    let next = Standing {
+        is_unread: change.is_unread ?? standing.is_unread,
+        is_starred: change.is_starred ?? standing.is_starred,
+        boxes,
+    }
+    assert next.is_sound()
+    assert next.boxes.len() <= standing.boxes.len() + 1
+    if layout is .Folders && change.add.is_some() { assert next.boxes.len() == 1 }
+    next
+}
+
+pub fn Standing.is_sound(standing: Standing) -> bool {
+    if standing.boxes.len() > BOXES_COUNT_MAX + 1 { return false }
+    for i in 1..standing.boxes.len() {
+        if standing.boxes[i - 1] >= standing.boxes[i] { return false }
+    }
+    true
+}
+
+/// Which messages a deed is about, of a conversation with the oldest first. A reply that comes
+/// later is not among them, so it brings the conversation back.
+pub fn targets(standings: [Standing], deed: Deed, shelf: Shelf) -> Vec<u64> {
+    let .Some(change) = shelf.change(deed) else { return [] }
+    let changed = [
+        i for i in 0..standings.len()
+        if standings[i].with(change, shelf.layout) != standings[i]
+    ]
+    assert changed.len() <= standings.len()
+    assert changed.is_empty() || changed[changed.len() - 1] < standings.len()
+    match deed {
+        .Archive | .Trash | .Unstar | .Read => changed
+        // One star is enough for the whole conversation, and so is one unread message.
+        .Star | .Unread => {
+            let last = standings.len().saturating_sub(1)
+            assert changed.is_empty() || changed[changed.len() - 1] <= last
+            if changed.contains(last) { [last] } else { [] }
+        }
+    }
+}

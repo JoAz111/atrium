@@ -1,0 +1,145 @@
+/// What can happen in a day.
+namespace simulation
+
+priv const DEEDS: [core.replay.Deed; 6] = [.Archive, .Trash, .Star, .Unstar, .Read, .Unread]
+
+pub fn Day.happen(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error } {
+    let roll = d.dice.below(100)
+    if roll < 45 { return d.decide()? }
+    if roll < 65 { return d.other_device(world) }
+    if roll < 78 {
+        let name = d.name("new")
+        d.note("arrives: $name")
+        let dice = std.rand.seeded(d.dice.next())
+        world.with { mut w => arrive(mut w, mut dice, name) }
+        return
+    }
+    if roll < 84 { return d.open_one()? }
+    if roll < 88 {
+        // Everything that was not written down is lost.
+        d.note("restart")
+        d.engine = sync.Engine.start("you@example.com", d.now_ms)?
+        return
+    }
+    if roll < 92 {
+        world.with { mut w => w.weather.is_offline = !w.weather.is_offline }
+        d.note("connection goes or comes")
+        return
+    }
+    if roll < 94 {
+        world.with { mut w => w.weather.is_signed_out = !w.weather.is_signed_out }
+        d.note("sign-in goes or comes")
+        d.engine.sign_in()
+        return
+    }
+    if roll < 97 {
+        world.with { mut w => w.expired_at = w.log.len() }
+        d.note("positions expire")
+        return
+    }
+    d.change_boxes(world)
+}
+
+priv fn Day.name(mut d: Day, kind: str) -> str {
+    d.named_count += 1
+    assert d.named_count > 0
+    "$kind${d.named_count}"
+}
+
+/// A conversation that the window could show, if there is any.
+priv fn Day.pick_thread(
+    mut d: Day,
+) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    let ids = sql.column<u64>(sql"SELECT id FROM threads ORDER BY id")?
+    if ids.is_empty() { return .None }
+    let at = d.dice.below(ids.len())
+    assert at < ids.len()
+    .Some(ids[at])
+}
+
+/// The reader of the mail does something, and has to see it from now on.
+priv fn Day.decide(mut d: Day) needs { sql.Db } fails { sql.Error } {
+    let .Some(thread) = d.pick_thread()? else { return }
+    let deed = DEEDS[d.dice.below(DEEDS.len())]
+    let shelf = d.engine.shelf()?
+    let s = sync.store.visible(thread, shelf)?
+    let targets = core.replay.targets(s.each, deed, shelf)
+    let has_changed = sync.act(d.engine, thread, deed)?
+    assert has_changed == !targets.is_empty()
+    for at in targets {
+        let remote = sql"SELECT remote FROM messages WHERE id = ${s.ids[at]}".scalar<str>()?
+        d.note("decides: $deed $remote")
+        d.claims.retain { c => c.remote != remote || !is_about_same(c.deed, deed) }
+        d.claims.push(Claim { remote, deed })
+    }
+}
+
+/// Whether one of them replaces the other.
+priv fn is_about_same(a: core.replay.Deed, b: core.replay.Deed) -> bool {
+    match a {
+        .Archive | .Trash => b is .Archive | .Trash
+        .Star | .Unstar => b is .Star | .Unstar
+        .Read | .Unread => b is .Read | .Unread
+    }
+}
+
+priv fn Day.open_one(mut d: Day) needs { sql.Db } fails { sql.Error } {
+    let .Some(thread) = d.pick_thread()? else { return }
+    assert thread > 0
+    d.note("opens: $thread")
+    d.engine.open(thread)
+}
+
+/// Someone changes a message elsewhere, which counts for more than what was decided here before.
+priv fn Day.other_device(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) {
+    let (roll, pick, flag) = (d.dice.below(10), d.dice.next(), d.dice.below(2) == 0)
+    let said = world.with { mut w =>
+        let mail = pick % w.mails.len()
+        let last = w.mails[mail].latest()
+        let remote = w.mails[mail].letter.remote.clone()
+        if last.is_gone { return "" }
+        if roll == 0 {
+            w.turn(mail, pretend.State { is_gone: true, ..last })
+        } else if roll < 4 {
+            w.turn(mail, pretend.State { is_unread: flag, ..last })
+        } else if roll < 6 {
+            w.turn(mail, pretend.State { is_starred: flag, ..last })
+        } else {
+            let box = w.boxes[pick / 7 % w.boxes.len()].remote.clone()
+            let boxes: Vec<str> = if flag && w.layout is .Labels { [] } else { [box] }
+            w.turn(mail, pretend.State { boxes, ..last })
+        }
+        remote
+    }
+    d.note("other device: $said $roll")
+    d.claims.retain { claim => claim.remote != said }
+}
+
+/// A label or folder is made elsewhere, or deleted with what is in it.
+priv fn Day.change_boxes(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) {
+    let name = d.name("Box")
+    let is_new = d.dice.below(2) == 0
+    let pick = d.dice.next()
+    let emptied: Vec<str> = world.with { mut w =>
+        let custom = [box.remote.clone() for box in w.boxes if box.role is .Custom]
+        if is_new || custom.is_empty() {
+            w.boxes.push(sync.RemoteBox { remote: name.clone(), role: .Custom, name })
+            return []
+        }
+        let box = custom[pick % custom.len()].clone()
+        let inside = [m.letter.remote.clone() for m in w.mails if m.latest().boxes.contains(box)]
+        w.drop_box(box)
+        inside
+    }
+    d.note("boxes change")
+    d.claims.retain { claim => !emptied.contains(claim.remote) }
+}

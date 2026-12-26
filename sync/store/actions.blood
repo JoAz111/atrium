@@ -1,0 +1,168 @@
+/// What the reader of the mail did, in order, until the server has it and a sync has shown it.
+namespace sync.store
+
+/// Nobody does this much by hand without a connection.
+pub const ACTIONS_COUNT_MAX: u64 = 10_000
+/// An action that no sync shows for this long was undone somewhere else. It has to be far longer
+/// than any server takes to show what it accepted.
+pub const SHOWN_WITHIN_MS: u64 = 120_000
+/// For this long a copy of the server that lags behind may still show how it was before.
+priv const SHOWN_AFTER_MS: u64 = 60_000
+
+@derive(sql.Row)
+priv struct Oldest { id: u64, deed: str }
+
+@derive(Eq, Show, sql.Row)
+pub struct Target {
+    pub message: u64
+    pub thread: u64
+    pub remote: str
+}
+
+/// The oldest action that the server does not have yet.
+@derive(Eq, Show)
+pub struct Due {
+    pub action: u64
+    pub deed: core.replay.Deed
+    pub targets: Vec<Target>
+}
+
+@derive(sql.Row)
+priv struct Accepted {
+    message: u64
+    action: u64
+    thread: u64
+    deed: str
+    accepted_ms: u64
+    is_wanted: bool
+}
+
+/// Writes down a decision about a conversation, and shows it. Returns whether it changes anything.
+pub fn act(
+    account: u64,
+    thread: u64,
+    deed: core.replay.Deed,
+    shelf: core.replay.Shelf,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    let s = visible(thread, shelf)?
+    let targets = core.replay.targets(s.each, deed, shelf)
+    if targets.is_empty() { return false }
+    let count = sql"SELECT count(*) FROM actions WHERE account = $account".scalar<u64>()?
+    if count >= ACTIONS_COUNT_MAX { return false }
+    let action = sql"INSERT INTO actions (account, deed) VALUES ($account, ${deed.name()})
+        RETURNING id".returning_one<Made>()?.id
+    for at in targets {
+        let added = sql"INSERT INTO action_targets (action, message)
+            VALUES ($action, ${s.ids[at]})".exec()?
+        assert added == 1
+    }
+    refresh(thread, shelf)?
+    assert action > 0
+    true
+}
+
+pub fn next_action(
+    account: u64,
+    count_max: u64,
+) -> Option<Due> needs { sql.Db } fails { sql.Error } {
+    assert count_max > 0
+    let oldest = sql"SELECT id, deed FROM actions WHERE account = $account
+        AND accepted_ms IS NULL ORDER BY id LIMIT 1".query_opt<Oldest>()?
+    let .Some(row) = oldest else { return .None }
+    let .Some(deed) = core.replay.Deed.named(row.deed) else { fail sql.Error.Decode }
+    let targets = sql"SELECT t.message, m.thread, m.remote FROM action_targets t
+        JOIN messages m ON m.id = t.message WHERE t.action = ${row.id} AND t.is_done = 0
+        ORDER BY t.message LIMIT $count_max".query_as<Target>()?
+    assert targets.len() <= count_max
+    .Some(Due { action: row.id, deed, targets })
+}
+
+/// Whether the server still has to be told. Another device may have done the same.
+pub fn has_effect(
+    due: Due,
+    target: Target,
+    shelf: core.replay.Shelf,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    let s = confirmed(target.thread)?
+    let .Some(at) = s.ids.find_index { id => id == target.message } else { return false }
+    let standing = s.each[at].clone()
+    let earlier = sql.column<str>(sql"SELECT a.deed FROM action_targets t
+        JOIN actions a ON a.id = t.action
+        WHERE t.message = ${target.message} AND a.id < ${due.action} ORDER BY a.id")?
+    for name in earlier {
+        let .Some(deed) = core.replay.Deed.named(name) else { fail sql.Error.Decode }
+        let .Some(change) = shelf.change(deed) else { continue }
+        standing = standing.with(change, shelf.layout)
+    }
+    let .Some(change) = shelf.change(due.deed) else { return false }
+    standing.with(change, shelf.layout) != standing
+}
+
+pub fn finish(action: u64, message: u64) needs { sql.Db } fails { sql.Error } {
+    let done = sql"UPDATE action_targets SET is_done = 1
+        WHERE action = $action AND message = $message".exec()?
+    // The message may have been deleted in the meantime, and its target with it.
+    assert done <= 1
+}
+
+/// The server will not have it, so it was never done.
+pub fn abandon(action: u64, message: u64) needs { sql.Db } fails { sql.Error } {
+    let gone = sql"DELETE FROM action_targets
+        WHERE action = $action AND message = $message".exec()?
+    assert gone <= 1
+}
+
+/// Closes an action once the server has all of it.
+pub fn settle(action: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    assert action > 0
+    let closed = sql"UPDATE actions SET accepted_ms = $now_ms WHERE id = $action
+        AND NOT EXISTS (SELECT 1 FROM action_targets WHERE action = $action AND is_done = 0)"
+        .exec()?
+    assert closed <= 1
+}
+
+/// Lets go of what the server shows by now, and of what it had long enough to show. Only right
+/// after every stream was read, starting at `started_ms`. Returns the conversations it touches.
+pub fn retire(
+    account: u64,
+    shelf: core.replay.Shelf,
+    started_ms: u64,
+) -> Vec<u64> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT t.message, t.action, m.thread, a.deed, a.accepted_ms,
+            EXISTS (SELECT 1 FROM wanted w WHERE w.account = m.account AND w.remote = m.remote)
+                AS is_wanted
+        FROM actions a JOIN action_targets t ON t.action = a.id
+        JOIN messages m ON m.id = t.message
+        WHERE a.account = $account AND a.accepted_ms IS NOT NULL
+        ORDER BY t.message, a.id".query_as<Accepted>()?
+    let touched: Vec<u64> = []
+    // A later action waits for an earlier one, or the earlier one would be shown again.
+    let blocked: u64 = 0
+    for row in rows {
+        if row.message == blocked { continue }
+        let is_late = !row.is_wanted && started_ms >= row.accepted_ms + SHOWN_WITHIN_MS
+        let is_settled = started_ms >= row.accepted_ms + SHOWN_AFTER_MS
+        if !is_late && !(is_settled && is_shown(row, shelf)?) {
+            blocked = row.message
+            continue
+        }
+        abandon(row.action, row.message)?
+        touched.push(row.thread)
+    }
+    let _ = sql"DELETE FROM actions WHERE account = $account AND accepted_ms IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM action_targets WHERE action = actions.id)".exec()?
+    assert touched.len() <= rows.len()
+    touched
+}
+
+/// Whether what the server said has the action in it already.
+priv fn is_shown(
+    row: Accepted,
+    shelf: core.replay.Shelf,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    let .Some(deed) = core.replay.Deed.named(row.deed) else { fail sql.Error.Decode }
+    let .Some(change) = shelf.change(deed) else { return true }
+    let s = confirmed(row.thread)?
+    let .Some(at) = s.ids.find_index { id => id == row.message } else { return true }
+    s.each[at].with(change, shelf.layout) == s.each[at]
+}

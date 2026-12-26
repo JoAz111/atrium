@@ -1,0 +1,101 @@
+/// The messages that have to be fetched. Written with the position of the stream that named them,
+/// so that a restart goes on where it stopped.
+namespace sync.store
+
+/// After this many answers that look out of date, the server is taken at its word.
+pub const TRIES_COUNT_MAX: u64 = 8
+priv const RETRY_MS_FIRST: u64 = 2_000
+
+@derive(Eq, Show, sql.Row)
+pub struct Wanted {
+    pub remote: str
+    pub version: u64
+    pub left_box: str
+    pub is_backlog: bool
+    pub settled_ms: u64
+    pub tries_count: u64
+}
+
+pub fn want(
+    account: u64,
+    wanted: Wanted,
+    due_ms: u64,
+) needs { sql.Db } fails { sql.Error } {
+    assert !wanted.remote.is_empty()
+    assert wanted.tries_count == 0
+    // Whatever was known before still holds, so the higher version and the earlier time stay.
+    let _ = sql"INSERT INTO wanted (account, remote, version, left_box, is_backlog, settled_ms,
+            due_ms)
+        VALUES ($account, ${wanted.remote}, ${wanted.version}, ${wanted.left_box},
+            ${wanted.is_backlog}, ${wanted.settled_ms}, $due_ms)
+        ON CONFLICT (account, remote) DO UPDATE
+        SET version = max(version, excluded.version), left_box = excluded.left_box,
+            is_backlog = min(is_backlog, excluded.is_backlog),
+            settled_ms = max(settled_ms, excluded.settled_ms),
+            due_ms = min(due_ms, excluded.due_ms), tries_count = 0".exec()?
+}
+
+/// Asks for everything in a box that is about to go.
+priv fn want_box(account: u64, box: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    assert box > 0
+    let _ = sql"INSERT INTO wanted (account, remote, version, left_box, is_backlog, settled_ms,
+            due_ms)
+        SELECT m.account, m.remote, 0, '', 0, 0, $now_ms FROM message_boxes b
+        JOIN messages m ON m.id = b.message WHERE b.box = $box
+        ON CONFLICT DO NOTHING".exec()?
+}
+
+/// What to fetch next: changes before the backlog, and then in the order they were named.
+pub fn wanted_now(
+    account: u64,
+    now_ms: u64,
+    count_max: u64,
+) -> Vec<Wanted> needs { sql.Db } fails { sql.Error } {
+    assert count_max > 0
+    let rows = sql"SELECT remote, version, left_box, is_backlog, settled_ms, tries_count
+        FROM wanted WHERE account = $account AND is_backlog = 0 AND due_ms <= $now_ms
+        ORDER BY due_ms, id LIMIT $count_max".query_as<Wanted>()?
+    if rows.is_empty() {
+        rows = sql"SELECT remote, version, left_box, is_backlog, settled_ms, tries_count
+            FROM wanted WHERE account = $account AND is_backlog = 1 AND due_ms <= $now_ms
+            ORDER BY due_ms, id LIMIT $count_max".query_as<Wanted>()?
+    }
+    assert rows.len() <= count_max
+    rows
+}
+
+/// When the next one is due, if any is left.
+pub fn wanted_due_ms(account: u64) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    sql"SELECT min(due_ms) FROM wanted WHERE account = $account".scalar<Option<u64>>()?
+}
+
+/// It was answered, but by a copy of the server that may have been behind the list.
+pub fn want_settled(account: u64, wanted: Wanted) needs { sql.Db } fails { sql.Error } {
+    assert wanted.settled_ms > 0
+    let moved = sql"UPDATE wanted SET settled_ms = ${wanted.settled_ms},
+            due_ms = ${wanted.settled_ms}, tries_count = 0
+        WHERE account = $account AND remote = ${wanted.remote}".exec()?
+    assert moved == 1
+}
+
+/// It was answered, or is gone.
+pub fn unwant(account: u64, remote: str) needs { sql.Db } fails { sql.Error } {
+    let gone = sql"DELETE FROM wanted WHERE account = $account AND remote = $remote".exec()?
+    assert gone <= 1
+}
+
+/// Asks again later, and each time a little later than before.
+pub fn postpone(
+    account: u64,
+    wanted: Wanted,
+    now_ms: u64,
+) needs { sql.Db } fails { sql.Error } {
+    let tries_count = std.num.min(wanted.tries_count + 1, TRIES_COUNT_MAX)
+    let due_ms = now_ms + (RETRY_MS_FIRST << tries_count)
+    assert due_ms > now_ms
+    let moved = sql"UPDATE wanted SET tries_count = $tries_count, due_ms = $due_ms
+        WHERE account = $account AND remote = ${wanted.remote}".exec()?
+    assert moved == 1
+}

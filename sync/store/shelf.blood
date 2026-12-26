@@ -1,0 +1,87 @@
+/// Accounts and their boxes. Every function here works inside the transaction of its caller.
+namespace sync.store
+
+/// More labels or folders than this are left out. Gmail itself stops at 10,000.
+pub const BOXES_COUNT_MAX: u64 = 10_000
+
+@derive(sql.Row)
+priv struct BoxRow { id: u64, remote: str, role: str }
+
+/// The account with this address, which is made when it is new.
+pub fn open_account(address: str) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert !address.is_empty()
+    let _ = sql"INSERT INTO accounts (address) VALUES ($address) ON CONFLICT DO NOTHING".exec()?
+    let id = sql"SELECT id FROM accounts WHERE address = $address".scalar<u64>()?
+    assert id > 0
+    id
+}
+
+pub fn shelf(
+    account: u64,
+    layout: core.replay.Layout,
+) -> core.replay.Shelf needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let rows = sql"SELECT id, remote, role FROM boxes WHERE account = $account ORDER BY id"
+        .query_as<BoxRow>()?
+    let boxes: Vec<core.replay.Box> = []
+    for row in rows {
+        let .Some(role) = core.replay.Role.named(row.role) else { fail sql.Error.Decode }
+        boxes.push(core.replay.Box { id: row.id, role })
+    }
+    assert boxes.len() <= BOXES_COUNT_MAX
+    core.replay.Shelf { layout, boxes }
+}
+
+/// Makes the boxes what the server says they are. What was in a folder that is gone may be
+/// anywhere, so it has to be asked for. Returns the conversations that this touches.
+pub fn set_boxes(
+    account: u64,
+    layout: core.replay.Layout,
+    boxes: [sync.RemoteBox],
+    now_ms: u64,
+) -> Vec<u64> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    assert !boxes.is_empty()
+    let kept = boxes[0..std.num.min(boxes.len(), BOXES_COUNT_MAX)]
+    for box in kept {
+        sql"INSERT INTO boxes (account, remote, role, name, color)
+            VALUES ($account, ${box.remote}, ${box.role.name()}, ${box.name}, ${box.color})
+            ON CONFLICT (account, remote) DO UPDATE
+            SET role = excluded.role, name = excluded.name, color = excluded.color".exec()?
+    }
+    let names = [box.remote.clone() for box in kept]
+    let gone = sql"SELECT id, remote, role FROM boxes
+        WHERE account = $account AND remote NOT IN ${sql.list(names)}".query_as<BoxRow>()?
+    let touched: Vec<u64> = []
+    for row in gone {
+        let left = sql"SELECT DISTINCT m.thread FROM messages m
+            JOIN message_boxes b ON b.message = m.id WHERE b.box = ${row.id}"
+        for thread in sql.column<u64>(left)? { touched.push(thread) }
+        if layout is .Folders { want_box(account, row.id, now_ms)? }
+        sql"DELETE FROM streams WHERE account = $account AND remote = ${row.remote}".exec()?
+        sql"DELETE FROM boxes WHERE id = ${row.id}".exec()?
+    }
+    match layout {
+        .Labels => open_stream(account, "")?
+        .Folders => for box in kept { open_stream(account, box.remote)? }
+    }
+    touched
+}
+
+/// What the server calls a box.
+pub fn remote_of(box: u64) -> str needs { sql.Db } fails { sql.Error } {
+    assert box > 0
+    let remote = sql"SELECT remote FROM boxes WHERE id = $box".scalar<str>()?
+    assert !remote.is_empty()
+    remote
+}
+
+/// After a start. The clock may have been set back since, so nothing waits for a time to come.
+pub fn wake(account: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    assert now_ms > 0
+    let _ = sql"UPDATE wanted SET due_ms = $now_ms
+        WHERE account = $account AND due_ms > $now_ms".exec()?
+    let _ = sql"UPDATE actions SET accepted_ms = $now_ms
+        WHERE account = $account AND accepted_ms > $now_ms".exec()?
+}

@@ -1,0 +1,162 @@
+/// The messages, as the server last described them.
+namespace sync.store
+
+@derive(Copy, sql.Row)
+priv struct Held { id: u64, thread: u64, version: u64 }
+
+
+/// What came of writing a message down.
+@derive(Eq, Show)
+pub struct Written {
+    /// The conversations that have to be put together again. None when a newer copy was known.
+    pub touched: Vec<u64>
+    /// Whether every box it names is known here.
+    pub knows_boxes: bool
+}
+
+priv fn held(account: u64, remote: str) -> Option<Held> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    assert !remote.is_empty()
+    sql"SELECT id, thread, version FROM messages WHERE account = $account AND remote = $remote"
+        .query_opt<Held>()?
+}
+
+pub fn is_held(account: u64, remote: str) -> bool needs { sql.Db } fails { sql.Error } {
+    held(account, remote)?.is_some()
+}
+
+/// Whether a message is in the box that the server calls `box`.
+pub fn is_in(
+    account: u64,
+    remote: str,
+    box: str,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT EXISTS (SELECT 1 FROM messages m
+        JOIN message_boxes mb ON mb.message = m.id JOIN boxes b ON b.id = mb.box
+        WHERE m.account = $account AND m.remote = $remote AND b.remote = $box)".scalar<bool>()?
+}
+
+/// Whether a folder describes a message that we know, in the same version, to be in another one.
+/// Moves do not count as changes, so nothing tells which of the two is newer.
+pub fn is_elsewhere(
+    account: u64,
+    letter: sync.Letter,
+    box: str,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    if box.is_empty() { return false }
+    let .Some(h) = held(account, letter.remote)? else { return false }
+    h.version == letter.version && !is_in(account, letter.remote, box)?
+}
+
+/// Writes down what the server says about a message, unless something newer is known.
+pub fn write(
+    account: u64,
+    letter: sync.Letter,
+) -> Written needs { sql.Db } fails { sql.Error } {
+    assert !letter.remote.is_empty()
+    assert !letter.thread.is_empty()
+    let before = held(account, letter.remote)?
+    if before is .Some(h) && h.version > letter.version {
+        hear_of(account, letter.remote)?
+        return Written { touched: [], knows_boxes: true }
+    }
+    let thread = open_thread(account, letter)?
+    let id = put(account, thread, letter)?
+    let touched: Vec<u64> = [thread]
+    if before is .Some(h) && h.thread != thread { touched.push(h.thread) }
+    let knows_boxes = put_boxes(account, id, letter.boxes)?
+    assert before.is_none() || touched.len() <= 2
+    Written { touched, knows_boxes }
+}
+
+/// The server mentioned a message, so it is not among those that a sweep asks for.
+pub fn hear_of(account: u64, remote: str) needs { sql.Db } fails { sql.Error } {
+    assert !remote.is_empty()
+    let heard = sql"UPDATE messages SET round = (SELECT round FROM accounts WHERE id = $account)
+        WHERE account = $account AND remote = $remote".exec()?
+    assert heard <= 1
+}
+
+/// The row of the conversation. What it shows is written by [[refresh]].
+priv fn open_thread(
+    account: u64,
+    letter: sync.Letter,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO threads (account, remote, sent_ms, sender, address, subject, preview,
+            category, messages_count, is_unread, is_starred, has_files, is_kept)
+        VALUES ($account, ${letter.thread}, 0, '', '', '', '', '', 0, 0, 0, 0, 0)
+        ON CONFLICT DO NOTHING".exec()?
+    let id = sql"SELECT id FROM threads WHERE account = $account AND remote = ${letter.thread}"
+        .scalar<u64>()?
+    assert id > 0
+    id
+}
+
+priv fn put(
+    account: u64,
+    thread: u64,
+    l: sync.Letter,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert thread > 0
+    let id = sql"INSERT INTO messages (account, remote, thread, version, round, sent_ms, sender,
+            address, recipients, subject, preview, category, has_files, is_unread, is_starred)
+        SELECT id, ${l.remote}, $thread, ${l.version}, round, ${l.sent_ms}, ${l.sender},
+            ${l.address}, ${l.recipients}, ${l.subject}, ${l.preview}, ${l.category.name()},
+            ${l.has_files}, ${l.is_unread}, ${l.is_starred}
+        FROM accounts WHERE id = $account
+        ON CONFLICT (account, remote) DO UPDATE SET thread = excluded.thread,
+            version = excluded.version, round = excluded.round, sent_ms = excluded.sent_ms,
+            sender = excluded.sender, address = excluded.address,
+            recipients = excluded.recipients, subject = excluded.subject,
+            preview = excluded.preview, category = excluded.category,
+            has_files = excluded.has_files, is_unread = excluded.is_unread,
+            is_starred = excluded.is_starred
+        RETURNING id".returning_one<Made>()?.id
+    assert id > 0
+    id
+}
+
+/// Returns whether every box is known.
+priv fn put_boxes(
+    account: u64,
+    message: u64,
+    boxes: [str],
+) -> bool needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM message_boxes WHERE message = $message".exec()?
+    let known_count: i64 = 0
+    let kept = boxes[0..std.num.min(boxes.len(), core.replay.BOXES_COUNT_MAX)]
+    for box in kept {
+        known_count += sql"INSERT INTO message_boxes (message, box)
+            SELECT $message, id FROM boxes WHERE account = $account AND remote = $box
+            ON CONFLICT DO NOTHING".exec()?
+    }
+    assert known_count >= 0
+    assert known_count.to_u64() <= kept.len()
+    known_count.to_u64() == kept.len()
+}
+
+/// Forgets a message that is gone. Returns the conversation it was in.
+pub fn remove(
+    account: u64,
+    remote: str,
+) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    let .Some(h) = held(account, remote)? else { return .None }
+    let removed = sql"DELETE FROM messages WHERE id = ${h.id}".exec()?
+    assert removed == 1
+    assert h.thread > 0
+    .Some(h.thread)
+}
+
+pub fn put_body(
+    account: u64,
+    remote: str,
+    body: sync.Body,
+) needs { sql.Db } fails { sql.Error } {
+    let .Some(h) = held(account, remote)? else { return }
+    // A message that was sent never changes its text, but a draft does.
+    let put = sql"INSERT INTO bodies (message, html, text)
+        VALUES (${h.id}, ${body.html}, ${body.text})
+        ON CONFLICT (message) DO UPDATE SET html = excluded.html, text = excluded.text".exec()?
+    assert put == 1
+    assert h.id > 0
+}

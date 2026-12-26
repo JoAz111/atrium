@@ -1,0 +1,118 @@
+/// What must hold after every step, and what must hold at the end of a day.
+namespace simulation
+
+@derive(sql.Row)
+priv struct Shown { id: u64, thread: u64, remote: str }
+
+/// What was decided stays on the screen, whatever the server says in the meantime.
+pub fn Day.check_claims(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    let shelf = d.engine.shelf()?
+    for claim in d.claims.clone() {
+        let row = sql"SELECT id, thread, remote FROM messages WHERE remote = ${claim.remote}"
+            .query_opt<Shown>()?
+        let .Some(m) = row else {
+            // Deleted elsewhere before it was decided about here, which nobody could know.
+            if !is_gone(world, claim.remote) { fail Broken { why: "${claim.remote} disappeared" } }
+            d.claims.retain { c => c.remote != claim.remote }
+            continue
+        }
+        let s = sync.store.visible(m.thread, shelf)?
+        let .Some(at) = s.ids.find_index { id => id == m.id } else { continue }
+        let is_seen = is_kept(claim.deed, s.each[at], shelf)
+        if is_seen { continue }
+        d.explain(world, m, s.each[at])?
+        fail Broken { why: "${claim.deed} of ${m.remote} is no longer shown" }
+    }
+}
+
+priv fn is_gone(world: Mutex<pretend.World>, remote: str) -> bool {
+    world.with { mut w =>
+        match w.find(remote) { .Some(i) => w.mails[i].latest().is_gone, .None => true }
+    }
+}
+
+/// Both sides of a message, for whoever has to find out what went wrong.
+priv fn Day.explain(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+    m: Shown,
+    seen: core.replay.Standing,
+) needs { sql.Db } fails { sql.Error } {
+    let states = world.with { mut w =>
+        let .Some(i) = w.find(m.remote) else { return [] }
+        [
+            "${(w.log[s.at - 1].ms - START_MS) / 1000}s ${s.is_unread} ${s.is_starred} ${s.boxes}"
+            for s in w.mails[i].states
+        ]
+    }
+    for state in states { d.note("  there: $state") }
+    d.note("  shown: $seen")
+    for deed in sql.column<str>(sql"SELECT a.deed || ' ' || coalesce(a.accepted_ms, 'waits')
+        FROM action_targets t JOIN actions a ON a.id = t.action WHERE t.message = ${m.id}")? {
+        d.note("  action: $deed")
+    }
+    let shelf = d.engine.shelf()?
+    d.note("  ${shelf.boxes}")
+}
+
+priv fn is_kept(
+    deed: core.replay.Deed,
+    standing: core.replay.Standing,
+    shelf: core.replay.Shelf,
+) -> bool {
+    match deed {
+        .Star => standing.is_starred
+        .Unstar => !standing.is_starred
+        .Unread => standing.is_unread
+        .Read => !standing.is_unread
+        .Archive => !standing.boxes.contains(shelf.find(.Inbox) ?? 0)
+        .Trash => standing.boxes.contains(shelf.find(.Trash) ?? 0)
+    }
+}
+
+/// Both sides have the same mail in the same state, and nothing is left to do.
+pub fn Day.check_agreement(
+    d: Day,
+    world: Mutex<pretend.World>,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    let letters = world.with { mut w =>
+        [m.describe(m.latest(), w.layout) for m in w.mails if !m.latest().is_gone]
+    }
+    for letter in letters { check_letter(letter)? }
+    let count = sql"SELECT count(*) FROM messages".scalar<u64>()?
+    if count != letters.len() { fail Broken { why: "$count here, ${letters.len()} there" } }
+    for table in ["actions", "action_targets", "wanted"] {
+        let left = sql"SELECT count(*) FROM ${sql.ident(table)}".scalar<u64>()?
+        if left > 0 { fail Broken { why: "$left left in $table" } }
+    }
+    check_threads(d.engine.shelf()?)?
+}
+
+priv fn check_letter(letter: sync.Letter) needs { sql.Db } fails { sql.Error, Broken } {
+    let name = letter.remote
+    let row = sql"SELECT id, thread, remote FROM messages WHERE remote = $name AND
+        is_unread = ${letter.is_unread} AND is_starred = ${letter.is_starred}".query_opt<Shown>()?
+    let .Some(m) = row else { fail Broken { why: "$name is missing, or marked otherwise" } }
+    let here = sql.column<str>(sql"SELECT b.remote FROM message_boxes mb
+        JOIN boxes b ON b.id = mb.box WHERE mb.message = ${m.id} ORDER BY b.remote")?
+    let there = letter.boxes.clone()
+    there.sort()
+    if here != there { fail Broken { why: "$name is in $here here, in $there there" } }
+}
+
+/// What the lists show is what the messages say.
+priv fn check_threads(shelf: core.replay.Shelf) needs { sql.Db } fails { sql.Error, Broken } {
+    let shown = thread_rows()?
+    let ids = sql.column<u64>(sql"SELECT id FROM threads ORDER BY id")?
+    sync.store.refresh_all(ids, shelf)?
+    if shown != thread_rows()? { fail Broken { why: "a list was out of date" } }
+}
+
+priv fn thread_rows() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    sql.column<str>(sql"SELECT t.id || ':' || t.sent_ms || ':' || t.messages_count || ':' ||
+            t.is_unread || t.is_starred || t.has_files || t.is_kept || ':' || coalesce(b.box, 0)
+        FROM threads t LEFT JOIN thread_boxes b ON b.thread = t.id ORDER BY t.id, b.box")?
+}

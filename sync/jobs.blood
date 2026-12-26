@@ -1,0 +1,312 @@
+/// The steps of the engine, one by one: ask the server, and write down what follows from the
+/// answer in one transaction. Nothing is written while the server is being asked.
+namespace sync.jobs
+
+/// By then every copy of a server knows what one of them does.
+priv const SETTLED_MS: u64 = 60_000
+
+/// How much of an action the server took.
+@derive(Eq, Show)
+pub struct Done {
+    pub has_more: bool
+    pub notices: Vec<sync.Notice>
+}
+
+/// Returns the streams to read, in their order.
+pub fn learn_boxes(
+    account: u64,
+    layout: core.replay.Layout,
+    now_ms: u64,
+) -> Vec<u64> needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    let boxes = sync.Endpoint.boxes()?
+    // Every mailbox has one. An answer without it would make us forget everything else.
+    let has_inbox = boxes.any { box => box.role is .Inbox }
+    if !has_inbox {
+        fail sync.Trouble.Refused { why: "the server listed no inbox" }
+    }
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let touched = sync.store.set_boxes(account, layout, boxes, now_ms)?
+        sync.store.refresh_all(touched, sync.store.shelf(account, layout)?)?
+        sync.store.stream_ids(account)?
+    } }?
+}
+
+/// Reads one page of a stream. Returns whether there is more of it. After a list there always is:
+/// what happened while it was being read.
+pub fn pull(
+    account: u64,
+    shelf: core.replay.Shelf,
+    id: u64,
+    now_ms: u64,
+) -> bool needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    let .Some(stream) = sync.store.stream(id)? else { return false }
+    let page = sync.Endpoint.pull(stream.remote, stream.position)?
+    assert page.items.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    assert !page.position.is_empty()
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let touched: Vec<u64> = []
+        for item in page.items { take(account, stream, item, mut touched, now_ms)? }
+        let is_listed = stream.is_listed || !page.has_more
+        sync.store.move_on(id, page.position, is_listed)?
+        if is_listed && !stream.is_listed {
+            let _ = sync.store.sweep(account, stream, now_ms, now_ms + SETTLED_MS)?
+        }
+        sync.store.refresh_all(touched, shelf)?
+    } }?
+    page.has_more || !stream.is_listed
+}
+
+priv fn take(
+    account: u64,
+    stream: sync.store.Stream,
+    item: sync.Item,
+    mut touched: Vec<u64>,
+    now_ms: u64,
+) needs { sql.Db } fails { sql.Error } {
+    match item {
+        .Letter(letter) => {
+            // Two folders claim it, and neither says since when. So the message itself is asked.
+            if sync.store.is_elsewhere(account, letter, stream.remote)? {
+                sync.store.hear_of(account, letter.remote)?
+                let w = sync.store.Wanted {
+                    settled_ms: now_ms + SETTLED_MS, ..wanted(letter.remote, 0, "")
+                }
+                return sync.store.want(account, w, now_ms)?
+            }
+            let written = sync.store.write(account, letter)?
+            for thread in written.touched { touched.push(thread) }
+            if written.touched.is_empty() { return }
+            // A folder that describes a message is the one it is in, and we know that folder.
+            assert written.knows_boxes
+            sync.store.unwant(account, letter.remote)?
+        }
+        .Changed { remote, version } => {
+            sync.store.hear_of(account, remote)?
+            let changed = wanted(remote, version, "")
+            // The list says nothing about versions, so only time tells whether an answer is new.
+            let w = if stream.is_listed { changed } else {
+                sync.store.Wanted {
+                    is_backlog: true, settled_ms: now_ms + SETTLED_MS, ..changed
+                }
+            }
+            sync.store.want(account, w, now_ms)?
+        }
+        .Left { remote } => {
+            // Another stream may have said already where it went.
+            if !sync.store.is_in(account, remote, stream.remote)? { return }
+            sync.store.want(account, wanted(remote, 0, stream.remote), now_ms)?
+        }
+        .Gone { remote } => {
+            sync.store.unwant(account, remote)?
+            if sync.store.remove(account, remote)? is .Some(thread) { touched.push(thread) }
+        }
+    }
+}
+
+priv fn wanted(remote: str, version: u64, left_box: str) -> sync.store.Wanted {
+    assert !remote.is_empty()
+    assert version == 0 || left_box.is_empty()
+    sync.store.Wanted {
+        remote: remote.clone(),
+        version,
+        left_box: left_box.clone(),
+        is_backlog: false,
+        settled_ms: 0,
+        tries_count: 0,
+    }
+}
+
+/// Looks at a message again once every copy of the server has settled.
+priv fn verify(account: u64, remote: str, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    // It may be asked for sooner for another reason. That answer is then not the last one.
+    let settled_ms = now_ms + SETTLED_MS
+    let w = sync.store.Wanted { settled_ms, ..wanted(remote, 0, "") }
+    sync.store.want(account, w, settled_ms)?
+}
+
+pub fn fetch(
+    account: u64,
+    shelf: core.replay.Shelf,
+    asked: [sync.store.Wanted],
+    now_ms: u64,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    assert asked.len() > 0
+    let answers = sync.Endpoint.fetch([w.remote.clone() for w in asked])?
+    assert answers.len() <= asked.len()
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let touched: Vec<u64> = []
+        for each in asked {
+            let at = answers.find_index { answer => answer.remote() == each.remote }
+            let w = if at is .Some(i) { doubted(each, answers[i], now_ms) } else { each.clone() }
+            let is_settled = match at {
+                .Some(i) => settle(account, w, answers[i], mut touched, now_ms)?
+                .None => false
+            }
+            if !is_settled { sync.store.postpone(account, w, now_ms)? } else {
+                if now_ms < w.settled_ms { sync.store.want_settled(account, w)? } else {
+                    sync.store.unwant(account, w.remote)?
+                }
+            }
+        }
+        sync.store.refresh_all(touched, shelf)?
+    } }?
+}
+
+/// A copy of the server that has not heard of a message yet calls it missing too. So that counts
+/// only once every copy has settled, and until then the message is asked for again.
+priv fn doubted(
+    w: sync.store.Wanted,
+    answer: sync.Answer,
+    now_ms: u64,
+) -> sync.store.Wanted {
+    assert answer.remote() == w.remote
+    if answer is .Missing { .. } && w.settled_ms == 0 {
+        return sync.store.Wanted { settled_ms: now_ms + SETTLED_MS, ..w.clone() }
+    }
+    w.clone()
+}
+
+/// Takes an answer, unless it looks older than what we know. Returns whether that was all.
+priv fn settle(
+    account: u64,
+    w: sync.store.Wanted,
+    answer: sync.Answer,
+    mut touched: Vec<u64>,
+    now_ms: u64,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    assert answer.remote() == w.remote
+    let is_last_try = w.tries_count >= sync.store.TRIES_COUNT_MAX
+    match answer {
+        .Letter(letter) => {
+            let is_old = letter.version < w.version || letter.boxes.contains(w.left_box)
+            if is_old && !is_last_try { return false }
+            let written = sync.store.write(account, letter)?
+            for thread in written.touched { touched.push(thread) }
+            written.knows_boxes || is_last_try
+        }
+        .Missing { remote } => {
+            assert w.settled_ms > 0
+            // A change that was just named is asked for again soon, and all else when it settled.
+            if now_ms < w.settled_ms { return w.version == 0 || is_last_try }
+            if sync.store.remove(account, remote)? is .Some(thread) { touched.push(thread) }
+            true
+        }
+    }
+}
+
+/// Fetches the text of a conversation. What we know about its messages stays, as this answer may
+/// be older.
+pub fn open(
+    account: u64,
+    shelf: core.replay.Shelf,
+    thread: u64,
+    now_ms: u64,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    let .Some(remote) = sync.store.remote_thread(thread)? else { return }
+    let letters = sync.Endpoint.conversation(remote)?
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let touched: Vec<u64> = []
+        for full in letters {
+            if !sync.store.is_held(account, full.letter.remote)? {
+                let written = sync.store.write(account, full.letter)?
+                for t in written.touched { touched.push(t) }
+                verify(account, full.letter.remote, now_ms)?
+            }
+            sync.store.put_body(account, full.letter.remote, full.body)?
+        }
+        sync.store.refresh_all(touched, shelf)?
+    } }?
+}
+
+/// Tells the server what the reader of the mail did.
+pub fn act(
+    account: u64,
+    shelf: core.replay.Shelf,
+    due: sync.store.Due,
+    now_ms: u64,
+) -> Done needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    assert account > 0
+    let .Some(change) = shelf.change(due.deed) else {
+        return Done { has_more: false, notices: refuse(shelf, due, "there is no such folder")? }
+    }
+    let asked: Vec<sync.store.Target> = []
+    for t in due.targets { if sync.store.has_effect(due, t, shelf)? { asked.push(t.clone()) } }
+    let verdicts: Vec<sync.Verdict> = []
+    if !asked.is_empty() {
+        let add = if change.add is .Some(box) {
+            Option.Some(sync.store.remote_of(box)?)
+        } else { Option<str>.None }
+        let drop: Vec<str> = []
+        for box in change.drop { drop.push(sync.store.remote_of(box)?) }
+        verdicts = sync.Endpoint.apply([t.remote.clone() for t in asked], sync.RemoteChange {
+            is_unread: change.is_unread,
+            is_starred: change.is_starred,
+            add,
+            drop,
+        })?
+    }
+    assert verdicts.len() == asked.len()
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        for t in due.targets {
+            if !asked.contains(t) { sync.store.finish(due.action, t.message)? }
+        }
+        record(shelf, due, asked, verdicts, now_ms)?
+    } }?
+}
+
+priv fn record(
+    shelf: core.replay.Shelf,
+    due: sync.store.Due,
+    asked: [sync.store.Target],
+    verdicts: [sync.Verdict],
+    now_ms: u64,
+) -> Done needs { sql.Db } fails { sql.Error } {
+    assert verdicts.len() == asked.len()
+    let done = Done { has_more: false, notices: [] }
+    let touched: Vec<u64> = []
+    for i in 0..asked.len() {
+        let t = asked[i].clone()
+        match verdicts[i] {
+            .Done => sync.store.finish(due.action, t.message)?
+            .Later => done.has_more = true
+            .Refused { why } => {
+                sync.store.abandon(due.action, t.message)?
+                touched.push(t.thread)
+                done.notices.push(.Undone {
+                    thread: t.thread, message: t.message, deed: due.deed, why: why.clone(),
+                })
+            }
+        }
+    }
+    sync.store.settle(due.action, now_ms)?
+    if !touched.is_empty() { done.notices.push(.Changed) }
+    sync.store.refresh_all(touched, shelf)?
+    assert done.notices.len() <= asked.len() + 1
+    done
+}
+
+/// Takes back what is left of an action.
+pub fn refuse(
+    shelf: core.replay.Shelf,
+    due: sync.store.Due,
+    why: str,
+) -> Vec<sync.Notice> needs { sql.Db } fails { sql.Error } {
+    let refused = [sync.Verdict.Refused { why: why.clone() } for _ in due.targets]
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        record(shelf, due, due.targets, refused, 0)?.notices
+    } }?
+}
+
+/// Every stream was read, so actions that show by now have done their work.
+pub fn end_pass(
+    account: u64,
+    shelf: core.replay.Shelf,
+    started_ms: u64,
+) needs { sql.Db } fails { sql.Error } {
+    assert started_ms > 0
+    assert account > 0
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let touched = sync.store.retire(account, shelf, started_ms)?
+        sync.store.refresh_all(touched, shelf)?
+    } }?
+}

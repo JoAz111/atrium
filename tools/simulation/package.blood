@@ -1,0 +1,14 @@
+/// Plays random days with the sync engine against the pretended servers.
+Package {
+    name: "simulation"
+    version: "0.0.1"
+    entry: "simulation.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "core", caps: [] }
+        Dep { name: "pretend", caps: [.Clock] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "sync", caps: [.Clock] }
+    ]
+}

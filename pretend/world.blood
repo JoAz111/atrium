@@ -1,0 +1,153 @@
+/// What is on the pretended server. Every state that a message ever had is kept, so that an answer
+/// can come from a copy of the server that has not heard of the latest changes.
+namespace pretend
+
+pub const MAILS_COUNT_MAX: u64 = 100_000
+
+/// How one message was, from the change `at` on.
+@derive(Eq, Show)
+pub struct State {
+    pub at: u64
+    /// The last change that was not a move. Like Outlook, which does not count those.
+    pub flags_at: u64
+    pub is_unread: bool
+    pub is_starred: bool
+    pub boxes: Vec<str>
+    pub is_gone: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Mail {
+    /// What never changes. Its boxes and marks are those of its first state.
+    pub letter: sync.Letter
+    pub body: sync.Body
+    /// The oldest first, and never empty.
+    pub states: Vec<State>
+}
+
+/// One change to one message.
+@derive(Copy, Eq, Show)
+pub struct Entry { pub mail: u64, pub ms: u64 }
+
+pub struct World {
+    pub layout: core.replay.Layout
+    pub now_ms: u64
+    pub boxes: Vec<sync.RemoteBox>
+    /// In the order in which they arrived.
+    pub mails: Vec<Mail> = []
+    /// Every change there was. The first one is number 1.
+    pub log: Vec<Entry> = []
+    /// Positions before this change are no longer known.
+    pub expired_at: u64 = 0
+    pub weather: Weather
+}
+
+/// What is known about `mail` after the change `at`, if it existed by then.
+pub fn Mail.state(mail: Mail, at: u64) -> Option<State> {
+    assert !mail.states.is_empty()
+    let known_count: u64 = 0
+    for state in mail.states { if state.at <= at { known_count += 1 } }
+    if known_count == 0 { .None } else { .Some(mail.states[known_count - 1].clone()) }
+}
+
+pub fn Mail.latest(mail: Mail) -> State {
+    assert !mail.states.is_empty()
+    let state = mail.states[mail.states.len() - 1].clone()
+    assert state.at >= state.flags_at
+    state
+}
+
+/// The message as an answer describes it.
+pub fn Mail.describe(mail: Mail, state: State, layout: core.replay.Layout) -> sync.Letter {
+    assert !state.is_gone
+    assert state.at > 0
+    sync.Letter {
+        version: match layout { .Labels => state.at, .Folders => state.flags_at },
+        is_unread: state.is_unread,
+        is_starred: state.is_starred,
+        boxes: state.boxes.clone(),
+        ..mail.letter.clone()
+    }
+}
+
+pub fn World.find(w: World, remote: str) -> Option<u64> {
+    assert w.mails.len() <= MAILS_COUNT_MAX
+    w.mails.find_index { mail => mail.letter.remote == remote }
+}
+
+pub fn World.has_box(w: World, remote: str) -> bool {
+    w.boxes.any { box => box.remote == remote }
+}
+
+pub fn World.box_of(w: World, role: core.replay.Role) -> str {
+    for box in w.boxes { if box.role == role { return box.remote.clone() } }
+    // Every world starts with one for each role.
+    assert false
+    ""
+}
+
+/// A new message arrives, with the boxes and marks that `letter` has.
+pub fn World.deliver(mut w: World, move letter: sync.Letter, move body: sync.Body) {
+    assert w.mails.len() < MAILS_COUNT_MAX
+    assert w.find(letter.remote).is_none()
+    let at = w.log.len() + 1
+    let state = State {
+        at,
+        flags_at: at,
+        is_unread: letter.is_unread,
+        is_starred: letter.is_starred,
+        boxes: letter.boxes.clone(),
+    }
+    w.log.push(Entry { mail: w.mails.len(), ms: w.now_ms })
+    w.mails.push(Mail { letter, body, states: [state] })
+}
+
+/// Gives a message a new state, unless nothing about it is new.
+pub fn World.turn(mut w: World, mail: u64, move next: State) {
+    assert mail < w.mails.len()
+    let last = w.mails[mail].latest()
+    assert !last.is_gone
+    let at = w.log.len() + 1
+    let is_same_flags = last.is_unread == next.is_unread && last.is_starred == next.is_starred
+    let flags_at = if is_same_flags { last.flags_at } else { at }
+    let is_same_place = last.boxes == next.boxes && last.is_gone == next.is_gone
+    if is_same_flags && is_same_place { return }
+    w.log.push(Entry { mail, ms: w.now_ms })
+    w.mails[mail].states.push(State { at, flags_at, ..next })
+}
+
+/// Does what a request asks for. A folder holds a message instead of another one, a label besides.
+pub fn World.change(mut w: World, mail: u64, change: sync.RemoteChange) {
+    assert mail < w.mails.len()
+    let last = w.mails[mail].latest()
+    if last.is_gone { return }
+    let boxes: Vec<str> = [b.clone() for b in last.boxes if !change.drop.contains(b)]
+    if change.add is .Some(box) {
+        assert w.has_box(box)
+        if w.layout is .Folders { boxes = [] }
+        if !boxes.contains(box) { boxes.push(box.clone()) }
+    } else if w.layout is .Folders { boxes = last.boxes.clone() }
+    w.turn(mail, State {
+        is_unread: change.is_unread ?? last.is_unread,
+        is_starred: change.is_starred ?? last.is_starred,
+        boxes,
+        ..last
+    })
+}
+
+/// Deletes a label, or a folder with its mail moved to the trash.
+pub fn World.drop_box(mut w: World, remote: str) {
+    assert w.has_box(remote)
+    assert !(remote.is_empty())
+    let trash = w.box_of(.Trash)
+    for i in 0..w.mails.len() {
+        let last = w.mails[i].latest()
+        if last.is_gone || !last.boxes.contains(remote) { continue }
+        let boxes: Vec<str> = match w.layout {
+            .Labels => [b.clone() for b in last.boxes if b != remote]
+            .Folders => [trash.clone()]
+        }
+        w.turn(i, State { boxes, ..last })
+    }
+    w.boxes.retain { box => box.remote != remote }
+}

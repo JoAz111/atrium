@@ -1,0 +1,103 @@
+/// The pretended Gmail. A message carries labels. The whole account is one stream, which first
+/// lists the names of the messages, and then the history of what happened to them.
+namespace pretend
+
+pub const GMAIL_UNITS_PER_MINUTE: u64 = 6_000
+priv const PAGE_COUNT: u64 = 25
+
+priv fn gmail_traits() -> sync.Traits {
+    // See "Usage limits" in the documentation of the Gmail API.
+    sync.Traits {
+        layout: .Labels,
+        units_per_minute: GMAIL_UNITS_PER_MINUTE,
+        boxes_cost: 1,
+        pull_cost: 5,
+        fetch_cost: 20,
+        conversation_cost: 120,
+        apply_cost: 5,
+        fetch_count_max: 20,
+        apply_count_max: 100,
+    }
+}
+
+/// The names of the messages, the newest first. `p.offset` is how many are left, so that new mail
+/// does not push any of them aside.
+pub fn World.gmail_list(mut w: World, p: Position) -> sync.Page {
+    // The list knows at least what the position does, or new mail could fall between the two.
+    let horizon = std.num.max(w.horizon(), p.at)
+    let items: Vec<sync.Item> = []
+    let left_count = p.offset
+    assert left_count <= w.mails.len()
+    let taken_count = std.num.min(left_count, PAGE_COUNT)
+    for i in 0..taken_count {
+        let mail = w.mails[left_count - 1 - i].clone()
+        let .Some(state) = mail.state(horizon) else { continue }
+        if state.is_gone { continue }
+        // The list only says that it exists, so any version will do.
+        items.push(.Changed { remote: mail.letter.remote, version: 1 })
+    }
+    let has_more = taken_count < left_count
+    let next = if has_more {
+        Position { kind: "list", at: p.at, offset: left_count - taken_count }
+    } else { Position { kind: "history", at: p.at, offset: 0 } }
+    assert items.len() <= PAGE_COUNT
+    sync.Page { items, position: next.write(), has_more }
+}
+
+/// What happened after the change `p.at`.
+pub fn World.gmail_history(mut w: World, p: Position) -> sync.Page fails { sync.Trouble } {
+    if p.at < w.expired_at { fail sync.Trouble.Expired }
+    // A copy that lags behind may not even know the position.
+    let horizon = std.num.max(w.horizon(), p.at)
+    let end = std.num.min(horizon, p.at + PAGE_COUNT)
+    let items: Vec<sync.Item> = []
+    for at in p.at + 1..end + 1 {
+        let mail = w.mails[w.log[at - 1].mail].clone()
+        let .Some(state) = mail.state(at) else { continue }
+        let remote = mail.letter.remote
+        items.push(if state.is_gone { .Gone { remote } } else { .Changed { remote, version: at } })
+    }
+    assert items.len() <= PAGE_COUNT
+    let next = Position { kind: "history", at: end, offset: 0 }
+    sync.Page { items, position: next.write(), has_more: end < horizon }
+}
+
+pub fn World.gmail_pull(
+    mut w: World,
+    position: str,
+) -> sync.Page fails { sync.Trouble } {
+    w.weather.admit(gmail_traits().pull_cost, w.now_ms)?
+    let page = if position.is_empty() {
+        // The history starts before the list does, so nothing falls between them.
+        w.gmail_list(Position { kind: "list", at: w.horizon(), offset: w.mails.len() })
+    } else {
+        let p = Position.parse(position)?
+        if p.kind == "list" { w.gmail_list(p) } else { w.gmail_history(p)? }
+    }
+    w.weather.reply()?
+    assert !page.position.is_empty()
+    page
+}
+
+pub layer sync.Endpoint.Gmail(world: Mutex<World>): sync.Endpoint {
+    fn traits() -> sync.Traits { gmail_traits() }
+    fn boxes() -> Vec<sync.RemoteBox> fails { sync.Trouble } {
+        world.with { mut w => w.list_boxes(gmail_traits().boxes_cost)? }
+    }
+    fn pull(box: str, position: str) -> sync.Page fails { sync.Trouble } {
+        assert box.is_empty()
+        world.with { mut w => w.gmail_pull(position)? }
+    }
+    fn fetch(remotes: [str]) -> Vec<sync.Answer> fails { sync.Trouble } {
+        world.with { mut w => w.fetch(remotes, gmail_traits().fetch_cost)? }
+    }
+    fn conversation(thread: str) -> Vec<sync.FullLetter> fails { sync.Trouble } {
+        world.with { mut w => w.conversation(thread, gmail_traits().conversation_cost)? }
+    }
+    fn apply(
+        remotes: [str],
+        change: sync.RemoteChange,
+    ) -> Vec<sync.Verdict> fails { sync.Trouble } {
+        world.with { mut w => w.apply(remotes, change, gmail_traits().apply_cost)? }
+    }
+}

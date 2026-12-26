@@ -1,0 +1,11 @@
+/// Mail services that exist only here: they answer like the real ones, faults included. The engine
+/// is tested against them, and the invented account in the window is one of them.
+Package {
+    name: "pretend"
+    version: "0.0.1"
+    caps: [.Clock]
+    deps: [
+        Dep { name: "core", caps: [] }
+        Dep { name: "sync", caps: [.Clock] }
+    ]
+}

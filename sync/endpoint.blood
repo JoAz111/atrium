@@ -1,0 +1,144 @@
+/// What a mail service has to answer for the engine to work with it. An endpoint holds no state and
+/// decides nothing: it only translates. So another service is another `layer`, and the engine
+/// never asks which one it is talking to.
+namespace sync
+
+pub const PAGE_ITEMS_COUNT_MAX: u64 = 500
+
+/// What an endpoint costs and allows. The numbers are its own units.
+@derive(Eq, Show)
+pub struct Traits {
+    pub layout: core.replay.Layout
+    pub units_per_minute: u64
+    pub boxes_cost: u64
+    pub pull_cost: u64
+    /// For each message.
+    pub fetch_cost: u64
+    pub conversation_cost: u64
+    /// For each message.
+    pub apply_cost: u64
+    pub fetch_count_max: u64
+    pub apply_count_max: u64
+}
+
+/// A label or a folder, as the server has it.
+@derive(Eq, Show)
+pub struct RemoteBox {
+    pub remote: str
+    pub role: core.replay.Role
+    pub name: str
+    pub color: u32 = 0
+}
+
+/// A message as the server has it, without its text.
+@derive(Eq, Show)
+pub struct Letter {
+    pub remote: str
+    /// The conversation it belongs to.
+    pub thread: str
+    /// Rises when the message changes. Of two copies, the one with the lower number is older.
+    pub version: u64
+    pub sent_ms: u64
+    pub sender: str
+    pub address: str
+    pub recipients: str
+    pub subject: str
+    pub preview: str
+    pub category: core.mail.Category
+    pub has_files: bool
+    pub is_unread: bool
+    pub is_starred: bool
+    /// The `remote` of each box that it is in.
+    pub boxes: Vec<str>
+}
+
+@derive(Eq, Show)
+pub struct Body {
+    pub html: str
+    /// Used when there is no HTML.
+    pub text: str
+}
+
+@derive(Eq, Show)
+pub struct FullLetter {
+    pub letter: Letter
+    pub body: Body
+}
+
+/// One thing that a stream says.
+@derive(Eq, Show)
+pub enum Item {
+    Letter(Letter)
+    /// It is new or different, and has to be fetched. A copy below `version` is out of date.
+    Changed { remote: str, version: u64 }
+    /// It is no longer in this stream. It may have moved to another one.
+    Left { remote: str }
+    /// It was deleted, for good.
+    Gone { remote: str }
+}
+
+@derive(Eq, Show)
+pub struct Page {
+    pub items: Vec<Item>
+    /// Where to go on from. Only the endpoint knows what it means.
+    pub position: str
+    pub has_more: bool
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Letter(Letter)
+    Missing { remote: str }
+}
+
+pub fn Answer.remote(answer: Answer) -> view str {
+    match answer { .Letter(letter) => letter.remote, .Missing { remote } => remote }
+}
+
+/// What to do to messages, in the server's own names. See [[core.replay.Change]].
+@derive(Eq, Show)
+pub struct RemoteChange {
+    pub is_unread: Option<bool>
+    pub is_starred: Option<bool>
+    pub add: Option<str>
+    pub drop: Vec<str>
+}
+
+/// How it went for one message.
+@derive(Eq, Show)
+pub enum Verdict {
+    /// Also for a message that is gone, as there is nothing left to do.
+    Done
+    /// Not yet, and it can be asked again.
+    Later
+    Refused { why: str }
+}
+
+/// Why the server did not answer.
+@derive(Eq, Show)
+pub enum Trouble {
+    /// It may or may not have done what it was asked.
+    Unreachable
+    /// 0 when it does not say for how long.
+    SlowDown { wait_ms: u64 }
+    SignIn
+    /// The position is too old, and the stream has to be read from the start.
+    Expired
+    Refused { why: str }
+}
+
+pub service Endpoint {
+    fn traits() -> Traits
+    /// Every box, however many calls that takes.
+    fn boxes() -> Vec<RemoteBox> fails { Trouble }
+    /// What a stream says after `position`, or all of it when that is empty, the newest first.
+    /// With labels there is one stream, and `box` is empty. With folders each has its own, and one
+    /// that was deleted has nothing more to say.
+    fn pull(box: str, position: str) -> Page fails { Trouble }
+    /// An answer for each message. Those it leaves out are asked for again.
+    fn fetch(remotes: [str]) -> Vec<Answer> fails { Trouble }
+    /// Every message of a conversation, with its text.
+    fn conversation(thread: str) -> Vec<FullLetter> fails { Trouble }
+    /// Answers for each message, in the same order. Asking twice must do no harm.
+    fn apply(remotes: [str], change: RemoteChange) -> Vec<Verdict> fails { Trouble }
+}

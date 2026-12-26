@@ -1,0 +1,155 @@
+/// The tables. A migration that has been released is never changed: the next one is added below.
+///
+/// `messages` and `message_boxes` hold what the server last said, and `actions` what the reader of
+/// the mail did since. `threads` and `thread_boxes` are both played together, and are written
+/// anew in the transaction that changes either.
+namespace sync.store
+
+priv const FIRST: str = r"
+CREATE TABLE accounts (
+    id INTEGER PRIMARY KEY,
+    address TEXT NOT NULL UNIQUE,
+    -- Counts how often a stream had to be read from the start.
+    round INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE boxes (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    role TEXT NOT NULL,
+    name TEXT NOT NULL,
+    color INTEGER NOT NULL,
+    UNIQUE (account, remote)
+);
+
+CREATE TABLE streams (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    -- The box it is about, or an empty text when it is about all of them.
+    remote TEXT NOT NULL,
+    position TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    -- Whether it was read to its end since it started.
+    is_listed INTEGER NOT NULL,
+    UNIQUE (account, remote)
+);
+
+CREATE TABLE threads (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    sent_ms INTEGER NOT NULL,
+    sender TEXT NOT NULL,
+    address TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    preview TEXT NOT NULL,
+    category TEXT NOT NULL,
+    messages_count INTEGER NOT NULL,
+    is_unread INTEGER NOT NULL,
+    is_starred INTEGER NOT NULL,
+    has_files INTEGER NOT NULL,
+    -- Whether any of it is outside the trash, the spam and the drafts.
+    is_kept INTEGER NOT NULL,
+    UNIQUE (account, remote)
+);
+CREATE INDEX threads_kept ON threads (account, is_kept, sent_ms DESC, id DESC);
+CREATE INDEX threads_starred ON threads (account, is_starred, sent_ms DESC, id DESC);
+
+CREATE TABLE thread_boxes (
+    box INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
+    thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    -- Repeated from the thread, so that a list is read in order from one index.
+    category TEXT NOT NULL,
+    is_unread INTEGER NOT NULL,
+    sent_ms INTEGER NOT NULL,
+    PRIMARY KEY (thread, box)
+) WITHOUT ROWID;
+CREATE INDEX thread_boxes_list ON thread_boxes (box, sent_ms DESC, thread DESC);
+CREATE INDEX thread_boxes_tab ON thread_boxes (box, category, sent_ms DESC, thread DESC);
+CREATE INDEX thread_boxes_unread ON thread_boxes (box, is_unread);
+
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    thread INTEGER NOT NULL REFERENCES threads(id),
+    version INTEGER NOT NULL,
+    -- The round in which the server last spoke of it.
+    round INTEGER NOT NULL,
+    sent_ms INTEGER NOT NULL,
+    sender TEXT NOT NULL,
+    address TEXT NOT NULL,
+    recipients TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    preview TEXT NOT NULL,
+    category TEXT NOT NULL,
+    has_files INTEGER NOT NULL,
+    is_unread INTEGER NOT NULL,
+    is_starred INTEGER NOT NULL,
+    UNIQUE (account, remote)
+);
+CREATE INDEX messages_thread ON messages (thread, sent_ms, id);
+
+CREATE TABLE message_boxes (
+    message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    box INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
+    PRIMARY KEY (message, box)
+) WITHOUT ROWID;
+CREATE INDEX message_boxes_box ON message_boxes (box);
+
+CREATE TABLE bodies (
+    message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    html TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+
+-- What has to be fetched. It is written with the position of its stream, so nothing is forgotten.
+CREATE TABLE wanted (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    -- The box that it left, or an empty text. A copy that is still in there is out of date.
+    left_box TEXT NOT NULL,
+    -- Whether it is part of the first reading, which can wait for everything else.
+    is_backlog INTEGER NOT NULL,
+    -- Before this, an answer may be older than the list that named the message.
+    settled_ms INTEGER NOT NULL,
+    tries_count INTEGER NOT NULL DEFAULT 0,
+    due_ms INTEGER NOT NULL,
+    UNIQUE (account, remote)
+);
+CREATE INDEX wanted_next ON wanted (account, is_backlog, due_ms, id);
+
+CREATE TABLE actions (
+    -- Never given out twice, as the order of the actions is the order of these.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    deed TEXT NOT NULL,
+    -- When the server took it, or nothing while it has not. It stays until a sync shows it.
+    accepted_ms INTEGER
+);
+CREATE INDEX actions_next ON actions (account, accepted_ms, id);
+
+CREATE TABLE action_targets (
+    action INTEGER NOT NULL REFERENCES actions(id) ON DELETE CASCADE,
+    message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    is_done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (action, message)
+) WITHOUT ROWID;
+CREATE INDEX action_targets_message ON action_targets (message, action);
+"
+
+priv const MIGRATIONS: [sql.Migration; 1] = [
+    sql.Migration { version: 1, name: "mail", up: FIRST },
+]
+
+/// The id of a row that was just added.
+@derive(Copy, sql.Row)
+priv struct Made { id: u64 }
+
+/// Brings the database to the tables that this version of Atrium works with.
+pub fn prepare() needs { sql.Db } fails { sql.Error } {
+    let _ = sql.migrate(MIGRATIONS)?
+}

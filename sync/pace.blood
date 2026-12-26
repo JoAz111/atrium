@@ -1,0 +1,78 @@
+/// How fast the engine may go. A server counts what it is asked for, and answers less for a while
+/// after too much. So we count too, and stop before it does.
+namespace sync.pace
+
+/// Of what the server allows, as other apps may use the same mailbox.
+priv const SHARE_PERCENT: u64 = 80
+priv const MINUTE_MS: u64 = 60_000
+/// As much of a minute's units as may be spent at once.
+priv const BURST_MS: u64 = 15_000
+priv const WAIT_MS_FIRST: u64 = 1_000
+/// Not longer, so that mail comes soon after a connection does.
+pub const WAIT_MS_MAX: u64 = 5 * MINUTE_MS
+
+/// A bucket that fills with time. It counts in units times milliseconds, so nothing is rounded.
+@derive(Copy, Eq, Show)
+pub struct Pace {
+    /// Units for each minute.
+    pub rate: u64
+    pub level: u64
+    pub filled_ms: u64
+    /// Nothing is asked before this.
+    pub paused_until_ms: u64 = 0
+    pub failures_count: u64 = 0
+}
+
+/// Whom something is done for. The rest leaves half of the bucket to the reader of the mail.
+@derive(Copy, Eq, Show)
+pub enum Urgency { Reader, Background }
+
+pub fn Pace.start(units_per_minute: u64, now_ms: u64) -> Pace requires units_per_minute >= 100 {
+    let rate = units_per_minute * SHARE_PERCENT / 100
+    assert rate > 0
+    assert rate < units_per_minute
+    Pace { rate, level: rate * BURST_MS, filled_ms: now_ms }
+}
+
+priv fn Pace.fill(mut p: Pace, now_ms: u64) {
+    // A clock may be set back. Then nothing is added, and it goes on from there.
+    let passed_ms = std.num.min(now_ms.saturating_sub(p.filled_ms), BURST_MS)
+    p.level = std.num.min(p.level + passed_ms * p.rate, p.rate * BURST_MS)
+    p.filled_ms = now_ms
+    assert p.level <= p.rate * BURST_MS
+    assert p.rate > 0
+}
+
+/// Spends `cost` units when they are there. Otherwise says when they will be.
+pub fn Pace.spend(
+    mut p: Pace,
+    cost: u64,
+    urgency: Urgency,
+    now_ms: u64,
+) -> Option<u64> {
+    p.fill(now_ms)
+    let full = p.rate * BURST_MS
+    let reserve = match urgency { .Reader => 0, .Background => full / 2 }
+    // Something that costs more than the bucket holds goes when the bucket is full.
+    let needed = std.num.min(cost * MINUTE_MS + reserve, full)
+    if p.level < needed { return .Some(now_ms + (needed - p.level) / p.rate + 1) }
+    p.level = p.level.saturating_sub(cost * MINUTE_MS)
+    assert p.level <= full
+    .None
+}
+
+/// After a failure: waits as long as the server says, or else twice as long as the last time.
+pub fn Pace.back_off(mut p: Pace, wait_ms: u64, now_ms: u64) {
+    let doubled = WAIT_MS_FIRST << std.num.min(p.failures_count, 10)
+    let asked = std.num.max(wait_ms, doubled)
+    p.paused_until_ms = now_ms + std.num.min(asked, WAIT_MS_MAX)
+    p.failures_count += 1
+    assert p.paused_until_ms > now_ms
+    assert p.failures_count > 0
+}
+
+pub fn Pace.succeed(mut p: Pace) {
+    p.failures_count = 0
+    p.paused_until_ms = 0
+    assert p.level <= p.rate * BURST_MS
+}
