@@ -1,0 +1,15 @@
+# Blood build output and cache
+.blood/
+/build/
+/out/
+
+# Never commit mail, credentials or local settings
+.env
+.env.*
+*.key
+*.pem
+*.mbox
+*.db
+*.sqlite
+
+.DS_Store
