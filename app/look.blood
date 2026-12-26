@@ -118,16 +118,29 @@ priv fn light(level: f32) -> f64 {
 
 priv fn channel(rgb: u32, shift: u32) -> f32 { (rgb >> shift & 255).to_f32() }
 
-/// The colors behind the initials of a sender without a picture.
+/// Opaque swatches keep white letters at the same contrast on glass and on either window ground.
 priv const AVATARS: [u32; 9] = [
-    0xe67e22, 0x3498db, 0x2ecc71, 0x9b59b6, 0xe74c3c, 0x1abc9c, 0xf39c12, 0x8e44ad, 0x16a085,
+    0x395f9c, 0x715093, 0xa3405c, 0x2c746f, 0x38754d, 0x9a5327, 0x495c76, 0x854587, 0x346b90,
 ]
 
-/// The same color for the same address, everywhere.
+/// The same color for the same normalised address, independent of the displayed name.
 pub fn avatar_ink(address: str) -> Ink {
     let hash: u64 = 0
     for c in address.chars() { hash = (hash * 31 + c.to_u64()) % 1_000_003 }
     Ink { rgb: AVATARS[hash % AVATARS.len()] }
+}
+
+/// WCAG contrast of white against the brightest swatch. Check the entire palette on the
+/// specimen, even if none of the sample names happens to land on a particular colour.
+pub fn avatar_contrast_min() -> f64 {
+    let brightest = 0.0f64
+    for rgb in AVATARS {
+        let red = light(channel(rgb, 16))
+        let green = light(channel(rgb, 8))
+        let blue = light(channel(rgb, 0))
+        brightest = std.num.max(brightest, 0.2126 * red + 0.7152 * green + 0.0722 * blue)
+    }
+    1.05 / (brightest + 0.05)
 }
 
 /// A label's color, made calm enough to sit beside text: its hue stays, and how strong and how

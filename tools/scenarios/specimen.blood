@@ -5,7 +5,26 @@ priv const GUTTER: f32 = 26.0
 
 /// Each row stands for one case of a drawing family. Its largest size gets a square cell.
 @derive(Copy)
-priv enum Sample { Icon(app.icons.Icon), File(core.file.Kind) }
+priv enum Sample { Icon(app.icons.Icon), File(core.file.Kind), Avatar(u64) }
+
+/// Caption, display name and address. Use the same untrusted inputs as the window, including
+/// a combining accent, two names for one address, a bare address and no sender at all.
+priv const SENDERS: [(str, str, str); 14] = [
+    ("Maya Chen", "Maya Chen", "maya@example.com"),
+    ("Maya", "Maya", "MAYA@example.com"),
+    ("Hill, Jonah", "Hill, Jonah", "jonah@example.com"),
+    ("Éva Lê", "E\u{301}va Lê", "dan@example.com"),
+    ("李 明", "李 明", "jin@example.com"),
+    ("W. West", "W. West", "west@example.com"),
+    ("Pablo Cruz", "Pablo Cruz", "pablo@example.com"),
+    ("Bare address", "sky@example.com", "sky@example.com"),
+    ("No name", "...", "ada@example.com"),
+    ("Company", "Garden Co.", "mail@example.com"),
+    ("Newsletter", "Studio Newsletter", "news@example.com"),
+    ("Automated", "Builds", "no-reply@example.com"),
+    ("List", "Friends", "friends-list@example.com"),
+    ("Unknown", "", ""),
+]
 
 /// The sizes are in points. Separate sheets let each family show its actual window sizes.
 priv struct Sheet {
@@ -29,7 +48,12 @@ priv fn specimens(update: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env }
         name: "attachments", sizes: [20, 22, 28, 32, 72], columns: 2, height: 86.0,
         samples: [Sample.File(kind) for kind in core.file.Kind.values()],
     }
-    for sheet in [icons, files] {
+    assert app.look.avatar_contrast_min() >= 4.5
+    let avatars = Sheet {
+        name: "avatars", sizes: [22, 24, 26, 28, 36, 72], columns: 2, height: 88.0,
+        samples: [Sample.Avatar(i) for i in 0..SENDERS.len()],
+    }
+    for sheet in [icons, files, avatars] {
         for scale in [ui.BackingScale.Scale1x, .Retina2x] {
             let density = if scale is .Scale1x { "1x" } else { "2x" }
             specimen(sheet, app.look.LIGHT, scale, "${sheet.name}-light-$density", update)?
@@ -133,6 +157,7 @@ priv fn Sample.name(sample: Sample) -> str {
     match sample {
         .Icon(icon) => icon.name()
         .File(kind) => kind.name()
+        .Avatar(i) => SENDERS[i].0.clone()
     }
 }
 
@@ -148,6 +173,8 @@ priv fn Sample.draw(
     match sample {
         .Icon(icon) => app.icons.draw(mut v, "icon", icon, cell, side, look.text.color())
         .File(kind) => app.icons.file_picture(mut v, "file", kind, side)
+        .Avatar(i) => app.icons.placeholder(mut v, SENDERS[i].1, SENDERS[i].2, side)
     }
-    assert v.decl.len() - before == 1
+    let nodes: u64 = if sample is .Avatar { 2 } else { 1 }
+    assert v.decl.len() - before == nodes
 }

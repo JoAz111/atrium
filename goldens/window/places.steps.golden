@@ -12,7 +12,7 @@ look
     selected: Re: Exported messages have extra spacing
     Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     14 Dec
-    S | Support Queue | Re: Exported messages have extra spacing | — The customer added a screen… | User feedback | attachment | 14 Dec | star
+    group | Support Queue | Re: Exported messages have extra spacing | — The customer added a screen… | User feedback | attachment | 14 Dec | star
 click Team
 look
     selected: A cleaner pass on the onboarding motion
@@ -72,4 +72,4 @@ look
     Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
     Maya Patel | Re: Design review for v0.8 | — The sidebar layout looks great — only one comment on icon weight in the… | attachment | 15:05 | star
     The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
-    S
+    group

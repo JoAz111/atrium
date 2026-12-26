@@ -22,7 +22,7 @@ pub struct Desk {
     pub logo: Option<ui.ImageId> = .None
 }
 
-/// More senders than this show their initials.
+/// More senders than this use placeholders.
 pub const PORTRAITS_COUNT_MAX: u64 = 512
 
 pub fn Desk.hang(mut desk: Desk, address: str, image: ui.ImageId) {
@@ -134,25 +134,15 @@ priv fn icon_button(
     }
 }
 
-/// The picture of a sender, or else the first letter of the name.
+/// A portrait always wins, including the pictures supplied by the demo.
 priv fn avatar(mut v: ui.View<core.state.Msg>, desk: Desk, name: str, address: str, side: f32) {
-    let image = desk.portrait(address)
-    let fill = if image.is_none() { app.look.avatar_ink(address).color() } else { ui.Color.clear() }
-    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true, bg: .Some(fill) })
+    let .Some(id) = desk.portrait(address) else {
+        return app.icons.placeholder(mut v, name, address, side)
+    }
+    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true })
     v.stack("avatar", ui.Box { w: .Fixed(side), h: .Fixed(side), style: round }) { mut v =>
         v.decorative()
-        if image is .Some(id) {
-            v.image("picture", ui.Size { w: side, h: side }, id)
-            return
-        }
-        let letter = if name.is_empty() { "?" } else {
-            std.text.from_scalar(std.text.scalar_at(name, 0))
-        }
-        v.row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            let white = app.look.Ink { rgb: 0xffffff }
-            let style = ink(mut v, font(side * 0.45, app.look.SEMIBOLD), white)
-            v.text("letter", letter.upper(), style)
-        }
+        v.image("picture", ui.Size { w: side, h: side }, id)
     }
 }
 

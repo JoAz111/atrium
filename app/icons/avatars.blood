@@ -1,0 +1,118 @@
+/// Local placeholders for a sender without a portrait. The text beside one is the identity.
+namespace app.icons
+
+/// These are explicit hints from the sender, never guesses from a person's appearance or origin.
+@derive(Copy, std.Name)
+priv enum Badge { Person, Publication, Automated, Group, Unknown }
+
+/// A usable name supplies one or two whole initials. Otherwise draw a mark.
+priv enum Avatar { Initials(str), Mark(Badge) }
+
+/// An address much longer than a mailbox needs is of no use as a hint or a colour key.
+priv const ADDRESS_BYTES_MAX: u64 = 512
+
+/// Only recognise explicit mailbox roles or words at the end of the display name. The rest
+/// are ordinary correspondents. An address on its own never supplies initials.
+priv fn choose(name: str, address: str) -> Avatar {
+    let end = address.find("@") ?? 0
+    let local = address[0..end]
+    let box = local[0..local.find("+") ?? local.len()]
+    let display = if name.len() <= reader.NAME_CHARACTERS_MAX * 4 {
+        reader.sender_name(name) ?? ""
+    } else { "" }
+    let low = std.text.ascii_lower_str(display)
+    if box == "list" || box == "group" || box == "team" || box.ends_with("-list") {
+        return .Mark(.Group)
+    }
+    for suffix in [" team", " group", " list", " queue"] {
+        if low.ends_with(suffix) { return .Mark(.Group) }
+    }
+    if box == "news" || box == "newsletter" || box == "digest" {
+        return .Mark(.Publication)
+    }
+    for suffix in [" newsletter", " digest", " inc", " inc.", " ltd", " llc", " co."] {
+        if low.ends_with(suffix) { return .Mark(.Publication) }
+    }
+    for role in ["noreply", "no-reply", "no_reply", "notifications", "mailer-daemon", "bot"] {
+        if box == role { return .Mark(.Automated) }
+        if box.ends_with(role) && box.byte(box.len() - role.len() - 1) == '-' {
+            return .Mark(.Automated)
+        }
+    }
+    if low == "unknown" || low == "unknown sender" { return .Mark(.Unknown) }
+    let first = ""
+    let last = ""
+    for word in display.split_whitespace() {
+        let start = std.text.Char(std.text.scalar_at(word, 0))
+        if !std.text.is_alphabetic(start) { continue }
+        let letter = word[0..std.text.next_grapheme(word, 0)].upper()
+        // Case conversion can expand one letter into several.
+        let initial = letter[0..std.text.next_grapheme(letter, 0)]
+        if first.is_empty() { first = initial.clone() } else { last = initial.clone() }
+    }
+    if !first.is_empty() { return .Initials("$first$last") }
+    if end > 0 && end + 1 < address.len() { return .Mark(.Person) }
+    .Mark(.Unknown)
+}
+
+/// The same two nodes at every size: a disc and either text or a drawing. The enclosing row
+/// already speaks the sender's name, so the placeholder stays decorative.
+pub fn placeholder(mut v: ui.View<core.state.Msg>, name: str, address: str, side: f32) {
+    let key = if address.len() <= ADDRESS_BYTES_MAX { std.text.ascii_lower_str(address.trim()) }
+        else { "" }
+    let fill = app.look.avatar_ink(key).color()
+    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true, bg: .Some(fill) })
+    let box = ui.Box {
+        w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: round,
+    }
+    v.row("avatar", box) { mut v =>
+        v.decorative()
+        let white = ui.Color.from_rgb(0xffffff, 1.0)
+        match choose(name, key) {
+            .Initials(text) => {
+                let size = side * if std.text.grapheme_count(text) == 1 { 0.48 } else { 0.42 }
+                let style = v.style(ui.Style {
+                    font: ui.Font.sized(size, app.look.SEMIBOLD), color: .Some(white),
+                })
+                v.text("initials", text, style)
+            }
+            .Mark(badge) => {
+                let p = Pen { middle: side / 2.0, step: side / 34.0, weight: 2.1, ink: white }
+                v.canvas_static("badge", ui.Size { w: side, h: side }) { mut c =>
+                    match badge {
+                        .Person => person(mut c, p)
+                        .Publication => publication(mut c, p)
+                        .Automated => robot(mut c, p)
+                        .Group => people(mut c, p)
+                        .Unknown => question(mut c, Pen {
+                            step: side / 17.0, down: -side * 0.13, weight: 1.55, ..p
+                        })
+                    }
+                    assert c.dropped() == 0
+                    assert c.len() > 0
+                }
+                v.describe(0, badge.name())
+            }
+        }
+    }
+}
+
+/// A folded newspaper with a short second line. Leave room to see the rolled edge at 22 points.
+priv fn publication(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.85, ..pen }
+    frame(mut c, p, 2.0, 4.0, 17.2, 20.0, 2.1)
+    line(mut c, p, 21.5, 8.0, 21.5, 17.6)
+    bend(mut c, p, 21.5, 17.6, 21.5, 20.0, 19.1, 20.0)
+    line(mut c, p, 19.1, 20.0, 15.0, 20.0)
+    line(mut c, Pen { weight: 2.6, ..p }, 6.3, 9.4, 12.9, 9.4)
+    line(mut c, p, 6.3, 14.5, 11.0, 14.5)
+}
+
+/// An antenna and two small lights distinguish automated mail from an ordinary correspondent.
+priv fn robot(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.6, 6.8, 21.4, 20.2, 4.1)
+    line(mut c, p, 12.0, 2.4, 12.0, 6.8)
+    dot(mut c, p, 12.0, 2.4, 3.5)
+    dot(mut c, p, 8.4, 13.3, 3.5)
+    dot(mut c, p, 15.6, 13.3, 3.5)
+}

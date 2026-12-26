@@ -31,3 +31,12 @@ they are a different kind of file. These pictures describe metadata; they cannot
 Use `file_picture` on a square of at least 20 points. The rounded sheet uses the full 24-unit
 grid. Keep the mark below the fold, centred near (12, 14.6), and give it its own silhouette.
 `paper` sets the hue and `emblem` draws the mark. Inspect both at 20, 22, 28, 32 and 72 points.
+
+## Missing portraits
+
+A portrait wins. Otherwise `choose` looks for specific mailbox roles and name endings such as
+`-list`, `no-reply` or `Newsletter`. These are hints. A name without a hint gets the first and
+last initial in display order, keeping each grapheme whole. A bare address gets a person; with
+neither an address nor a name, use a question mark. The colour follows the trimmed address
+with ASCII case folded. Check the smallest disc at 22 points. Every swatch must give the white
+initials and drawings at least 4.5:1 contrast in both appearances.
