@@ -9,20 +9,20 @@ mail press cmd+b
 mail type  noon
 look
     selected: The launch plan is ready for Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com | Cc Bcc
     Lunch
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: Shall we say<b>&nbsp;noon</b>
     marks: bold
 mail press cmd+b
 mail type ?
 look
     selected: The launch plan is ready for Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com | Cc Bcc
     Lunch
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: Shall we say<b>&nbsp;noon</b>?
     marks: 
 picture editor-bold
@@ -30,28 +30,28 @@ mail press shift+tab
 type !
 look
     selected: The launch plan is ready for Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com | Cc Bcc
     Lunch!
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: Shall we say<b>&nbsp;noon</b>?
     marks: 
 press tab
 mail press cmd+enter
 look
     selected: The launch plan is ready for Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
     Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
-    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
     Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
     GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
     Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
     Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
-    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
     Yesterday | Sat, 19 Dec
     Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
     Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
@@ -65,27 +65,27 @@ look
 click Undo
 look
     selected: The launch plan is ready for Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com | Cc Bcc
     Lunch!
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: Shall we say<b>&nbsp;noon</b>?
     marks: 
 mail press escape
 look
     selected: The launch plan is ready for Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
     Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
-    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
     Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
     GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
     Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
     Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
-    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
     Yesterday | Sat, 19 Dec
     Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
     Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
@@ -102,5 +102,5 @@ picture editor-reply
 press escape
 look
     selected: The new shape of product work
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
-    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+    left | Inbox | star | archive | unread | trash | reply
+    reply | Reply | reply_all | Reply All | forward | Forward

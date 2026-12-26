@@ -2,7 +2,7 @@ picture inbox-dark
 click Launch room · Final week coordination
 look
     selected: Launch room · Final week coordination
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | star | archive | unread | trash | reply
     Launch room · Final week coordination
     36 messages
     Maya Chen | Launch checkpoint | 19 Dec at 1:10
@@ -20,9 +20,9 @@ look
     Can someone stay on support until noon? I’ll take the afternoon shift.
     Thanks for getting this over the line!
     Priya
-    pdf | Launch plan.pdf | arrow.down.to.line | xlsx | Signups by hour.xlsx | arrow.down.to.line | zip | Final screenshots for the press, all… | arrow.down.to.line
+    pdf | Launch plan.pdf | save | xlsx | Signups by hour.xlsx | save | zip | Final screenshots for the press, all… | save
     284 KB | 49 KB | 12.4 MB
-    atrium-unknown | notes | arrow.down.to.line
+    atrium-unknown | notes | save
     512 bytes
 picture thread-dark
 press down
@@ -31,7 +31,7 @@ click Show 33 messages
 click 2 Jonah Williams
 look
     selected: Launch room · Final week coordination
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | star | archive | unread | trash | reply
     Launch room · Final week coordination
     36 messages
     Maya Chen | Launch checkpoint | 19 Dec at 1:10
@@ -51,7 +51,7 @@ look
     • | Shortened the empty state
     • | Checked truncation at narrow widths
     • | Kept keyboard hints visible
-    pdf | Launch plan.pdf | arrow.down.to.line | xlsx | Signups by hour.xlsx | arrow.down.to.line | zip | Final screenshots for the press, all… | arrow.down.to.line
+    pdf | Launch plan.pdf | save | xlsx | Signups by hour.xlsx | save | zip | Final screenshots for the press, all… | save
     284 KB | 49 KB | 12.4 MB
-    atrium-unknown | notes | arrow.down.to.line
+    atrium-unknown | notes | save
     512 bytes

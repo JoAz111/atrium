@@ -95,6 +95,7 @@ priv fn inner_rule(mut v: ui.View<core.state.Msg>, key: str, color: app.look.Ink
     }
 }
 
+/// The size button names the change it will make, when there is room for two sizes.
 priv fn panel_head(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
@@ -114,13 +115,13 @@ priv fn panel_head(
         v.describe_heading()
         v.space()
         if can_grow {
-            let (name, label) = if w.is_large {
-                ("arrow.down.right.and.arrow.up.left", "Restore size")
-            } else { ("arrow.up.left.and.arrow.down.right", "Expand editor") }
+            let (name, label): (app.icons.Icon, str) = if w.is_large {
+                (.Shrink, "Restore size")
+            } else { (.Enlarge, "Expand editor") }
             let face = Face { symbol: name, label, size: 13.0 }
             icon_button(mut v, look, "size", face, look.text, pen(.ToggleSize))
         }
-        let close = Face { symbol: "xmark", label: "Close message", size: 13.0 }
+        let close = Face { symbol: .Close, label: "Close message", size: 13.0 }
         icon_button(mut v, look, "close", close, look.text, pen(.Close))
     }
 }

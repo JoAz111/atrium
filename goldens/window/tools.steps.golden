@@ -15,10 +15,10 @@ mail press enter
 mail type Bread
 look
     selected: The launch plan is ready for Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | Name or address | Cc Bcc
     Subject
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: One<b>&nbsp;two</b><i>&nbsp;three</i><div><ul><li>Milk</li><li>Bread</li></ul></div>
     marks: bullets
 picture tools-list
@@ -28,10 +28,10 @@ picture tools-link
 press enter
 look
     selected: The launch plan is ready for Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | Name or address | Cc Bcc
     Subject
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: One<b>&nbsp;two</b><i>&nbsp;three</i><div><ul><li>Milk</li><li>Bread<a href="https://example.com">example.com</a></li></ul></div>
     marks: underline bullets
 click Close message
@@ -41,7 +41,7 @@ type sophie
 press enter
 look
     selected: A cleaner pass on the onboarding motion
-    Forward | arrow.up.left.and.arrow.down.right | xmark
+    Forward | enlarge | close
     To | sophie@atelier-lune.example, | Cc Bcc
     Fwd: A cleaner pass on the onboarding motion
     ---------- Forwarded message ----------
@@ -49,7 +49,7 @@ look
     Date: 20 Dec 2026 at 10:00
     Subject: A cleaner pass on the onboarding motion
     To: Demo User <demo@swiftmail.example>
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
     written: 
     marks: 
 picture forward

@@ -87,7 +87,7 @@ priv fn inbox_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
         v.space()
         if desk.state.has_tabs() && width >= ROOMY_WIDTH { tabs(mut v, desk) }
         v.spacer("gap", .Fixed(10.0), .Fill)
-        let face = Face { symbol: "square.and.pencil", label: "Compose" }
+        let face = Face { symbol: .Compose, label: "Compose" }
         icon_button(mut v, desk.look, "compose", face, desk.look.text_second, pen(.New))
     }
 }
@@ -214,7 +214,7 @@ priv fn row_content(
         v.spacer("gap3", .Fixed(12.0), .Fill)
         summary(mut v, look, thread, summary_width)
         if label is .Some(l) { label_chip(mut v, look, l) }
-        if thread.has_files { symbol(mut v, "files", "paperclip", 24.0, 12.0, look.text_muted) }
+        if thread.has_files { symbol(mut v, "files", .Attachment, 24.0, 12.0, look.text_muted) }
         if has_buttons { row_buttons(mut v, look, thread) } else {
             let right = v.style(ui.Style {
                 font: ui.Font.aligned(12.0, app.look.REGULAR, .Right),
@@ -228,6 +228,7 @@ priv fn row_content(
     }
 }
 
+/// A star shows the current state and speaks the action a click would take.
 priv fn star(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
@@ -235,29 +236,30 @@ priv fn star(
     side: f32,
 ) {
     let face = if thread.is_starred {
-        Face { symbol: "star.fill", label: "Unstar", side, size: 13.0 }
-    } else { Face { symbol: "star", label: "Star", side, size: 13.0 } }
+        Face { symbol: .Starred, label: "Unstar", side, size: 13.0 }
+    } else { Face { symbol: .Star, label: "Star", side, size: 13.0 } }
     let color = if thread.is_starred { look.star } else { look.ground.under(look.faint) }
     icon_button(mut v, look, "star", face, color, .ActOn { thread: thread.id, action: .Star })
 }
 
+/// Hovering replaces the date with actions on this conversation.
 priv fn row_buttons(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
     thread: core.mail.Thread,
 ) {
     let read = if thread.is_unread {
-        Face { symbol: "envelope.open", label: "Mark read" }
-    } else { Face { symbol: "envelope", label: "Mark unread" } }
+        Face { symbol: .Read, label: "Mark read" }
+    } else { Face { symbol: .Unread, label: "Mark unread" } }
     let buttons: [(Face, core.state.Action); 3] = [
-        (Face { symbol: "checkmark", label: "Archive" }, .Archive),
+        (Face { symbol: .Check, label: "Archive" }, .Archive),
         (read, .Unread),
-        (Face { symbol: "trash", label: "Move to Trash" }, .Trash),
+        (Face { symbol: .Trash, label: "Move to Trash" }, .Trash),
     ]
     v.row("buttons", ui.Box { w: .Fixed(96.0), align: .Center, gap: 2.0 }) { mut v =>
         for button in buttons {
             let msg = core.state.Msg.ActOn { thread: thread.id, action: button.1 }
-            icon_button(mut v, look, button.0.symbol, button.0, look.text_second, msg)
+            icon_button(mut v, look, button.0.symbol.name(), button.0, look.text_second, msg)
         }
     }
 }

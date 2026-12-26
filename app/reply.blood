@@ -6,22 +6,24 @@ priv const ANSWER_HEIGHT_MIN: f32 = 150.0
 priv const ANSWER_HEIGHT_MAX: f32 = 320.0
 priv const QUOTE_LINES_MAX: u64 = 14
 
+/// Offer three ways to answer until an inline draft takes their place.
 priv fn answer(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
     if desk.state.writing is .Some(w) && !w.is_panel { return reply_card(mut v, desk, w, width) }
-    let ways: [(str, str, core.draft.Kind); 3] = [
-        ("arrowshape.turn.up.left", "Reply", .Reply),
-        ("arrowshape.turn.up.left.2", "Reply All", .ReplyAll),
-        ("arrowshape.turn.up.right", "Forward", .Forward),
+    let ways: [(app.icons.Icon, str, core.draft.Kind); 3] = [
+        (.Reply, "Reply", .Reply),
+        (.ReplyAll, "Reply All", .ReplyAll),
+        (.Forward, "Forward", .Forward),
     ]
     v.row("answers", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
         for way in ways { way_button(mut v, desk.look, way.0, way.1, way.2) }
     }
 }
 
+/// Pair the arrow with the spoken action on one hit target.
 priv fn way_button(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
-    name: str,
+    name: app.icons.Icon,
     text: str,
     kind: core.draft.Kind,
 ) {
@@ -82,6 +84,7 @@ priv fn reply_card(
     }
 }
 
+/// The arrow shows who will get the reply, the chevron whether the addresses are open.
 priv fn card_head(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
@@ -105,14 +108,14 @@ priv fn card_head(
         }) { mut v =>
             v.on_click(pen(.TogglePeople))
             let is_all = w.draft.kind is .ReplyAll
-            let name = if is_all { "arrowshape.turn.up.left.2" } else { "arrowshape.turn.up.left" }
+            let name: app.icons.Icon = if is_all { .ReplyAll } else { .Reply }
             symbol(mut v, "symbol", name, 18.0, 13.0, look.text_second)
             line(mut v, "names", text, width - 90.0, font(13.0, app.look.SEMIBOLD), look.text)
-            let way = if w.has_people { "chevron.up" } else { "chevron.down" }
+            let way: app.icons.Icon = if w.has_people { .Up } else { .Down }
             symbol(mut v, "way", way, 14.0, 10.0, look.text_muted)
         }
         v.space()
-        let face = Face { symbol: "chevron.down", label: "Collapse reply", side: 26.0, size: 12.0 }
+        let face = Face { symbol: .Down, label: "Collapse reply", side: 26.0, size: 12.0 }
         icon_button(mut v, look, "close", face, look.text_muted, pen(.Close))
     }
 }
@@ -128,7 +131,7 @@ priv fn quote_switch(
     v.col("quoted", ui.Box { gap: 6.0, pad: spread(FIELD_SIDE, 6.0, FIELD_SIDE, 8.0) }) { mut v =>
         v.row("switch", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
             v.on_click(pen(.ToggleQuote))
-            symbol(mut v, "symbol", "ellipsis", 16.0, 11.0, look.text_second)
+            symbol(mut v, "symbol", .More, 16.0, 11.0, look.text_second)
             let text = if w.has_quote { "Hide quoted message" } else { "Show quoted message" }
             let style = ink(mut v, font(11.0, app.look.MEDIUM), look.text_second)
             v.text("text", text, style)

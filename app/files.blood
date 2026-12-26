@@ -46,6 +46,7 @@ priv fn files(
     }
 }
 
+/// One chip has two separate targets, so looking at a file never saves it by mistake.
 priv fn file_button(
     mut v: ui.View<core.state.Msg>,
     desk: Desk,
@@ -82,7 +83,7 @@ priv fn file_button(
             v.button_box("hit", label, .Fill, .Fill, hit, .Fetch { file: file.id, keeps: true })
             v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
-                symbol(mut v, "symbol", "arrow.down.to.line", 20.0, 12.0, look.text_second)
+                symbol(mut v, "symbol", .Save, 20.0, 12.0, look.text_second)
             }
         }
     }

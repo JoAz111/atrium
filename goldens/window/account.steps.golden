@@ -25,20 +25,20 @@ wait Lunch on Friday
 wait Rent
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     M | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
     H | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
 look side
 
     Mailboxes
-    tray.fill | Inbox | 1
-    clock | Snoozed
-    paperplane | Sent
+    inbox_selected | Inbox | 1
+    snoozed | Snoozed
+    sent | Sent
     star | Starred
-    archivebox | All Mail
-    pencil.circle | Drafts
-    exclamationmark.circle | Spam
+    archive | All Mail
+    drafts | Drafts
+    spam | Spam
     trash | Trash
     Labels
     Receipts
@@ -48,26 +48,26 @@ click Rent
 wait Please pay by the first.
 look
     selected: Rent
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | star | archive | unread | trash | reply
     Rent
     Hill, Jonah | jonah@example.com
     H | 20 Dec at 10:00
     to Ada Example
     Please pay by the first.
-    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+    reply | Reply | reply_all | Reply All | forward | Forward
 press e
 wait Lunch on Friday
 server Rent: Label_1
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     M | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
 restart
 wait Lunch on Friday
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     M | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
 offline
@@ -86,10 +86,10 @@ arrive Are we still on?
 wait Are we still on?
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     M | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
-    M | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star.fill
+    M | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | starred
 revoke
 restart
 wait Google ended the sign-in. Please sign in again.

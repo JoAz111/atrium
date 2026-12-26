@@ -9,7 +9,7 @@ click The plan
 wait plan.pdf
 look
     selected: The plan
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | star | archive | unread | trash | reply
     The plan
     Maya Chen | maya@example.com
     M | 20 Dec at 12:00
@@ -17,9 +17,9 @@ look
     Here is the plan.
     [Picture]
     plan.pdf | _.._fdp.exe
-    pdf | arrow.down.to.line | exe | arrow.down.to.line
+    pdf | save | exe | save
     8 bytes | 10 bytes
-    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+    reply | Reply | reply_all | Reply All | forward | Forward
 picture files
 pictures
     1 of 1 pictures
@@ -63,7 +63,7 @@ press f
 wait Write your message…
 look
     selected: The plan
-    Forward | arrow.up.left.and.arrow.down.right | xmark
+    Forward | enlarge | close
     To | Name or address | Cc Bcc
     Fwd: The plan
     Write your message…
@@ -72,15 +72,15 @@ look
     Date: 20 Dec 2026 at 12:00
     Subject: The plan
     To: Ada Example <ada@example.com>
-    paperclip | plan.pdf | 8 bytes | xmark | paperclip | _.._fdp.exe | 10 bytes | xmark
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    attachment | plan.pdf | 8 bytes | close | attachment | _.._fdp.exe | 10 bytes | close
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
 choose notes.txt my own notes
 click Attach files
 wait notes.txt
 click Remove _.._fdp.exe
 look
     selected: The plan
-    Forward | arrow.up.left.and.arrow.down.right | xmark
+    Forward | enlarge | close
     To | Name or address | Cc Bcc
     Fwd: The plan
     Write your message…
@@ -89,8 +89,8 @@ look
     Date: 20 Dec 2026 at 12:00
     Subject: The plan
     To: Ada Example <ada@example.com>
-    paperclip | plan.pdf | 8 bytes | xmark | paperclip | notes.txt | 12 bytes | xmark
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    attachment | plan.pdf | 8 bytes | close | attachment | notes.txt | 12 bytes | close
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
 click Name or address
 type maya@example.com
 press enter

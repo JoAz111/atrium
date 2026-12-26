@@ -92,23 +92,24 @@ priv fn line(
 priv fn symbol(
     mut v: ui.View<core.state.Msg>,
     key: str,
-    name: str,
+    name: app.icons.Icon,
     side: f32,
     size: f32,
     color: app.look.Ink,
 ) {
-    v.system_symbol(key, name, side, size, 0, .Color { color: color.color() })
+    app.icons.draw(mut v, key, name, side, size, color.color())
 }
 
 /// What a button that is only a symbol looks like and says.
 priv struct Face {
-    symbol: str
+    symbol: app.icons.Icon
     /// Read out by a screen reader.
     label: str
     side: f32 = 30.0
     size: f32 = 15.0
 }
 
+/// The button keeps the spoken name and the whole hit area while the picture stays decorative.
 priv fn icon_button(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,

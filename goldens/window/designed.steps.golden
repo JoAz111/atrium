@@ -21,17 +21,17 @@ mail copy
 mail type s
 look
     selected: The new shape of product work
-    chevron.left | Inbox | star.fill | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | starred | archive | unread | trash | reply
 mail type j
 look
     selected: Your Release Radar is ready
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | star | archive | unread | trash | reply
     Your Release Radar is ready
     Spotify | no-reply@spotify.com
     19 Dec at 14:00
     to Me
     Fresh music from artists you follow, selected for your Friday.
     Spotify
-    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+    reply | Reply | reply_all | Reply All | forward | Forward
 mails
     no designed mail

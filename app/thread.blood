@@ -67,7 +67,7 @@ priv fn thread_bar(mut v: ui.View<core.state.Msg>, desk: Desk, thread: core.mail
             let inside = ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(5.0, 0.0) }
             v.row("mark", inside) { mut v =>
                 v.decorative()
-                symbol(mut v, "symbol", "chevron.left", 18.0, 13.0, look.text_second)
+                symbol(mut v, "symbol", .Left, 18.0, 13.0, look.text_second)
                 let style = ink(mut v, font(13.0, app.look.MEDIUM), look.text_second)
                 v.text("title", title, style)
             }
@@ -77,23 +77,24 @@ priv fn thread_bar(mut v: ui.View<core.state.Msg>, desk: Desk, thread: core.mail
     }
 }
 
+/// The conversation toolbar keeps its targets stable as the read and star actions change.
 priv fn thread_buttons(
     mut v: ui.View<core.state.Msg>,
     look: app.look.Palette,
     thread: core.mail.Thread,
 ) {
     let is_starred = thread.is_starred
-    let star = if is_starred { Face { symbol: "star.fill", label: "Unstar" } } else {
-        Face { symbol: "star", label: "Star" }
+    let star = if is_starred { Face { symbol: .Starred, label: "Unstar" } } else {
+        Face { symbol: .Star, label: "Star" }
     }
-    let read = if thread.is_unread { Face { symbol: "envelope.open", label: "Mark read" } } else {
-        Face { symbol: "envelope", label: "Mark unread" }
+    let read = if thread.is_unread { Face { symbol: .Read, label: "Mark read" } } else {
+        Face { symbol: .Unread, label: "Mark unread" }
     }
     let buttons: [(str, Face, core.state.Action); 4] = [
         ("star", star, .Star),
-        ("archive", Face { symbol: "archivebox", label: "Archive" }, .Archive),
+        ("archive", Face { symbol: .Archive, label: "Archive" }, .Archive),
         ("read", read, .Unread),
-        ("trash", Face { symbol: "trash", label: "Move to Trash" }, .Trash),
+        ("trash", Face { symbol: .Trash, label: "Move to Trash" }, .Trash),
     ]
     for button in buttons {
         let is_star = button.2 is .Star && is_starred
@@ -101,7 +102,7 @@ priv fn thread_buttons(
         icon_button(mut v, look, button.0, button.1, color, .Act { action: button.2 })
     }
     divider(mut v, look, "divider")
-    let reply = Face { symbol: "arrowshape.turn.up.left", label: "Reply" }
+    let reply = Face { symbol: .Reply, label: "Reply" }
     icon_button(mut v, look, "reply", reply, look.text_second, pen(.Answer { kind: .Reply }))
 }
 

@@ -9,22 +9,22 @@ type maya
 wait maya@example.com
 look
     selected: Lunch on Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya | Cc Bcc
     Maya Chen | maya@example.com
     Subject
     Write your message…
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
 press enter
 type nobody
 press cmd+enter
 look
     selected: Lunch on Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com, nobody | Cc Bcc
     Subject
     Write your message…
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | “nobody” is not an email address | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | “nobody” is not an email address | Send | ⌘↩
 picture sending-problem
 click Discard draft
 press c
@@ -38,7 +38,7 @@ type Shall we say noon?
 press cmd+enter
 look
     selected: Lunch on Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com, | Cc Bcc
     Subject
     Shall we say noon?
@@ -51,11 +51,11 @@ press c
 wait New message
 look
     selected: Lunch on Friday
-    New message | arrow.up.left.and.arrow.down.right | xmark
+    New message | enlarge | close
     To | maya@example.com, | Cc Bcc
     Lunch
     Shall we say noon?
-    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
 press cmd+enter
 wait Message queued
 server Lunch: SENT
@@ -90,7 +90,7 @@ click Rent
 wait Done.
 look
     selected: Rent
-    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    left | Inbox | star | archive | unread | trash | reply
     Rent
     2 messages
     H | Hill, Jonah | Please pay by the first. | 20 Dec at 10:00
@@ -100,7 +100,7 @@ look
     Done.
     On 20 Dec 2026 at 10:00, Hill, Jonah <jonah@example.com> wrote:
     Please pay by the first.
-    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+    reply | Reply | reply_all | Reply All | forward | Forward
 lose
 press enter
 wait Show quoted message

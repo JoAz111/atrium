@@ -2,17 +2,17 @@ press j
 press e
 look
     selected: Maya commented on Hero / Desktop
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
-    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
     Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
     GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
     Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
     Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
-    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
     Yesterday | Sat, 19 Dec
     Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
     Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
@@ -27,17 +27,17 @@ click Star
 hover GitHub
 look
     selected: Maya commented on Hero / Desktop
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | starred
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
-    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
     Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
-    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | checkmark | envelope | trash | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | check | unread | trash | star
     Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
     Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
-    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
     Yesterday | Sat, 19 Dec
     Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
     Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
@@ -54,13 +54,13 @@ press #
 look side
 
     Mailboxes
-    tray.fill | Inbox | 7
-    clock | Snoozed
-    paperplane | Sent
+    inbox_selected | Inbox | 7
+    snoozed | Snoozed
+    sent | Sent
     star | Starred
-    archivebox | All Mail
-    pencil.circle | Drafts
-    exclamationmark.circle | Spam
+    archive | All Mail
+    drafts | Drafts
+    spam | Spam
     trash | Trash
     Labels
     Projects | 3
@@ -75,15 +75,15 @@ look side
     demo@swiftmail.example
 look
     selected: Your June payout is on the way
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | starred
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
-    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
     Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
     Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
     Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
-    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
     Yesterday | Sat, 19 Dec
     Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
     Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
@@ -95,19 +95,19 @@ look
     Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
     Cal.com | New booking: Leo Martin — product walkthrough | — Thursday at 4:30 PM · 30 minutes · Google Meet | 13:30 | star
     Vercel | Production deployment is ready | — example.com deployed successfully from main in 38 seconds. | 13:00 | star
-    Clara Silva | The new portraits are ready | — I included the natural-light selects and a tighter crop for the team… | paperclip | 12:30 | star
+    Clara Silva | The new portraits are ready | — I included the natural-light selects and a tighter crop for the team… | attachment | 12:30 | star
 press g
 press s
 look
     selected: The launch plan is ready for Friday
-    Starred | square.and.pencil
+    Starred | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | starred
 press g
 press !
 look
     selected: YOU HAVE BEEN SELECTED — claim your $4,500 reward NOW
-    Spam | square.and.pencil
+    Spam | compose
     Yesterday | Sat, 19 Dec
     CryptoWealth2026 | YOU HAVE BEEN SELECTED — claim your $4,500 reward NOW | — Congratulations! Your email was… | 3:00 | star
     17 Dec
@@ -115,31 +115,31 @@ look
 click Trash
 look
     selected: Maya commented on Hero / Desktop
-    Trash | square.and.pencil
+    Trash | compose
     Today | Sun, 20 Dec
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
     GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
 click All Mail
 look
     selected: The launch plan is ready for Friday
-    All Mail | square.and.pencil
+    All Mail | compose
     Today | Sun, 20 Dec
-    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | starred
     Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
-    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
     Alex Chen | Re: SwiftMail beta feedback | — Thanks for the detailed notes — I’ve filed the font sizing issue and will… | 9:42 | star
     Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
     Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
     Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
-    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
     Yesterday | Sat, 19 Dec
     Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
     Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
     Dropbox | Maya shared “Launch Assets” with you | — The folder contains the final app screenshots, wordmark, and… | 16:30 | star
     Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
     Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
-    Maya Patel | Re: Design review for v0.8 | — The sidebar layout looks great — only one comment on icon weight in… | paperclip | 15:05 | star
+    Maya Patel | Re: Design review for v0.8 | — The sidebar layout looks great — only one comment on icon weight in… | attachment | 15:05 | star
     The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
     Studio Newsletter | The new shape of product work | — How small teams are using agents to tighten the loop from idea to… | 14:30 | star
     Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star

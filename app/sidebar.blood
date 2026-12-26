@@ -3,16 +3,17 @@ namespace app.view
 
 priv const NAV_HEIGHT: f32 = 34.0
 
-priv fn mailbox_symbol(mailbox: core.mail.Mailbox) -> str {
+/// The same drawings identify a mailbox wherever it is offered.
+priv fn mailbox_symbol(mailbox: core.mail.Mailbox) -> app.icons.Icon {
     match mailbox {
-        .Inbox => "tray"
-        .Snoozed => "clock"
-        .Sent => "paperplane"
-        .Starred => "star"
-        .AllMail => "archivebox"
-        .Drafts => "pencil.circle"
-        .Spam => "exclamationmark.circle"
-        .Trash => "trash"
+        .Inbox => .Inbox
+        .Snoozed => .Snoozed
+        .Sent => .Sent
+        .Starred => .Star
+        .AllMail => .Archive
+        .Drafts => .Drafts
+        .Spam => .Spam
+        .Trash => .Trash
     }
 }
 
@@ -55,6 +56,7 @@ priv fn count(mut v: ui.View<core.state.Msg>, look: app.look.Palette, value: u64
     v.text_box("count", "$value", .Fixed(COUNT_WIDTH), .Hug, style)
 }
 
+/// The open inbox fills in without moving its neighbouring title or count.
 priv fn mailbox_row(mut v: ui.View<core.state.Msg>, desk: Desk, mailbox: core.mail.Mailbox) {
     let look = desk.look
     let is_active = desk.state.source == .Mailbox { mailbox }
@@ -63,7 +65,9 @@ priv fn mailbox_row(mut v: ui.View<core.state.Msg>, desk: Desk, mailbox: core.ma
     nav_row(mut v, look, title, is_active, .ShowMailbox { mailbox }) { mut v =>
         v.describe(0, if is_active { "Selected" } else { "" })
         let is_open_inbox = is_active && mailbox is .Inbox
-        let name = if is_open_inbox { "tray.fill" } else { mailbox_symbol(mailbox) }
+        let name: app.icons.Icon = if is_open_inbox { .InboxSelected } else {
+            mailbox_symbol(mailbox)
+        }
         symbol(mut v, "symbol", name, 20.0, 14.0, color)
         v.spacer("gap", .Fixed(11.0), .Fill)
         let face = if is_active { app.look.SEMIBOLD } else { app.look.REGULAR }

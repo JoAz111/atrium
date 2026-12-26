@@ -4,7 +4,26 @@ namespace scenarios
 /// Something with words on it, or a symbol.
 priv struct Sight { text: str, place: ui.Rect, is_drawn: bool, line: u64 = 0 }
 
-/// Everything within the window that has a text, from top to bottom and left to right.
+/// Canvas leaves carry the drawing's name as a description. Only read one when that leaf really
+/// has strokes, keeping it separate from any label on a button behind it.
+priv fn words(decl: ui.engine.Decl, i: u64) -> (u64, u64) {
+    if decl.kind[i] is .Text | .Button | .Icon {
+        return (decl.text_at[i].to_u64(), decl.text_len[i].to_u64())
+    }
+    if decl.kind[i] is .Spacer {
+        for drawing in decl.canvases {
+            if drawing.node.to_u64() != i || drawing.from == drawing.to { continue }
+            for mark in decl.marks {
+                if mark.node == drawing.node && mark.value_len > 0 {
+                    return (mark.value_at.to_u64(), mark.value_len.to_u64())
+                }
+            }
+        }
+    }
+    (0, 0)
+}
+
+/// Every word and drawing within the window, from top to bottom and left to right.
 priv fn seen(mut stage: Stage) -> Vec<Sight> {
     let out: Vec<Sight> = []
     let .Some(at) = stage.runner.find_slot(ui.app.MAIN) else { return out }
@@ -17,10 +36,8 @@ priv fn seen(mut stage: Stage) -> Vec<Sight> {
     let first: u64 = 0
     for i in 0..decl.len() { if decl.id[i] == cover { first = i } }
     for i in first..decl.len() {
-        let (from, count) = (decl.text_at[i].to_u64(), decl.text_len[i].to_u64())
+        let (from, count) = words(decl, i)
         if count == 0 || i >= shown.presented.len() { continue }
-        let is_text = decl.kind[i] is .Text | .Button
-        if !is_text && !(decl.kind[i] is .Icon) { continue }
         let place = shown.presented[i]
         let middle = place.y + place.h / 2.0
         let clip = shown.clip[i]
