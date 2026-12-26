@@ -1,7 +1,7 @@
 press tab
 look
     selected: Dinner next Thursday?
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
     15 Dec
     Nora Ellis | Dinner next Thursday? | — I booked the quiet table by the window for 8:00. | 15 Dec | star
     14 Dec
@@ -10,13 +10,13 @@ press shift+tab
 press shift+tab
 look
     selected: Re: Exported messages have extra spacing
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
     14 Dec
     S | Support Queue | Re: Exported messages have extra spacing | — The customer added a screen… | User feedback | paperclip | 14 Dec | star
 click Team
 look
     selected: A cleaner pass on the onboarding motion
-    Team
+    Team | square.and.pencil
     Today | Sun, 20 Dec
     Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
     14 Dec
@@ -25,18 +25,19 @@ look
 press enter
 look
     selected: A cleaner pass on the onboarding motion
-    chevron.left | Team | star | archivebox | envelope | trash
+    chevron.left | Team | star | archivebox | envelope | trash | arrowshape.turn.up.left
     A cleaner pass on the onboarding motion
     Jonah Williams | jonah@fieldwork.example
     20 Dec at 10:00
     to Me
     Kept the rhythm, removed the visual noise, and exported the final desktop…
     Jonah
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
 press escape
 press cmd+s
 look
     selected: A cleaner pass on the onboarding motion
-    Team
+    Team | square.and.pencil
     Today | Sun, 20 Dec
     Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise, and exported the final desktop… | Team | paperclip | 10:00 | star
     14 Dec
@@ -48,7 +49,7 @@ press g
 press a
 look
     selected: The launch plan is ready for Friday
-    All Mail
+    All Mail | square.and.pencil
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero screenshots. Two decisions… | Projects | paperclip | 12:00 | star
     Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout from In Progress to Ready. | Notifications | 11:30 | star

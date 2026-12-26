@@ -1,0 +1,5 @@
+from: Eve <eve@example.com>
+to: "x\r\nBcc: all" <maya@example.com>
+subject: Hi\r\nBcc: everyone@example.com\r\n\r\nNot a header
+
+<p>.</p><p>--text-a1b2c3atriumexample--</p>

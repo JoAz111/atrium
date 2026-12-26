@@ -3,5 +3,9 @@ Package {
     name: "core"
     version: "0.0.1"
     caps: []
-    deps: [Dep { name: "reader", caps: [] }]
+    deps: [
+        Dep { name: "fuzzy", source: .Blood }
+        Dep { name: "mime", caps: [] }
+        Dep { name: "reader", caps: [] }
+    ]
 }

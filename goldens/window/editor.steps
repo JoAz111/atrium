@@ -1,0 +1,31 @@
+real
+press c
+picture editor-empty
+type maya@example.com
+press enter
+type Lunch
+press tab
+mail type Shall we say
+mail press cmd+b
+mail type  noon
+look
+mail press cmd+b
+mail type ?
+look
+picture editor-bold
+mail press shift+tab
+type !
+look
+press tab
+mail press cmd+enter
+look
+click Undo
+look
+mail press escape
+look
+click The new shape of product work
+press r
+mail type Thanks!
+picture editor-reply
+press escape
+look

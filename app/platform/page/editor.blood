@@ -1,0 +1,175 @@
+/// A mail that is being written, in the web engine of the system: it brings letters of every
+/// script, spelling, undo and pasted text with it. Only our own script runs in there.
+namespace page
+
+/// The colors of an editor, such as `#ffffff`.
+pub struct Paint { pub ground: str, pub text: str, pub faint: str, pub link: str }
+
+/// `mail` is what was written so far.
+pub fn editor(mail: str, paint: Paint) -> str {
+    assert paint.ground.len() == 7
+    assert paint.text.len() == 7
+    let rules = "default-src 'none'; img-src data: http: https:; style-src 'unsafe-inline'"
+    let policy = "<meta http-equiv=Content-Security-Policy content=\"$rules\">"
+    let colors = "html { background: ${paint.ground}; color: ${paint.text} }
+        a { color: ${paint.link} }
+        #atrium.empty::before { color: ${paint.faint} }"
+    let ways = "spellcheck=true autocorrect=on writingsuggestions=false"
+    let box = "<div id=atrium contenteditable=true $ways>$mail</div>"
+    "$EDITOR_HEAD$policy<style>$EDITOR_STYLE$colors</style>$box"
+}
+
+priv const EDITOR_HEAD: str = "<!doctype html><meta charset=utf-8>"
+priv const EDITOR_STYLE: str = r#"
+html, body { margin: 0; height: 100% }
+#atrium {
+    box-sizing: border-box; min-height: 100%; outline: none; overflow-wrap: break-word;
+    padding: 2px 0 12px;
+    font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+#atrium.empty::before { content: "Write your message…"; position: absolute; pointer-events: none }
+#atrium img { max-width: 100% }
+"#
+
+/// What the window can ask of an editor, by the names that web engines have for it.
+@derive(Copy, Eq, Show)
+pub enum Order { Bold, Italic, Underline, Bullets, Numbers }
+
+/// Something that happened in an editor.
+@derive(Eq, Show)
+pub enum Said {
+    /// Everything that was written, or nothing.
+    Html { text: str }
+    /// What the text at the cursor looks like.
+    Look { is_bold: bool, is_italic: bool, is_underlined: bool, is_bullets: bool, is_numbers: bool }
+    Send
+    Close
+    /// To what comes before the text.
+    Before
+}
+
+priv fn Order.name(order: Order) -> str {
+    match order {
+        .Bold => "bold"
+        .Italic => "italic"
+        .Underline => "underline"
+        .Bullets => "insertUnorderedList"
+        .Numbers => "insertOrderedList"
+    }
+}
+
+pub fn order_script(order: Order) -> str { "atriumDo('${order.name()}')" }
+
+/// Makes the selected text a link. `address` is as somebody typed it.
+pub fn link_script(address: str) -> str {
+    let plain = address.replace("\\", "").replace("'", "%27").replace("\n", "").replace("\r", "")
+    assert !plain.contains("'")
+    assert !plain.contains("\n")
+    "atriumDo('createLink', '$plain')"
+}
+
+/// The other way round of what [[EDITOR_SCRIPT]] says.
+pub fn hear(text: str) -> Option<Said> {
+    let halves = std.text.splitn(text, "\n", 2)
+    if halves.len() != 2 { return .None }
+    assert !halves[0].contains("\n")
+    let rest = halves[1].clone()
+    match halves[0] {
+        "html" => .Some(.Html { text: rest })
+        "send" => .Some(.Send)
+        "close" => .Some(.Close)
+        "before" => .Some(.Before)
+        "look" => {
+            let names = rest.split(" ")
+            .Some(.Look {
+                is_bold: names.contains(Order.Bold.name()),
+                is_italic: names.contains(Order.Italic.name()),
+                is_underlined: names.contains(Order.Underline.name()),
+                is_bullets: names.contains(Order.Bullets.name()),
+                is_numbers: names.contains(Order.Numbers.name()),
+            })
+        }
+        _ => .None
+    }
+}
+
+/// Our own script, in a world that what was pasted cannot reach.
+pub const EDITOR_SCRIPT: str = r#"
+void (() => {
+    const box = document.getElementById("atrium")
+    const say = (kind, text) => atriumTell(kind + "\n" + text)
+    const LOOKS = ["bold", "italic", "underline", "insertUnorderedList", "insertOrderedList"]
+    const isEmpty = () => !box.innerText.trim() && !box.querySelector("img, li, hr, table")
+    let html = box.innerHTML
+    let look = ""
+    let range = null
+    const isInside = () => getSelection().rangeCount > 0 && box.contains(getSelection().anchorNode)
+    // What is written, and not the box, which fills its place.
+    const measure = () => {
+        const all = document.createRange()
+        all.selectNodeContents(box)
+        atriumTell(Math.max(1, Math.ceil(all.getBoundingClientRect().height) + 14))
+    }
+    const tell = () => {
+        measure()
+        box.classList.toggle("empty", isEmpty())
+        if (box.innerHTML === html) return
+        html = box.innerHTML
+        say("html", isEmpty() ? "" : html)
+    }
+    const see = () => {
+        if (!isInside()) return
+        // Without the keyboard, the web engine says that the cursor is at the start.
+        if (document.hasFocus()) range = getSelection().getRangeAt(0).cloneRange()
+        const next = LOOKS.filter(name => document.queryCommandState(name)).join(" ")
+        if (next === look) return
+        look = next
+        say("look", look)
+    }
+    const select = next => {
+        const selection = getSelection()
+        selection.removeAllRanges()
+        selection.addRange(next)
+    }
+    globalThis.atriumDo = (name, value) => {
+        const wasHere = document.hasFocus() && isInside()
+        box.focus()
+        // Only when it was away, as a new selection forgets that the next letter is to be bold. The
+        // first time, the cursor stands above whatever is there.
+        if (!wasHere) {
+            const start = document.createRange()
+            start.setStart(box, 0)
+            select(range ?? start)
+        }
+        if (name === "createLink" && getSelection().isCollapsed) {
+            document.execCommand("insertText", false, value)
+            getSelection().modify("extend", "backward", "word")
+            const end = getSelection().getRangeAt(0)
+            end.setStart(end.endContainer, Math.max(0, end.endOffset - value.length))
+            select(end)
+        }
+        if (name === "createLink" && !/^(https?|mailto):/i.test(value)) value = "https://" + value
+        if (name !== "focus") document.execCommand(name, false, value)
+        tell()
+        see()
+    }
+    const KEYS = { b: "bold", i: "italic", u: "underline" }
+    addEventListener("keydown", event => {
+        const isCommand = event.metaKey || event.ctrlKey
+        const key = event.key.toLowerCase()
+        let what = null
+        if (key === "enter" && isCommand) what = () => { tell(); say("send", "") }
+        if (key === "escape" && !event.isComposing) what = () => { tell(); say("close", "") }
+        if (key === "tab" && event.shiftKey) what = () => say("before", "")
+        if (isCommand && !event.shiftKey && KEYS[key]) what = () => atriumDo(KEYS[key])
+        if (!what) return
+        event.preventDefault()
+        event.stopPropagation()
+        what()
+    }, true)
+    box.addEventListener("input", tell)
+    document.addEventListener("selectionchange", see)
+    document.execCommand("defaultParagraphSeparator", false, "div")
+    tell()
+})()
+"#

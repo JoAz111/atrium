@@ -1,0 +1,54 @@
+/// The mail that was handed to the pretended server to send.
+namespace pretend
+
+/// The `Message-ID` that a mail carries.
+pub fn id_of(mail: str) -> str {
+    let start = mail.find("\r\nMessage-ID: <") ?? return ""
+    let rest = mail[start + 15..mail.len()]
+    let end = rest.find(">") ?? return ""
+    assert end < rest.len()
+    rest[0..end].clone()
+}
+
+/// Sends a mail, which then is in the box for what was sent.
+pub fn World.send(
+    mut w: World,
+    mail: str,
+    thread: str,
+    cost: u64,
+) -> sync.Delivery fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    if w.weather.strikes(w.weather.odds.is_refused) {
+        fail sync.Trouble.Refused { why: "the server said no" }
+    }
+    let id = id_of(mail)
+    assert !id.is_empty()
+    let sent = w.box_of(.Sent)
+    let count = w.mails.len()
+    w.deliver(sync.Letter {
+        remote: "sent$count",
+        thread: if thread.is_empty() { "new$count" } else { thread.clone() },
+        version: 0,
+        sent_ms: w.now_ms,
+        sender: "You",
+        address: "you@example.com",
+        recipients: "maya@northstar.example",
+        subject: "Sent",
+        preview: "",
+        category: .Priority,
+        has_files: false,
+        is_unread: false,
+        is_starred: false,
+        boxes: [sent],
+    }, sync.Body { html: "<p>sent</p>", text: "", mail_id: id })
+    if w.weather.strikes(w.weather.odds.is_unanswered) { .Unclear } else { .Done }
+}
+
+/// A copy that lags behind has not heard of a mail that has just been sent.
+pub fn World.has_sent(mut w: World, mail_id: str, cost: u64) -> bool fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    assert !mail_id.is_empty()
+    let horizon = w.horizon()
+    w.weather.reply()?
+    w.mails.any { m => m.body.mail_id == mail_id && m.state(horizon).is_some() }
+}

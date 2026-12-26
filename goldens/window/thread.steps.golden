@@ -2,7 +2,7 @@ picture inbox-dark
 click Launch room · Final week coordination
 look
     selected: Launch room · Final week coordination
-    chevron.left | Inbox | star | archivebox | envelope | trash
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
     Launch room · Final week coordination
     36 messages
     Maya Chen | Launch checkpoint | 19 Dec at 1:10
@@ -20,6 +20,7 @@ look
     Can someone stay on support until noon? I’ll take the afternoon shift.
     Thanks for getting this over the line!
     Priya
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
 picture thread-dark
 press down
 press up
@@ -27,7 +28,7 @@ click Show 33 messages
 click 2 Jonah Williams
 look
     selected: Launch room · Final week coordination
-    chevron.left | Inbox | star | archivebox | envelope | trash
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
     Launch room · Final week coordination
     36 messages
     Maya Chen | Launch checkpoint | 19 Dec at 1:10

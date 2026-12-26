@@ -17,6 +17,8 @@ pub struct Traits {
     pub conversation_cost: u64
     /// For each message.
     pub apply_cost: u64
+    pub send_cost: u64
+    pub find_cost: u64
     pub fetch_count_max: u64
     pub apply_count_max: u64
 }
@@ -57,6 +59,25 @@ pub struct Body {
     pub html: str
     /// Used when there is no HTML.
     pub text: str
+    /// Its `Message-ID` and `References`, without the angle brackets around the first.
+    pub mail_id: str = ""
+    pub references: str = ""
+    /// Headers with people in them, as they came.
+    pub reply_to: str = ""
+    pub to: str = ""
+    pub cc: str = ""
+    pub files: Vec<RemoteFile> = []
+}
+
+/// A file that came with a mail.
+@derive(Eq, Show)
+pub struct RemoteFile {
+    pub remote: str
+    pub name: str
+    pub kind: str
+    pub size: u64
+    /// How the HTML names it when it is a picture inside the mail, or empty.
+    pub content_id: str = ""
 }
 
 @derive(Eq, Show)
@@ -114,6 +135,14 @@ pub enum Verdict {
     Refused { why: str }
 }
 
+/// How it went for a mail that was handed over.
+@derive(Copy, Eq, Show)
+pub enum Delivery {
+    Done
+    /// The answer got lost, so it may have gone out or not.
+    Unclear
+}
+
 /// Why the server did not answer.
 @derive(Eq, Show)
 pub enum Trouble {
@@ -141,4 +170,9 @@ pub service Endpoint {
     fn conversation(thread: str) -> Vec<FullLetter> fails { Trouble }
     /// Answers for each message, in the same order. Asking twice must do no harm.
     fn apply(remotes: [str], change: RemoteChange) -> Vec<Verdict> fails { Trouble }
+    /// Sends a mail as [[mime.write]] makes it. `thread` is the conversation, or empty. Trouble
+    /// means that it certainly did not go out.
+    fn send(mail: str, thread: str) -> Delivery fails { Trouble }
+    /// Whether a mail with this `Message-ID` was sent.
+    fn has_sent(mail_id: str) -> bool fails { Trouble }
 }

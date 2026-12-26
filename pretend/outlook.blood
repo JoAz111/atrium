@@ -15,6 +15,8 @@ priv fn outlook_traits() -> sync.Traits {
         fetch_cost: 1,
         conversation_cost: 1,
         apply_cost: 1,
+        send_cost: 2,
+        find_cost: 1,
         fetch_count_max: 20,
         apply_count_max: 20,
     }
@@ -117,5 +119,11 @@ pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
         change: sync.RemoteChange,
     ) -> Vec<sync.Verdict> fails { sync.Trouble } {
         world.with { mut w => w.apply(remotes, change, outlook_traits().apply_cost)? }
+    }
+    fn send(mail: str, thread: str) -> sync.Delivery fails { sync.Trouble } {
+        world.with { mut w => w.send(mail, thread, outlook_traits().send_cost)? }
+    }
+    fn has_sent(mail_id: str) -> bool fails { sync.Trouble } {
+        world.with { mut w => w.has_sent(mail_id, outlook_traits().find_cost)? }
     }
 }

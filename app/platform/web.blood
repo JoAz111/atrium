@@ -3,6 +3,9 @@
 namespace app.platform
 
 priv const WAIT_S_MAX: u64 = 30
+/// A long mail may take longer, as long as it moves at least this fast.
+priv const BYTES_PER_S_MIN: u64 = 50_000
+priv const PIECE_BYTES_MAX: u64 = 4_000_000
 /// Comes after each body. JSON never holds this byte as it is.
 priv const MARK: str = "\u{1e}"
 
@@ -10,7 +13,9 @@ pub layer gmail.Web.Curl: gmail.Web needs { std.sys.Process } {
     fn ask(requests: Vec<gmail.Request>) -> Vec<gmail.Answer> {
         // `--disable` leaves out the settings that someone has for their own use of `curl`.
         let c = command("curl", ["--disable", "--config", "-"])
-        answers(tell(c, settings(requests)) ?? "", requests.len())
+        // It ends badly as soon as one request does, and still prints what came of the others.
+        let told = ask_program(c, settings(requests)) ?? return no_answers(requests.len(), false)
+        answers(told.text, requests.len())
     }
 }
 
@@ -26,16 +31,38 @@ priv fn settings(requests: Vec<gmail.Request>) -> str {
     for r in requests {
         assert r.url.starts_with("https://")
         if !out.is_empty() { out.push("next\n") }
-        out.push("silent\ncompressed\ngloboff\nproto = \"=https\"\nmax-time = $WAIT_S_MAX\n")
+        let wait_s = WAIT_S_MAX + r.body.len() / BYTES_PER_S_MIN
+        out.push("silent\ncompressed\ngloboff\nproto = \"=https\"\nmax-time = $wait_s\n")
         out.push("url = ${quoted(r.url)}\n")
         if !r.pass.is_empty() {
             out.push("header = ${quoted("Authorization: Bearer ${r.pass}")}\n")
-            out.push("header = \"Content-Type: application/json\"\n")
+            out.push("header = ${quoted("Content-Type: ${r.kind}")}\n")
         }
-        if r.method is .Post { out.push("request = \"POST\"\ndata-raw = ${quoted(r.body)}\n") }
-        out.push("write-out = \"$MARK%{http_code} %header{retry-after}\\n\"\n")
+        if r.method is .Post { put_body(mut out, r) }
+        out.push("write-out = \"$MARK%{http_code} %{size_upload} %header{retry-after}\\n\"\n")
     }
     out
+}
+
+/// `curl` takes no line of more than 10 MB, so a long body comes in pieces, which it joins.
+priv fn put_body(mut out: str, r: gmail.Request) {
+    out.push("request = \"POST\"\n")
+    if r.body.len() <= PIECE_BYTES_MAX { return out.push("data-raw = ${quoted(r.body)}\n") }
+    out.push("header = \"Accept:\"\n")
+    let from: u64 = 0
+    for _ in 0..r.body.len() {
+        if from == r.body.len() { break }
+        let to = std.num.min(from + PIECE_BYTES_MAX, r.body.len())
+        // A piece that starts with this sign would be taken for the name of a file.
+        for _ in 0..PIECE_BYTES_MAX {
+            if to == r.body.len() || r.body.byte(to) != '@' { break }
+            to -= 1
+        }
+        to = r.body.floor_char_boundary(to)
+        out.push("json = ${quoted(r.body[from..to])}\n")
+        from = to
+    }
+    assert from == r.body.len()
 }
 
 /// Takes apart what `curl` printed for `count` requests. One without an answer has status 0.
@@ -47,14 +74,25 @@ priv fn answers(text: str, count: u64) -> Vec<gmail.Answer> {
         // The end of one answer, and then the body of the next.
         let lines = std.text.splitn(parts[i], "\n", 2)
         let numbers = lines[0].split(" ")
+        let status = number(numbers, 0)
         out.push(gmail.Answer {
-            status: std.num.parse_u64(numbers[0]) ?? 0,
-            wait_s: if numbers.len() > 1 { std.num.parse_u64(numbers[1].trim()) ?? 0 } else { 0 },
+            status,
+            is_lost: status == 0 && number(numbers, 1) > 0,
+            wait_s: number(numbers, 2),
             body: std.mem.replace(mut body, if lines.len() > 1 { lines[1].clone() } else { "" }),
         })
     }
-    for _ in out.len()..count { out.push(gmail.Answer {}) }
+    // It was stopped from outside, and nobody knows how far it got.
+    out.append_move(no_answers(count.saturating_sub(out.len()), true))
     out.truncate(count)
     assert out.len() == count
     out
+}
+
+priv fn number(parts: [str], at: u64) -> u64 {
+    if at < parts.len() { std.num.parse_u64(parts[at].trim()) ?? 0 } else { 0 }
+}
+
+priv fn no_answers(count: u64, is_lost: bool) -> Vec<gmail.Answer> {
+    [gmail.Answer { is_lost } for _ in 0..count]
 }

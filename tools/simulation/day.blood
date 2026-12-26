@@ -1,7 +1,7 @@
 /// One random day: what may happen, and how the engine is kept going meanwhile.
 namespace simulation
 
-priv const EVENTS_COUNT: u64 = 250
+priv const EVENTS_COUNT_MAX: u64 = 400
 priv const MAILS_COUNT_FIRST: u64 = 70
 priv const START_MS: u64 = 1_797_768_720_000
 /// Far more than the engine should ever need in a row without waiting.
@@ -22,15 +22,15 @@ pub struct Broken { pub why: str }
 priv struct Claim { remote: str, deed: core.replay.Deed }
 
 pub struct Day {
-    priv dice: std.rand.Rng
+    /// Every choice is written on it, so that a day can be played again, and made shorter.
+    pub dice: std.Tape
     priv now_ms: u64
     priv claims: Vec<Claim> = []
     priv engine: sync.Engine
     /// Counts the names of messages and boxes.
     priv named_count: u64 = 0
-    priv trace: bool
-    /// What happened, when `trace` asks for it.
-    pub notes: Vec<str> = []
+    /// The names of the mails that were written here.
+    priv written: Vec<str> = []
 }
 
 /// The roles that every account starts with, and two boxes of its own.
@@ -96,15 +96,14 @@ priv fn arrive(mut w: pretend.World, mut dice: std.rand.Rng, name: str) {
 
 pub fn start(
     world: Mutex<pretend.World>,
-    seed: u64,
-    trace: bool,
+    move dice: std.Tape,
 ) -> Day needs { sync.Endpoint, sql.Db } fails { sql.Error } {
     sync.store.prepare()?
     world.with { mut w => w.weather.odds = STORM }
     let engine = sync.Engine.start("you@example.com", START_MS)?
     assert START_MS > 0
     assert engine.account > 0
-    Day { dice: std.rand.seeded(seed + 2), now_ms: START_MS, engine, trace }
+    Day { dice, now_ms: START_MS, engine }
 }
 
 /// Plays the whole day, and then a calm hour after which nothing may be left to do.
@@ -112,9 +111,15 @@ pub fn Day.play(
     mut d: Day,
     world: Mutex<pretend.World>,
 ) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
-    for _ in 0..EVENTS_COUNT {
+    let count_at = d.dice.at
+    let count = d.dice.pick(EVENTS_COUNT_MAX)
+    for _ in 0..count {
+        let start = d.dice.at
         d.happen(world)?
-        d.pass_time(world, d.dice.below(25_000))?
+        let wait_ms = d.dice.pick(25_000)
+        d.pass_time(world, wait_ms)?
+        // One event with everything it chose, which can be left out as a whole.
+        d.dice.mark(count_at, start)
     }
     d.note("calm")
     world.with { mut w =>
@@ -125,6 +130,7 @@ pub fn Day.play(
     d.engine.sign_in()
     d.pass_time(world, CALM_MS)?
     d.check_agreement(world)?
+    d.check_written(world)?
     let overdrafts_count = world.with { mut w => w.weather.overdrafts_count }
     if overdrafts_count > 0 { fail Broken { why: "asked for more than the quota" } }
 }
@@ -184,6 +190,7 @@ priv fn Day.hear(
 }
 
 pub fn Day.note(mut d: Day, text: str) {
-    if d.trace { d.notes.push("${(d.now_ms - START_MS) / 1000}s $text") }
     assert d.now_ms >= START_MS
+    // Only kept for the shortest day that still goes wrong.
+    if d.dice.tracing { d.dice.show("\n${(d.now_ms - START_MS) / 1000}s", text) }
 }

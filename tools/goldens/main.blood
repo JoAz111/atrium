@@ -15,6 +15,7 @@ priv const ENDING: str = ".golden"
 /// What the sample `name` gives. The folder and the ending say who has to answer.
 priv fn answer(folder: str, name: str, text: str) -> str {
     if folder == "check" { return describe_findings(text) }
+    if folder == "mail" { return describe_outgoing(text) }
     if name.ends_with(".names") { return describe_names(text) }
     if name.ends_with(".html") { return describe(reader.from_html(text)) }
     describe(reader.from_text(text))
@@ -76,7 +77,7 @@ pub fn main() -> u8 {
         try {
             let o = cli.parse<Options>(std.os.args())?
             let tally = Tally {}
-            for folder in ["check", "reader"] { run_folder(folder, o.update, mut tally)? }
+            for folder in ["check", "mail", "reader"] { run_folder(folder, o.update, mut tally)? }
             std.sys.Stdio.write_out("${tally.samples_count} samples, ${tally.wrong_count} wrong\n")?
             if tally.wrong_count == 0 && tally.samples_count > 0 { 0 } else { 1 }
         } catch {

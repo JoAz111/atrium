@@ -48,13 +48,30 @@ priv fn touch(mut stage: Stage, step: str) -> str needs {
 } fails { Wrong } {
     if stage.desk.pages.is_empty() { fail Wrong { why: "$step: there is no designed mail" } }
     let seen = Vec.filled<f32>(4, 0.0)
-    page.Engine.seen(stage.desk.pages[0].key.to_u64(), mut seen)
+    // What is being written stands in front of every mail.
+    let editor = stage.desk.pages.find { p => app.view.is_editor(p.key) }
+    let target = if editor is .Some(p) { p } else { stage.desk.pages[0] }
+    page.Engine.seen(target.key.to_u64(), mut seen)
     wait_for_engine(mut stage)?
     let words = step.split(" ")
     assert words.len() >= 2
     if words[1] == "copy" && words.len() == 2 { return copy(mut stage) }
-    if words[1] == "type" && words.len() == 3 && words[2].len() == 1 {
-        hand.Hand.key(words[2].byte(0).to_u32(), 0)
+    if words[1] == "type" && words.len() > 2 {
+        for letter in std.bytes.of_str(step["mail type ".len()..step.len()]) {
+            hand.Hand.key(letter.to_u32(), 0)
+            turn(mut stage)
+            wait_for_engine(mut stage)?
+        }
+        return ""
+    }
+    if words[1] == "press" && words.len() == 3 {
+        let mods = ui.Mods { cmd: words[2].contains("cmd+"), shift: words[2].contains("shift+") }
+        let name = words[2].replace("cmd+", "").replace("shift+", "")
+        let code = name.byte(0).to_u32()
+        for key in KEYS { if key.0 == name { code = key.1.to_u32() } }
+        hand.Hand.key(code, (if mods.cmd { 1 } else { 0 }) + (if mods.shift { 2 } else { 0 }))
+        turn(mut stage)
+        wait_for_engine(mut stage)?
         return ""
     }
     let at: Vec<f32> = []

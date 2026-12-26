@@ -1,0 +1,219 @@
+/// Writes a mail: its headers, its text twice, and its files.
+namespace mime
+
+@derive(Eq)
+pub struct File {
+    pub name: str
+    /// Such as `application/pdf`.
+    pub kind: str
+    pub data: Vec<u8>
+}
+
+@derive(Eq)
+pub struct Outgoing {
+    pub from: Person
+    pub to: Vec<Person>
+    pub cc: Vec<Person> = []
+    /// The service takes these out before it hands the mail on.
+    pub bcc: Vec<Person> = []
+    pub subject: str = ""
+    /// Seconds since 1970.
+    pub sent_s: u64
+    /// Names this mail for good, without the angle brackets.
+    pub id: str
+    /// The `Message-ID` of what it answers, or empty, and the header with those before that. Only
+    /// in the header do they have angle brackets around them.
+    pub answers: str = ""
+    pub references: str = ""
+    pub html: str
+    pub text: str
+    pub files: Vec<File> = []
+}
+
+priv const END: str = "\r\n"
+/// RFC 2045 allows no more in a line of a body.
+priv const LINE_BYTES_MAX: u64 = 76
+/// This many bytes in base64 fill one line.
+priv const LINE_DATA_BYTES: u64 = 57
+/// A line with an encoded word may have 76 letters, and this many bytes need 64 of them.
+priv const WORD_BYTES_MAX: u64 = 39
+/// Longer lists of what came before are cut in the middle, as RFC 5537 says.
+priv const REFERENCES_COUNT_MAX: u64 = 20
+
+pub fn write(mail: Outgoing) -> str {
+    assert !mail.id.is_empty()
+    assert mail.to.len() + mail.cc.len() + mail.bcc.len() > 0
+    let out = headers(mail)
+    if mail.files.is_empty() {
+        put_text(mut out, mail)
+        return out
+    }
+    let edge = "mixed-${token(mail.id)}"
+    out.push("Content-Type: multipart/mixed; boundary=\"$edge\"$END$END--$edge$END")
+    put_text(mut out, mail)
+    for file in mail.files {
+        out.push("--$edge$END")
+        put_file(mut out, file)
+    }
+    out.push("--$edge--$END")
+    assert out.ends_with(END)
+    out
+}
+
+priv fn headers(mail: Outgoing) -> str {
+    let out = "From: ${mail.from.written()}$END"
+    for (name, people) in [
+        ("To", mail.to.clone()), ("Cc", mail.cc.clone()), ("Bcc", mail.bcc.clone()),
+    ] {
+        if people.is_empty() { continue }
+        let all = [p.written() for p in people]
+        out.push("$name: ${std.text.join(all, ",$END ")}$END")
+    }
+    out.push("Subject: ${encoded(plain(mail.subject))}$END")
+    out.push("Date: ${date(mail.sent_s)}$END")
+    out.push("Message-ID: <${plain(mail.id)}>$END")
+    if !mail.answers.is_empty() {
+        let before = [w.clone() for w in plain(mail.references).split(" ") if !w.is_empty()]
+        let last = "<${plain(mail.answers)}>"
+        if !before.contains(last) { before.push(last.clone()) }
+        let extra_count = before.len().saturating_sub(REFERENCES_COUNT_MAX)
+        // The first one names the conversation, so that one stays.
+        let kept = [before[i].clone() for i in 0..before.len() if i == 0 || i > extra_count]
+        out.push("In-Reply-To: $last$END")
+        out.push("References: ${std.text.join(kept, "$END ")}$END")
+    }
+    out.push("MIME-Version: 1.0$END")
+    assert out.ends_with(END)
+    assert !out.contains("$END$END")
+    out
+}
+
+/// A line of its own could be taken for a header, so none is let through.
+priv fn plain(text: str) -> str {
+    let out = text.replace("\r", " ").replace("\n", " ").replace("\0", "")
+    assert !out.contains("\n")
+    assert !out.contains("\r")
+    out.trim().clone()
+}
+
+pub fn Person.written(p: Person) -> str {
+    let address = plain(p.address).replace("<", "").replace(">", "")
+    let name = plain(p.name)
+    if name.is_empty() { return address }
+    let shown = if name.is_ascii() {
+        "\"${name.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+    } else { encoded(name) }
+    assert !shown.contains("\n") || !name.is_ascii()
+    assert !address.contains(">")
+    "$shown <$address>"
+}
+
+/// Letters beyond English as encoded words, each short enough for a line of its own.
+priv fn encoded(text: str) -> str {
+    if text.is_ascii() { return text.clone() }
+    let words: Vec<str> = []
+    let from: u64 = 0
+    // Every word takes at least one letter, which has at least one byte.
+    for _ in 0..text.len() {
+        if from == text.len() { break }
+        let to = text.floor_char_boundary(std.num.min(from + WORD_BYTES_MAX, text.len()))
+        words.push("=?utf-8?B?${std.enc.base64_str(text[from..to], .Standard)}?=")
+        from = to
+    }
+    assert from == text.len()
+    assert !words.is_empty()
+    std.text.join(words, "$END ")
+}
+
+/// The letters of `id` that may stand in the edge between two parts.
+priv fn token(id: str) -> str {
+    let out = ""
+    for i in 0..std.num.min(id.len(), 40) {
+        let b = id.byte(i)
+        let is_plain = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+        if is_plain { out.push(id[i..i + 1]) }
+    }
+    assert !out.is_empty()
+    assert out.len() <= 40
+    out
+}
+
+/// The same text plain and as HTML. A program shows the last one that it can.
+priv fn put_text(mut out: str, mail: Outgoing) {
+    let edge = "text-${token(mail.id)}"
+    let before = out.len()
+    out.push("Content-Type: multipart/alternative; boundary=\"$edge\"$END$END")
+    for (kind, text) in [("text/plain", mail.text.clone()), ("text/html", mail.html.clone())] {
+        out.push("--$edge${END}Content-Type: $kind; charset=utf-8$END")
+        out.push("Content-Transfer-Encoding: quoted-printable$END$END")
+        put_quoted(mut out, text)
+        out.push(END)
+    }
+    out.push("--$edge--$END")
+    assert out.len() > before
+}
+
+priv const HEX: str = "0123456789ABCDEF"
+
+/// Quoted-printable. Lines of the text stay lines, and long ones are broken softly.
+priv fn put_quoted(mut out: str, text: str) {
+    let width: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == '\r' { continue }
+        if b == '\n' {
+            out.push(END)
+            width = 0
+            continue
+        }
+        // A space at the end of a line gets lost on the way.
+        let is_last = i + 1 == text.len() || text.byte(i + 1) == '\n' || text.byte(i + 1) == '\r'
+        let is_space = b == ' ' || b == '\t'
+        // At the start of a line, two of these could be taken for the edge of a part.
+        let is_edge = b == '-' && width == 0
+        let is_letter = b > ' ' && b <= '~' && b != '=' && !is_edge
+        let is_plain = is_letter || (is_space && !is_last)
+        let size: u64 = if is_plain { 1 } else { 3 }
+        // The sign that breaks a line needs room too.
+        if width + size >= LINE_BYTES_MAX {
+            out.push("=$END")
+            width = 0
+        }
+        if is_plain { out.push(text[i..i + 1]) } else {
+            let (high, low) = ((b / 16).to_u64(), (b % 16).to_u64())
+            out.push("=${HEX[high..high + 1]}${HEX[low..low + 1]}")
+        }
+        width += size
+        assert width < LINE_BYTES_MAX
+    }
+}
+
+priv fn put_file(mut out: str, file: File) {
+    let name = plain(file.name).replace("\"", "'").replace("\\", "_")
+    assert !name.contains("\"")
+    let kind = if file.kind.contains("/") { plain(file.kind) } else { "application/octet-stream" }
+    out.push("Content-Type: $kind$END")
+    out.push("Content-Transfer-Encoding: base64$END")
+    // The second name is for letters beyond English, as RFC 2231 says.
+    let coded = ""
+    std.url.encode_component(mut coded, name)
+    let simple = if name.is_ascii() { "; filename=\"$name\"" } else { "" }
+    out.push("Content-Disposition: attachment$simple;$END filename*=utf-8''$coded$END$END")
+    for i in 0..file.data.len() / LINE_DATA_BYTES + 1 {
+        let from = i * LINE_DATA_BYTES
+        let to = std.num.min(from + LINE_DATA_BYTES, file.data.len())
+        if from >= to { break }
+        out.push(std.enc.base64_str(file.data[from..to], .Standard))
+        out.push(END)
+    }
+    assert out.ends_with(END)
+}
+
+/// `Sun, 20 Dec 2026 12:00:00 +0000`.
+pub fn date(at_s: u64) -> str {
+    let moment = std.time.Timestamp { ns: at_s.to_i64() * 1_000_000_000 }
+    let text = std.time.format_civil(std.time.utc(moment), "%a, %d %b %Y %H:%M:%S +0000")
+    assert text.ends_with("+0000")
+    assert text.len() == 31
+    text
+}

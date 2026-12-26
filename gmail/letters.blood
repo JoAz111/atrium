@@ -2,11 +2,20 @@
 namespace gmail
 
 @derive(std.Json) priv struct Header { name: str = "", value: str = "" }
-@derive(std.Json) priv struct Content { data: str = "" }
+@derive(std.Json)
+priv struct Content {
+    data: str = ""
+    size: u64 = 0
+    @std.Json(rename: "attachmentId")
+    file: str = ""
+}
+
 
 /// One part of a mail. Parts hold parts, to a depth that Google decides, so it reads flat.
 @derive(std.Json)
 priv struct Part {
+    @std.Json(rename: "partId")
+    id: str = ""
     @std.Json(rename: "mimeType")
     kind: str = ""
     filename: str = ""
@@ -66,14 +75,16 @@ priv fn parameter(header: str, name: str) -> str {
 
 priv fn letter(raw: Raw) -> sync.Letter {
     let p = raw.payload
-    let from = people(p.header("from"))
-    let sender = if from.is_empty() { Person { name: "", address: "" } } else { from[0].clone() }
-    let to = people(p.header("to"))
-    to.append_move(people(p.header("cc")))
+    let from = mime.people(p.header("from"))
+    let sender = if from.is_empty() { mime.Person { name: "", address: "" } } else {
+        from[0].clone()
+    }
+    let to = mime.people(p.header("to"))
+    to.append_move(mime.people(p.header("cc")))
     let category = core.mail.Category.Priority
     for tab in TABS { if raw.labels.contains(tab.0) { category = tab.1 } }
     let version = std.num.parse_u64(raw.history) ?? 0
-    assert to.len() <= PEOPLE_COUNT_MAX * 2
+    assert to.len() <= mime.PEOPLE_COUNT_MAX * 2
     assert !raw.id.is_empty()
     sync.Letter {
         remote: raw.id.clone(),
@@ -84,7 +95,7 @@ priv fn letter(raw: Raw) -> sync.Letter {
         sender: if sender.address.is_empty() { "Unknown" } else { sender.shown() },
         address: sender.address.clone(),
         recipients: std.text.join([person.shown() for person in to], ", "),
-        subject: decoded(p.header("subject")),
+        subject: mime.decoded(p.header("subject")),
         preview: html.decode_entities(raw.snippet),
         category,
         // Without its parts a mail only says that it is a mixture, which is how files travel.
@@ -104,10 +115,27 @@ priv fn is_box(name: str) -> bool {
     }
 }
 
+/// What is between the angle brackets of a name like `<a@b>`.
+priv fn bare(text: str) -> str {
+    let out = text.trim().replace("<", "").replace(">", "")
+    assert !out.contains(">")
+    assert out.len() <= text.len()
+    out
+}
+
 /// The text of a mail: the last alternative that is HTML, or else what is plain. Files with a name
 /// are never the text.
 priv fn body(raw: Raw) -> sync.Body {
-    let found = sync.Body { html: "", text: "" }
+    let head = raw.payload
+    let found = sync.Body {
+        html: "",
+        text: "",
+        mail_id: bare(head.header("message-id")),
+        references: head.header("references"),
+        reply_to: head.header("reply-to"),
+        to: head.header("to"),
+        cc: head.header("cc"),
+    }
     let open: Vec<Part> = [raw.payload.clone()]
     let count: u64 = 0
     // Ends: each part is taken out once, and there are no more than `PARTS_COUNT_MAX`.
@@ -116,7 +144,11 @@ priv fn body(raw: Raw) -> sync.Body {
         let .Some(part) = (try open.pop()).ok() else { break }
         // The last in is the first out, and the first part has to be looked at first.
         for i in 0..part.parts.len() { open.push(part.parts[part.parts.len() - 1 - i].clone()) }
-        if !part.filename.is_empty() || part.body.data.is_empty() { continue }
+        if !part.filename.is_empty() {
+            if found.files.len() < core.mail.FILES_COUNT_MAX { found.files.push(file(part)) }
+            continue
+        }
+        if part.body.data.is_empty() { continue }
         let kind = std.text.ascii_lower_str(part.kind)
         if kind == "text/html" && found.html.is_empty() { found.html = content(part) }
         if kind == "text/plain" && found.text.is_empty() { found.text = content(part) }
@@ -126,6 +158,19 @@ priv fn body(raw: Raw) -> sync.Body {
     found
 }
 
+priv fn file(part: Part) -> sync.RemoteFile {
+    assert !part.filename.is_empty()
+    let is_inside = !std.text.ascii_lower_str(part.header("content-disposition")).starts_with("att")
+    sync.RemoteFile {
+        // Its place in the mail never changes, while the number that Google gives it does.
+        remote: part.id.clone(),
+        name: part.filename.clone(),
+        kind: std.text.ascii_lower_str(part.kind),
+        size: part.body.size,
+        content_id: if is_inside { bare(part.header("content-id")) } else { "" },
+    }
+}
+
 priv fn content(part: Part) -> str {
     assert !part.body.data.is_empty()
     assert part.filename.is_empty()
@@ -133,5 +178,5 @@ priv fn content(part: Part) -> str {
     let bytes = try { std.enc.base64_decode_vec(std.bytes.of_str(data), .UrlNoPad)? } catch {
         std.Malformed { .. } => return ""
     }
-    in_charset(bytes, parameter(part.header("content-type"), "charset"))
+    mime.in_charset(bytes, parameter(part.header("content-type"), "charset"))
 }

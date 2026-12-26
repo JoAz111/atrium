@@ -63,14 +63,23 @@ status: passing</code></pre>"#,
 <p>Nothing in it is fetched by itself.</p>"#,
 ]
 
-priv fn conversation(seed: Seed) -> Vec<core.mail.Message> {
-    if seed.messages_count == LAUNCH_COUNT { return launch(seed.minute) }
+/// What the last mail of a conversation says.
+priv fn last_html(seed: Seed) -> str {
+    if seed.messages_count == LAUNCH_COUNT { return LAST }
+    if seed.sender == "Studio Newsletter" { return NEWSLETTER }
     let first = if seed.sender.is_empty() { "there" } else { seed.sender.split(" ")[0].clone() }
-    let html = if seed.sender == "Studio Newsletter" { NEWSLETTER } else {
-        "<p>${seed.preview}</p><p>$first</p>"
-    }
+    "<p>${seed.preview}</p><p>$first</p>"
+}
+
+/// Each message has a number of its own, and no conversation has more than this many.
+priv const IDS_COUNT: u64 = 1_000
+
+priv fn conversation(thread: u64, seed: Seed) -> Vec<core.mail.Message> {
+    if seed.messages_count == LAUNCH_COUNT { return launch(thread, seed.minute) }
+    let html = last_html(seed)
     [
         core.mail.Message {
+            id: thread * IDS_COUNT + i,
             sender: seed.sender.clone(),
             address: seed.address.clone(),
             recipients: "Me",
@@ -82,7 +91,7 @@ priv fn conversation(seed: Seed) -> Vec<core.mail.Message> {
     ]
 }
 
-priv fn launch(minute: u64) -> Vec<core.mail.Message> {
+priv fn launch(thread: u64, minute: u64) -> Vec<core.mail.Message> {
     let out: Vec<core.mail.Message> = []
     for i in 0..LAUNCH_COUNT {
         let person = PEOPLE[i % PEOPLE.len()]
@@ -91,6 +100,7 @@ priv fn launch(minute: u64) -> Vec<core.mail.Message> {
         let html = if is_last { LAST } else { TALK[i % TALK.len()] }
         let others = [p.2.clone() for p in PEOPLE if p.2 != person.2]
         out.push(core.mail.Message {
+            id: thread * IDS_COUNT + i,
             sender: person.0.clone(),
             address: person.1.clone(),
             recipients: "${others[0]}, ${others[1]} & ${others[2]}",

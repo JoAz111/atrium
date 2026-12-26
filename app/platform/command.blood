@@ -7,19 +7,31 @@ pub fn command(program: str, move arguments: Vec<str>) -> std.sys.Command {
     out
 }
 
+/// What a program printed, and whether it says that it went well.
+pub struct Told { pub text: str, pub is_fine: bool }
+
 /// Runs a short program with `input` as its standard input, where other programs cannot look.
 /// Returns what it printed when it went well. The program has to end by itself.
 pub fn tell(c: std.sys.Command, input: str) -> Option<str> needs { std.sys.Process } {
+    let told = ask_program(c, input)?
+    if told.is_fine { .Some(told.text.clone()) } else { .None }
+}
+
+/// The same, whether it went well or not. Returns nothing when it could not run at all.
+pub fn ask_program(c: std.sys.Command, input: str) -> Option<Told> needs { std.sys.Process } {
     let child = std.sys.spawn_io(c, std.sys.SpawnOptions {
         stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: false,
     }) catch { std.sys.IoError { .. } => return .None }
     if (try child.write_all(input)).is_err() {
         child.abort()
-        return .None
+        return .Some(Told { text: "", is_fine: false })
     }
     child.close_stdin()
-    let .Some(out) = (try child.close()).ok() else { return .None }
-    if out.status is .Code { code } && code == 0 { .Some(out.stdout.clone()) } else { .None }
+    let .Some(out) = (try child.close()).ok() else {
+        return .Some(Told { text: "", is_fine: false })
+    }
+    let is_fine = if out.status is .Code { code } { code == 0 } else { false }
+    .Some(Told { text: out.stdout.clone(), is_fine })
 }
 
 /// The folder for the mail of this user, or nothing when the system does not say.

@@ -1,0 +1,57 @@
+press c
+press tab
+press tab
+mail type One
+click Bold
+mail type  two
+click Bold
+click Italic
+mail type  three
+click Italic
+mail press enter
+click Bulleted list
+mail type Milk
+mail press enter
+mail type Bread
+look
+    selected: The launch plan is ready for Friday
+    New message | arrow.up.left.and.arrow.down.right | xmark
+    To | Name or address | Cc Bcc
+    Subject
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    written: One<b>&nbsp;two</b><i>&nbsp;three</i><div><ul><li>Milk</li><li>Bread</li></ul></div>
+    marks: bullets
+picture tools-list
+click Link
+type example.com
+picture tools-link
+press enter
+look
+    selected: The launch plan is ready for Friday
+    New message | arrow.up.left.and.arrow.down.right | xmark
+    To | Name or address | Cc Bcc
+    Subject
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    written: One<b>&nbsp;two</b><i>&nbsp;three</i><div><ul><li>Milk</li><li>Bread<a href="https://example.com">example.com</a></li></ul></div>
+    marks: underline bullets
+click Close message
+click A cleaner pass on the onboarding motion
+click Forward
+type sophie
+press enter
+look
+    selected: A cleaner pass on the onboarding motion
+    Forward | arrow.up.left.and.arrow.down.right | xmark
+    To | sophie@atelier-lune.example, | Cc Bcc
+    Fwd: A cleaner pass on the onboarding motion
+    ---------- Forwarded message ----------
+    From: Jonah Williams <jonah@fieldwork.example>
+    Date: 20 Dec 2026 at 10:00
+    Subject: A cleaner pass on the onboarding motion
+    To: Demo User <demo@swiftmail.example>
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+    written: 
+    marks: 
+picture forward
+click Expand editor
+picture forward-large

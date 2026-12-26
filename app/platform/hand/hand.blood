@@ -6,9 +6,11 @@ pub extern service Hand {
     fn hold(host: u64) -> u32 = "atrium_hand_hold"
     fn mouse(kind: u32, x: f32, y: f32) = "atrium_hand_mouse"
     fn wheel(x: f32, y: f32, by: i32, phase: u32) = "atrium_hand_wheel"
-    fn key(letter: u32, is_command: u32) = "atrium_hand_key"
+    fn key(letter: u32, mods: u32) = "atrium_hand_key"
     /// Asks the web views to say when they are done. [[waits]] counts those that are not.
     fn ask() = "atrium_hand_ask"
     fn waits() -> u32 = "atrium_hand_waits"
+    /// Draws the web views into a picture of the window.
+    fn draw(path: [u8]) = "atrium_hand_draw"
     fn copied(mut text: [u8]) -> u64 = "atrium_hand_copied"
 }

@@ -7,20 +7,24 @@ pub fn Day.happen(
     mut d: Day,
     world: Mutex<pretend.World>,
 ) needs { sync.Endpoint, sql.Db } fails { sql.Error } {
-    let roll = d.dice.below(100)
-    if roll < 45 { return d.decide()? }
+    let roll = d.dice.pick(100)
+    if roll < 40 { return d.decide()? }
+    if roll < 45 { return d.write_one()? }
     if roll < 65 { return d.other_device(world) }
     if roll < 78 {
         let name = d.name("new")
         d.note("arrives: $name")
-        let dice = std.rand.seeded(d.dice.next())
+        let dice = std.rand.seeded(d.dice.pick_any())
         world.with { mut w => arrive(mut w, mut dice, name) }
         return
     }
     if roll < 84 { return d.open_one()? }
     if roll < 88 {
         // Everything that was not written down is lost.
-        d.note("restart")
+        // Half of the time it ends in good order, and sends what still waits.
+        let is_calm = d.dice.pick(2) == 0
+        d.note(if is_calm { "ends and starts" } else { "breaks down and starts" })
+        if is_calm { sync.finish(mut d.engine, d.now_ms)? }
         d.engine = sync.Engine.start("you@example.com", d.now_ms)?
         return
     }
@@ -43,19 +47,19 @@ pub fn Day.happen(
     d.change_boxes(world)
 }
 
-priv fn Day.name(mut d: Day, kind: str) -> str {
+pub fn Day.name(mut d: Day, kind: str) -> str {
     d.named_count += 1
     assert d.named_count > 0
     "$kind${d.named_count}"
 }
 
 /// A conversation that the window could show, if there is any.
-priv fn Day.pick_thread(
+pub fn Day.pick_thread(
     mut d: Day,
 ) -> Option<u64> needs { sql.Db } fails { sql.Error } {
     let ids = sql.column<u64>(sql"SELECT id FROM threads ORDER BY id")?
     if ids.is_empty() { return .None }
-    let at = d.dice.below(ids.len())
+    let at = d.dice.pick(ids.len())
     assert at < ids.len()
     .Some(ids[at])
 }
@@ -63,7 +67,7 @@ priv fn Day.pick_thread(
 /// The reader of the mail does something, and has to see it from now on.
 priv fn Day.decide(mut d: Day) needs { sql.Db } fails { sql.Error } {
     let .Some(thread) = d.pick_thread()? else { return }
-    let deed = DEEDS[d.dice.below(DEEDS.len())]
+    let deed = DEEDS[d.dice.pick(DEEDS.len())]
     let shelf = d.engine.shelf()?
     let s = sync.store.visible(thread, shelf)?
     let targets = core.replay.targets(s.each, deed, shelf)
@@ -98,7 +102,7 @@ priv fn Day.other_device(
     mut d: Day,
     world: Mutex<pretend.World>,
 ) {
-    let (roll, pick, flag) = (d.dice.below(10), d.dice.next(), d.dice.below(2) == 0)
+    let (roll, pick, flag) = (d.dice.pick(10), d.dice.pick_any(), d.dice.pick(2) == 0)
     let said = world.with { mut w =>
         let mail = pick % w.mails.len()
         let last = w.mails[mail].latest()
@@ -127,8 +131,8 @@ priv fn Day.change_boxes(
     world: Mutex<pretend.World>,
 ) {
     let name = d.name("Box")
-    let is_new = d.dice.below(2) == 0
-    let pick = d.dice.next()
+    let is_new = d.dice.pick(2) == 0
+    let pick = d.dice.pick_any()
     let emptied: Vec<str> = world.with { mut w =>
         let custom = [box.remote.clone() for box in w.boxes if box.role is .Custom]
         if is_new || custom.is_empty() {

@@ -1,0 +1,220 @@
+/// What stands below the text of a mail: its files, the address of a link, and the buttons.
+namespace app.view
+
+/// Files and the address of a link, when there are any.
+priv fn extras(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    width: f32,
+) {
+    if w.draft.files.is_empty() && w.link.is_none() { return }
+    v.col("extras", ui.Box { pad: ui.Insets.xy(FIELD_SIDE, 0.0) }) { mut v =>
+        let files = w.draft.files
+        if !files.is_empty() { chips(mut v, look, files, width - 2.0 * FIELD_SIDE) }
+        if w.link is .Some(address) { link_field(mut v, look, address) }
+    }
+}
+
+priv const CHIP_HEIGHT: f32 = 26.0
+priv const CHIP_WIDTH_MAX: f32 = 240.0
+/// More lines of files than this scroll.
+priv const CHIP_LINES_MAX: u64 = 3
+
+priv fn chips(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    files: Vec<core.draft.File>,
+    width: f32,
+) {
+    let per_line = std.num.max((width / (CHIP_WIDTH_MAX + 6.0)).to_u64(), 1)
+    let lines_count = (files.len() + per_line - 1) / per_line
+    let shown_count = std.num.min(lines_count, CHIP_LINES_MAX)
+    let height = shown_count.to_f32() * (CHIP_HEIGHT + 6.0) + 4.0
+    v.scroll("files", ui.Box { h: .Fixed(height) }) { mut v =>
+        for l in 0..lines_count {
+            v.row_ix(l, ui.Box { h: .Fixed(CHIP_HEIGHT + 6.0), gap: 6.0 }) { mut v =>
+                for i in l * per_line..std.num.min((l + 1) * per_line, files.len()) {
+                    chip(mut v, look, files[i])
+                }
+            }
+        }
+    }
+}
+
+priv fn chip(mut v: ui.View<core.state.Msg>, look: app.look.Palette, file: core.draft.File) {
+    let ground = v.style(ui.Style { radius: 6.0, bg: .Some(look.ground.under(look.hover).color()) })
+    v.row("file${file.id}", ui.Box {
+        w: .Fixed(CHIP_WIDTH_MAX),
+        h: .Fixed(CHIP_HEIGHT),
+        align: .Center,
+        gap: 6.0,
+        pad: spread(8.0, 0.0, 2.0, 0.0),
+        style: ground,
+    }) { mut v =>
+        symbol(mut v, "clip", "paperclip", 14.0, 11.0, look.text_muted)
+        let size = core.draft.size_text(file.size)
+        let size_width = v.measure_text(size, font(11.0))
+        let left = CHIP_WIDTH_MAX - 14.0 - 22.0 - size_width - 4.0 * 6.0 - 10.0
+        line(mut v, "name", file.name, left, font(11.5), look.text)
+        let quiet = ink(mut v, font(11.0), look.text_muted)
+        v.text("size", size, quiet)
+        v.space()
+        let face = Face { symbol: "xmark", label: "Remove ${file.name}", side: 22.0, size: 9.0 }
+        icon_button(mut v, look, "drop", face, look.text_muted, pen(.DropFile { file: file.id }))
+    }
+}
+
+priv fn link_field(mut v: ui.View<core.state.Msg>, look: app.look.Palette, address: str) {
+    let ground = v.style(ui.Style { radius: 6.0, bg: .Some(look.ground.under(look.hover).color()) })
+    v.row("link", ui.Box {
+        h: .Fixed(36.0), align: .Center, gap: 8.0, pad: spread(10.0, 0.0, 6.0, 0.0), style: ground,
+    }) { mut v =>
+        let color = if address.is_empty() { look.text_muted } else { look.text }
+        let style = v.style(ui.Style {
+            font: font(13.0), color: .Some(color.color()), bg: .Some(ui.Color.clear()),
+        })
+        let spec = ui.FieldSpec { h: .Fixed(30.0), style }
+        v.field("field", "https://…", address, spec, { move text =>
+            pen(.Edit { field: .Link, text })
+        })
+        v.on_key(.Enter, ui.Mods {}, pen(.ApplyLink))
+        plain_button(mut v, look, "add", "Add", pen(.ApplyLink))
+    }
+    v.spacer("after", .Fill, .Fixed(8.0))
+}
+
+/// A button with a thin edge, as wide as its words.
+priv fn plain_button(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    text: str,
+    move msg: core.state.Msg,
+) {
+    let f = font(12.0, app.look.MEDIUM)
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
+        color: .Some(look.text.color()),
+        radius: 6.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        bg: .Some(look.ground.color()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+        pressed_bg: .Some(look.ground.under(look.active).color()),
+    })
+    let width = v.measure_text(text, f) + 24.0
+    v.button_box(key, text, .Fixed(width), .Fixed(26.0), style, msg)
+}
+
+/// The buttons that change the text come from the web engine, so they are only there with one.
+priv fn footer(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    side: f32,
+    space: f32,
+) {
+    v.row("footer", ui.Box {
+        h: .Fixed(32.0 + 2.0 * space), align: .Center, gap: 1.0, pad: spread(side, 0.0, side, 0.0),
+    }) { mut v =>
+        if w.is_asking { return ask_subject(mut v, look) }
+        let m = w.marks
+        let marks: [(str, str, core.state.Mark, bool); 5] = [
+            ("bold", "Bold", .Bold, m.is_bold),
+            ("italic", "Italic", .Italic, m.is_italic),
+            ("underline", "Underline", .Underline, m.is_underlined),
+            ("list.bullet", "Bulleted list", .Bullets, m.is_bullets),
+            ("list.number", "Numbered list", .Numbers, m.is_numbers),
+        ]
+        for i in 0..marks.len() {
+            let (name, label, mark, is_on) = marks[i]
+            tool(mut v, look, name, label, is_on, pen(.Format { mark }))
+            // Between the looks of letters and those of lines, as in SwiftMail.
+            if i == 2 { tool(mut v, look, "link", "Link", w.link.is_some(), pen(.ToggleLink)) }
+        }
+        divider(mut v, look, "divider1")
+        tool(mut v, look, "paperclip", "Attach files", false, pen(.Attach))
+        divider(mut v, look, "divider2")
+        tool(mut v, look, "trash", "Discard draft", false, pen(.Discard))
+        v.space()
+        if !w.problem.is_empty() {
+            let red = ink(mut v, font(12.0), look.error)
+            v.text("problem", w.problem, red)
+            v.spacer("gap", .Fixed(12.0), .Fill)
+        }
+        send_button(mut v, look, "Send", pen(.Send))
+    }
+}
+
+priv fn ask_subject(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
+    let words = ink(mut v, font(13.0, app.look.MEDIUM), look.text)
+    v.text("ask", "Send without a subject?", words)
+    v.space()
+    plain_button(mut v, look, "cancel", "Cancel", pen(.StopAsking))
+    v.spacer("gap", .Fixed(10.0), .Fill)
+    send_button(mut v, look, "Send anyway", pen(.SendAnyway))
+}
+
+priv fn divider(mut v: ui.View<core.state.Msg>, look: app.look.Palette, key: str) {
+    v.row(key, ui.Box { w: .Fixed(13.0), align: .Center, justify: .Center }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(look.line.color()) })
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fixed(16.0), style })
+    }
+}
+
+priv fn tool(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    name: str,
+    label: str,
+    is_on: bool,
+    move msg: core.state.Msg,
+) {
+    let rest = if is_on { look.ground.under(look.active).color() } else { ui.Color.clear() }
+    let hit = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        radius: 6.0,
+        bg: .Some(rest),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+        pressed_bg: .Some(look.ground.under(look.active).color()),
+    })
+    v.stack(name, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0) }) { mut v =>
+        v.button_box("hit", label, .Fill, .Fill, hit, msg)
+        v.describe(0, if is_on { "On" } else { "" })
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            let color = if is_on { look.text } else { look.text_muted }
+            symbol(mut v, "symbol", name, 22.0, 13.0, color)
+        }
+    }
+}
+
+priv fn send_button(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    text: str,
+    move msg: core.state.Msg,
+) {
+    let hint = app.platform.send_keys()
+    let words = font(13.0, app.look.MEDIUM)
+    let width = v.measure_text(text, words) + v.measure_text(hint, font(11.0)) + 10.0 + 36.0
+    let fill = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        corners: .Capsule,
+        bg: .Some(look.text.color()),
+        hover_bg: .Some(look.text_second.color()),
+        pressed_bg: .Some(look.text_muted.color()),
+    })
+    v.stack("send", ui.Box { w: .Fixed(width), h: .Fixed(32.0) }) { mut v =>
+        v.button_box("hit", text, .Fill, .Fill, fill, msg)
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+            v.decorative()
+            let bright = ink(mut v, words, look.ground)
+            v.text("text", text, bright)
+            let faint = look.text.under(app.look.Ink { alpha: 0.6, ..look.ground })
+            let quiet = ink(mut v, font(11.0), faint)
+            v.text("keys", hint, quiet)
+        }
+    }
+}

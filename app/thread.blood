@@ -6,7 +6,7 @@ priv const BAR_HEIGHT: f32 = 44.0
 priv const LAST_SHOWN_COUNT: u64 = 2
 
 pub fn reading_id(visit: u64) -> ui.Id {
-    ui.key("root").child("main").child("thread").child("page$visit")
+    ui.key("root").child("all").child("main").child("thread").child("page$visit")
 }
 
 priv fn thread_page(
@@ -38,7 +38,10 @@ priv fn thread_page(
             match reading.load {
                 .Waiting => v.text("waiting", "Loading…", quiet)
                 .Failed => v.text("failed", "This conversation did not load. Open it again.", quiet)
-                .Ready => messages(mut v, desk, reading, inner)
+                .Ready => {
+                    messages(mut v, desk, reading, inner)
+                    answer(mut v, desk, inner)
+                }
             }
         }
     }
@@ -97,6 +100,9 @@ priv fn thread_buttons(
         let color = if is_star { look.star } else { look.text_second }
         icon_button(mut v, look, button.0, button.1, color, .Act { action: button.2 })
     }
+    divider(mut v, look, "divider")
+    let reply = Face { symbol: "arrowshape.turn.up.left", label: "Reply" }
+    icon_button(mut v, look, "reply", reply, look.text_second, pen(.Answer { kind: .Reply }))
 }
 
 priv fn messages(
@@ -125,7 +131,7 @@ priv fn messages(
                 message_head(mut v, desk, message, i, i + 1 == count, width)
                 v.spacer("gap", .Fill, .Fixed(16.0))
                 if desk.has_pages && message.design.is_some() {
-                    design(mut v, desk, i, width)
+                    design(mut v, desk, message.id, width)
                 } else {
                     let count = reading.blocks_shown_count
                     document(mut v, desk.look, message.document, i, count, width)

@@ -1,0 +1,295 @@
+/// The panel for a new mail, and what it shares with the card for an answer: who gets the mail,
+/// what it says, and the row of buttons below.
+namespace app.view
+
+priv const PANEL_WIDTH: f32 = 760.0
+priv const PANEL_HEIGHT: f32 = 644.0
+priv const PANEL_WIDTH_MAX: f32 = 960.0
+priv const PANEL_HEIGHT_MAX: f32 = 900.0
+priv const PANEL_SIDE: f32 = 23.0
+priv const FIELD_HEIGHT: f32 = 34.0
+/// Blood keeps this much free left and right of what is typed, so everything else does as well.
+priv const FIELD_SIDE: f32 = 8.0
+priv const FORM_SIDE: f32 = PANEL_SIDE - FIELD_SIDE
+priv const FIELD_NAME_WIDTH: f32 = 26.0
+
+/// Editors have numbers of their own beside those of the mails.
+priv const EDITORS_FROM: u32 = 0x8000_0000
+
+pub fn editor_key(draft: u64) -> u32 {
+    EDITORS_FROM + (draft % EDITORS_FROM.to_u64()).to_u32()
+}
+
+pub fn is_editor(key: u32) -> bool { key >= EDITORS_FROM }
+
+/// The place of a field, for the keyboard.
+pub fn field_id(s: core.state.State, field: core.state.Field) -> Option<ui.Id> {
+    let .Some(w) = s.writing else { return .None }
+    let form = if w.is_panel {
+        ui.key("root").child("cover").child("middle").child("panel").child("form")
+    } else { reading_id(s.visit).child("reply").child("form") }
+    if field is .Link { return .Some(form.child("extras").child("link").child("field")) }
+    let name = field.title()
+    .Some(form.child(name).child("line").child("field"))
+}
+
+priv fn pen(p: core.state.Pen) -> core.state.Msg { .Write { pen: p.clone() } }
+
+/// Lies above everything, on a shade over the rest of the window.
+priv fn panel(mut v: ui.View<core.state.Msg>, desk: Desk, w: core.state.Writing) {
+    let look = desk.look
+    let width_max = std.num.min(PANEL_WIDTH_MAX, v.width() - 48.0)
+    let height_max = std.num.min(PANEL_HEIGHT_MAX, v.height() - 76.0)
+    let width = if w.is_large { width_max } else { std.num.min(PANEL_WIDTH, width_max) }
+    let height = if w.is_large { height_max } else { std.num.min(PANEL_HEIGHT, height_max) }
+    // It blocks nothing by itself, or the web engine could not hear the keyboard in it.
+    let shade = v.style(ui.Style {
+        overlay: true,
+        blocks_input: false,
+        bg: .Some(ui.Color.from_rgb(0, 0.30)),
+        fade_enter: true,
+    })
+    let sheet = v.style(ui.Style {
+        bg: .Some(look.ground.color()),
+        radius: 15.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        clip_children: true,
+        shadow_blur: 32.0,
+        shadow_dy: 12.0,
+        shadow_alpha: 0.22,
+        fade_enter: true,
+        enter_dy: 10.0,
+    })
+    v.stack("cover", ui.Box { h: .Fill, style: shade }) { mut v =>
+        // Whatever is below stays out of reach.
+        v.on_click(pen(.StopAsking))
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(width), h: .Fixed(height), style: sheet }) { mut v =>
+                let can_grow = width_max > PANEL_WIDTH || height_max > PANEL_HEIGHT
+                panel_head(mut v, look, w, can_grow)
+                rule(mut v, "rule", look.line)
+                v.col("form", ui.Box {
+                    h: .Fill, pad: spread(FORM_SIDE, 6.0, FORM_SIDE, 0.0),
+                }) { mut v =>
+                    let inner = width - 2.0 * FORM_SIDE
+                    people_fields(mut v, desk, w, inner)
+                    inner_rule(mut v, "rule1", look.line)
+                    subject_field(mut v, look, w)
+                    inner_rule(mut v, "rule2", look.line)
+                    v.spacer("gap", .Fill, .Fixed(8.0))
+                    text_place(mut v, desk, w, .Fill)
+                    if w.draft.kind is .Forward { forwarded(mut v, look, w, inner) }
+                    extras(mut v, look, w, inner)
+                }
+                rule(mut v, "rule3", look.line)
+                footer(mut v, look, w, 21.0, 15.0)
+            }
+        }
+    }
+}
+
+priv fn inner_rule(mut v: ui.View<core.state.Msg>, key: str, color: app.look.Ink) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(FIELD_SIDE, 0.0) }) { mut v =>
+        rule(mut v, "line", color)
+    }
+}
+
+priv fn panel_head(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    can_grow: bool,
+) {
+    v.row("head", ui.Box {
+        h: .Fixed(56.0), align: .Center, gap: 6.0, pad: spread(PANEL_SIDE, 0.0, 16.0, 0.0),
+    }) { mut v =>
+        let title = ink(mut v, font(17.0, app.look.SEMIBOLD), look.text)
+        let text = match w.draft.kind {
+            .New => "New message"
+            .Forward => "Forward"
+            .Reply | .ReplyAll => "Reply"
+        }
+        v.text("title", text, title)
+        v.describe_heading()
+        v.space()
+        if can_grow {
+            let (name, label) = if w.is_large {
+                ("arrow.down.right.and.arrow.up.left", "Restore size")
+            } else { ("arrow.up.left.and.arrow.down.right", "Expand editor") }
+            let face = Face { symbol: name, label, size: 13.0 }
+            icon_button(mut v, look, "size", face, look.text, pen(.ToggleSize))
+        }
+        let close = Face { symbol: "xmark", label: "Close message", size: 13.0 }
+        icon_button(mut v, look, "close", close, look.text, pen(.Close))
+    }
+}
+
+priv fn people_fields(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    w: core.state.Writing,
+    width: f32,
+) {
+    people_field(mut v, desk, w, .To, w.draft.to, width)
+    if !w.has_copies { return }
+    people_field(mut v, desk, w, .Cc, w.draft.cc, width)
+    people_field(mut v, desk, w, .Bcc, w.draft.bcc, width)
+}
+
+/// Where a line of the mail is typed. The keyboard moves on with Tab.
+priv fn typed(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    field: core.state.Field,
+    hint: str,
+    value: str,
+    f: ui.Font,
+    height: ui.Sizing,
+) {
+    // The name of the field must not look like something that was typed.
+    let color = if value.is_empty() { look.text_muted } else { look.text }
+    let style = v.style(ui.Style {
+        font: f, color: .Some(color.color()), bg: .Some(ui.Color.clear()),
+    })
+    let spec = ui.FieldSpec { h: height, style }
+    v.field("field", hint, value, spec, { move text => pen(.Edit { field, text }) })
+    let before = w.beside(field, false)
+    let after = w.beside(field, true)
+    if before != field { v.on_key(.Tab, ui.Mods { shift: true }, pen(.Focus { field: before })) }
+    if field == w.field && !w.suggestions.is_empty() {
+        v.on_key(.Enter, ui.Mods {}, pen(.PickSuggestion { at: w.picked }))
+        v.on_key(.Tab, ui.Mods {}, pen(.PickSuggestion { at: w.picked }))
+        v.on_key(.Down, ui.Mods {}, pen(.StepSuggestion { is_down: true }))
+        v.on_key(.Up, ui.Mods {}, pen(.StepSuggestion { is_down: false }))
+        return
+    }
+    if after == field { return }
+    v.on_key(.Tab, ui.Mods {}, pen(.Focus { field: after }))
+    v.on_key(.Enter, ui.Mods {}, pen(.Focus { field: after }))
+}
+
+priv fn people_field(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    w: core.state.Writing,
+    field: core.state.Field,
+    value: str,
+    width: f32,
+) {
+    let look = desk.look
+    v.col(field.title(), ui.Box { w: .Fixed(width) }) { mut v =>
+        v.row("line", ui.Box {
+            h: .Fixed(FIELD_HEIGHT), align: .Center, pad: spread(FIELD_SIDE, 0.0, 0.0, 0.0),
+        }) { mut v =>
+            v.row("name", ui.Box { w: .Fixed(FIELD_NAME_WIDTH) }) { mut v =>
+                let quiet = ink(mut v, font(13.0), look.text_muted)
+                v.text("text", field.title(), quiet)
+            }
+            typed(mut v, look, w, field, "Name or address", value, font(13.0), .Fixed(FIELD_HEIGHT))
+            if field is .To && !w.has_copies {
+                let style = v.style(ui.Style {
+                    font: ui.Font.aligned(12.0, app.look.REGULAR, .Center),
+                    color: .Some(look.text_muted.color()),
+                    radius: 6.0,
+                    bg: .Some(ui.Color.clear()),
+                    hover_bg: .Some(look.ground.under(look.hover).color()),
+                })
+                let (wide, high) = (ui.Sizing.Fixed(58.0), ui.Sizing.Fixed(24.0))
+                v.button_box("copies", "Cc Bcc", wide, high, style, pen(.ShowCopies))
+            }
+        }
+        if field == w.field { suggestions(mut v, look, w) }
+    }
+}
+
+/// Moves what is below down, as the web engine draws above everything else.
+priv fn suggestions(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+) {
+    for i in 0..w.suggestions.len() {
+        let person = w.suggestions[i]
+        let is_picked = i == w.picked
+        let rest = if is_picked { look.ground.under(look.active).color() } else { ui.Color.clear() }
+        let lit = v.style(ui.Style {
+            radius: 6.0, bg: .Some(rest), hover_bg: .Some(look.ground.under(look.active).color()),
+        })
+        v.row_ix(i, ui.Box {
+            h: .Fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0), style: lit,
+        }) { mut v =>
+            v.on_click(pen(.PickSuggestion { at: i }))
+            if !person.name.is_empty() {
+                let name = ink(mut v, font(12.0, app.look.MEDIUM), look.text)
+                v.text("name", person.name, name)
+            }
+            let quiet = ink(mut v, font(12.0), look.text_muted)
+            v.text("address", person.address, quiet)
+        }
+    }
+    if !w.suggestions.is_empty() { v.spacer("after", .Fill, .Fixed(6.0)) }
+}
+
+priv fn subject_field(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+) {
+    v.col("Subject", ui.Box {}) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(44.0), align: .Center }) { mut v =>
+            let f = font(18.0, app.look.SEMIBOLD)
+            typed(mut v, look, w, .Subject, "Subject", w.draft.subject, f, .Fixed(44.0))
+        }
+    }
+}
+
+/// The web engine writes here. Where there is none, a plain line does.
+priv fn text_place(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    w: core.state.Writing,
+    height: ui.Sizing,
+) {
+    v.col("Text", ui.Box { h: height }) { mut v =>
+        if desk.has_pages {
+            v.col("page", ui.Box { h: .Fill, pad: ui.Insets.xy(FIELD_SIDE, 0.0) }) { mut v =>
+                v.surface("editor", editor_key(w.draft.id), .Fill, .Fill)
+            }
+            return
+        }
+        v.row("line", ui.Box { h: .Fill }) { mut v =>
+            let hint = "Write your message…"
+            typed(mut v, desk.look, w, .Text, hint, w.text, font(14.0), .Fixed(FIELD_HEIGHT))
+        }
+    }
+}
+
+/// The mail that is passed on, which goes out below the text.
+priv fn forwarded(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    width: f32,
+) {
+    v.col("forwarded", ui.Box { pad: spread(FIELD_SIDE, 8.0, FIELD_SIDE, 10.0) }) { mut v =>
+        quote_lines(mut v, look, w, 5, width - 2.0 * FIELD_SIDE)
+    }
+}
+
+priv fn quote_lines(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    count_max: u64,
+    width: f32,
+) {
+    let lines = [l.trim().clone() for l in w.quote_text.lines() if !l.trim().is_empty()]
+    let count = std.num.min(lines.len(), count_max)
+    v.col("quote", ui.Box { gap: 2.0 }) { mut v =>
+        for i in 0..count {
+            line(mut v, "line$i", lines[i], width, font(12.0), look.text_muted)
+        }
+    }
+}

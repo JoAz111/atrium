@@ -7,6 +7,8 @@ pub const THREADS_PAGE_COUNT: u64 = 150
 pub const THREADS_COUNT_MAX: u64 = 3_000
 pub const LABELS_COUNT_MAX: u64 = 500
 pub const MESSAGES_COUNT_MAX: u64 = 200
+/// In one message.
+pub const FILES_COUNT_MAX: u64 = 200
 
 @derive(Copy, Eq, Show, std.Name)
 pub enum Mailbox { Inbox, Snoozed, Sent, Starred, AllMail, Drafts, Spam, Trash }
@@ -78,6 +80,7 @@ pub struct Thread {
 
 @derive(Eq, Show)
 pub struct Message {
+    pub id: u64
     pub sender: str
     pub address: str
     pub recipients: str

@@ -1,0 +1,27 @@
+/// A document as plain text, for programs that show nothing else.
+namespace reader
+
+pub fn Document.plain(document: Document) -> str {
+    let out = ""
+    for block in document.blocks {
+        let before = out.len()
+        if block.has_gap && !out.is_empty() { out.push("\n") }
+        let indent = "  ".repeat(block.list_depth.to_u64().saturating_sub(1))
+        let mark = match block.marker {
+            .None => ""
+            .Bullet => "- "
+            .Number { value } => "$value. "
+        }
+        let text = match block.shape {
+            .Rule => "----"
+            .Picture { index } => document.pictures[index].description.clone()
+            .Paragraph | .Heading { .. } | .Preformatted => block.text()
+        }
+        let quote = ">".repeat(block.quote_depth.to_u64())
+        let start = if quote.is_empty() { "$indent$mark" } else { "$quote $indent$mark" }
+        for line in "$start$text".lines() { out.push("${line.trim_end()}\n") }
+        assert out.len() >= before
+    }
+    assert out.is_empty() || out.ends_with("\n")
+    out
+}

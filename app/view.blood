@@ -7,17 +7,21 @@ pub fn draw(desk: Desk, mut v: ui.View<core.state.Msg>) {
     let ground = v.style(ui.Style { bg: .Some(desk.look.ground.color()) })
     let side = if s.has_sidebar { app.look.SIDEBAR_WIDTH + 1.0 } else { 0.0 }
     let width = v.width() - side
-    v.row("root", ui.Box { h: .Fill }) { mut v =>
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
         keys(mut v, s)
-        if s.has_sidebar {
-            sidebar(mut v, desk)
-            let line = v.style(ui.Style { bg: .Some(desk.look.line.color()) })
-            v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+        v.row("all", ui.Box { h: .Fill }) { mut v =>
+            if s.has_sidebar {
+                sidebar(mut v, desk)
+                let line = v.style(ui.Style { bg: .Some(desk.look.line.color()) })
+                v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+            }
+            v.stack("main", ui.Box { w: .Fixed(width), h: .Fill, style: ground }) { mut v =>
+                if s.reading is .Some(reading) && s.find(reading.thread) is .Some(at) {
+                    thread_page(mut v, desk, reading, s.threads[at], width)
+                } else { inbox(mut v, desk, width) }
+            }
         }
-        v.stack("main", ui.Box { w: .Fixed(width), h: .Fill, style: ground }) { mut v =>
-            if s.reading is .Some(reading) && s.find(reading.thread) is .Some(at) {
-                thread_page(mut v, desk, reading, s.threads[at], width)
-            } else { inbox(mut v, desk, width) }
-        }
+        if s.writing is .Some(w) && w.is_panel { panel(mut v, desk, w) }
+        toast(mut v, desk)
     }
 }

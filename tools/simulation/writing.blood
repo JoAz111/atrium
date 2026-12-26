@@ -1,0 +1,44 @@
+/// Mails that are written during a day, and what must have become of them at its end.
+namespace simulation
+
+/// The time to undo, as in the window.
+priv const UNDO_MS: u64 = 10_000
+
+/// Somebody writes a mail and sends it, and sometimes takes it back.
+pub fn Day.write_one(mut d: Day) needs { sql.Db } fails { sql.Error } {
+    let name = d.name("written")
+    let is_answer = d.dice.pick(2) == 0
+    let thread = if is_answer { d.pick_thread()? } else { Option<u64>.None }
+    let id = sync.store.open_draft(d.engine.account, core.draft.Draft {
+        id: 0, thread, to: "maya@northstar.example", subject: name.clone(), html: "<p>Hi</p>",
+    })?
+    let sender = mime.Person { name: "You", address: "you@example.com" }
+    let is_queued = sync.store.send_draft(id, sender, "$name@simulation", d.now_ms + UNDO_MS)?
+    assert is_queued
+    assert id > 0
+    d.note("writes: $name")
+    d.written.push(name.clone())
+    if d.dice.pick(5) > 0 { return }
+    let is_back = sync.store.unsend(id)?
+    assert is_back
+    d.note("takes back: $name")
+}
+
+/// Every mail went out once, or is still here and never did.
+pub fn Day.check_written(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    assert d.now_ms > START_MS
+    for name in d.written {
+        let sent_count = world.with { mut w =>
+            w.mails.filter({ m => m.body.mail_id == "$name@simulation" }).len()
+        }
+        let stages = sql.column<str>(sql"SELECT stage FROM drafts WHERE subject = $name")?
+        assert stages.len() <= 1
+        let is_right = if stages.is_empty() { sent_count == 1 } else {
+            sent_count == 0 && (stages[0] == "refused" || stages[0] == "writing")
+        }
+        if !is_right { fail Broken { why: "$name was sent $sent_count times, and is $stages" } }
+    }
+}

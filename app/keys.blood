@@ -26,16 +26,23 @@ priv fn on_char(mut v: ui.View<core.state.Msg>, ch: u32, move msg: core.state.Ms
 
 priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .ToggleSidebar)
+    if s.is_opening { return }
     if s.is_jumping {
         for jump in JUMPS { on_char(mut v, jump.0, .ShowMailbox { mailbox: jump.1 }) }
         return
     }
+    if s.writing is .Some(w) { return writing_keys(mut v, w) }
+    if s.undoable.is_some() { v.key(.Char { ch: 'z' }, ui.Mods { cmd: true }, pen(.Undo)) }
+    v.key(.Char { ch: 'c' }, ui.Mods {}, pen(.New))
     v.key(.Char { ch: 'g' }, ui.Mods {}, .StartJump)
     v.key(.Char { ch: 'j' }, ui.Mods {}, .Step { is_down: true })
     v.key(.Char { ch: 'k' }, ui.Mods {}, .Step { is_down: false })
     for action in ACTIONS { on_char(mut v, action.0, .Act { action: action.1 }) }
     if s.reading.is_some() {
         v.key(.Escape, ui.Mods {}, .Back)
+        v.key(.Enter, ui.Mods {}, pen(.Answer { kind: .ReplyAll }))
+        v.key(.Char { ch: 'r' }, ui.Mods {}, pen(.Answer { kind: .Reply }))
+        v.key(.Char { ch: 'f' }, ui.Mods {}, pen(.Answer { kind: .Forward }))
         v.key(.Down, ui.Mods {}, .Scroll { is_down: true })
         v.key(.Up, ui.Mods {}, .Scroll { is_down: false })
         return
@@ -45,4 +52,17 @@ priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
     v.key(.Up, ui.Mods {}, .Step { is_down: false })
     v.key(.Tab, ui.Mods {}, .CycleCategory { is_forward: true })
     v.key(.Tab, ui.Mods { shift: true }, .CycleCategory { is_forward: false })
+}
+
+/// While something is written, letters are only letters. These come from the fields, and the web
+/// engine tells of the same ones by itself.
+priv fn writing_keys(mut v: ui.View<core.state.Msg>, w: core.state.Writing) {
+    v.key(.Enter, ui.Mods { cmd: true }, pen(if w.is_asking { .SendAnyway } else { .Send }))
+    v.key(.Char { ch: 'c' }, ui.Mods { cmd: true, shift: true }, pen(.ShowCopies))
+    if w.is_asking {
+        v.key(.Enter, ui.Mods {}, pen(.SendAnyway))
+        v.key(.Escape, ui.Mods {}, pen(.StopAsking))
+    } else if w.link.is_some() { v.key(.Escape, ui.Mods {}, pen(.ToggleLink)) } else {
+        v.key(.Escape, ui.Mods {}, pen(.Close))
+    }
 }

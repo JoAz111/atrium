@@ -1,0 +1,105 @@
+/// The rules for sending, gone through completely. Random days try many orders of events, and this
+/// tries all of them: answers that get lost, a server that is slow to list what it sent, an end of
+/// the app at any moment, and a writer who takes the mail back.
+namespace simulation
+
+/// Where a mail is, here and at the server.
+@derive(Copy, Eq, Hash, Ord, verify.Statechart)
+priv struct Way {
+    stage: sync.store.Stage
+    asked_count: u64 = 0
+    /// Whether the server may still take it in.
+    is_travelling: bool = false
+    /// How often it went out.
+    sent_count: u64 = 0
+    /// Whether the app knows that the server has it.
+    is_done: bool = false
+    /// Whether the writer was told that nobody knows what became of it.
+    is_unknown: bool = false
+}
+
+@derive(Copy, Eq, Hash, Ord, std.Name)
+priv enum Move { Send, TakeBack, HandOver, Arrive, HearYes, HearNo, HearNothing, Stop, Find, Miss }
+
+priv const MOVES: [Move; 10] = [
+    .Send, .TakeBack, .HandOver, .Arrive, .HearYes, .HearNo, .HearNothing, .Stop, .Find, .Miss,
+]
+
+/// `is_hasty` sends again when the answer got lost, which has to be found out.
+@derive(Copy) priv struct Post { is_hasty: bool }
+
+priv fn Way.after(w: Way, word: sync.outgoing.Word) -> Way {
+    let turn = sync.outgoing.hear(w.stage, w.asked_count, word)
+    let .Some(stage) = turn.stage else { return Way { is_done: true, ..w } }
+    Way { stage, asked_count: turn.asked_count, ..w }
+}
+
+/// What the app and the server can do next, or nothing when they cannot do that.
+priv fn Post.next(p: Post, w: Way, m: Move) -> Option<Way> {
+    if w.is_done { return .None }
+    let is_asking = w.stage is .Sending | .Unclear
+    let can = match m {
+        .Send => w.stage is .Writing
+        .TakeBack | .HandOver => w.stage is .Waiting
+        // Even after nobody listens any more.
+        .Arrive => w.is_travelling
+        .HearYes => w.stage is .Sending && w.sent_count > 0
+        .HearNo => w.stage is .Sending && w.is_travelling
+        .HearNothing | .Stop => w.stage is .Sending
+        .Find => is_asking && w.sent_count > 0
+        .Miss => is_asking
+    }
+    if !can { return .None }
+    .Some(match m {
+        .Send => Way { stage: .Waiting, ..w }
+        .TakeBack => Way { stage: .Writing, ..w }
+        .HandOver => Way { is_travelling: true, ..w.after(.Handed) }
+        .Arrive => Way { is_travelling: false, sent_count: w.sent_count + 1, ..w }
+        .HearYes => w.after(.Taken)
+        // Refused, or never handed over. Either way it does not travel any more.
+        .HearNo => Way { is_travelling: false, ..w.after(.Down) }
+        .HearNothing => if p.is_hasty { Way { stage: .Waiting, ..w } } else { w.after(.Lost) }
+        // The database keeps the stage, and the next start goes on from there.
+        .Stop => w
+        .Find => w.after(.Found)
+        .Miss => {
+            let after = w.after(.Missing)
+            Way { is_unknown: after.stage is .Refused, ..after }
+        }
+    })
+}
+
+impl verify.Named<Move> for Post {
+    fn action_name(_p: Self, m: Move) -> str { m.name() }
+}
+
+impl verify.Model<Way, Move> for Post {
+    fn init(_p: Self, mut out: Vec<Way>) { out.push(Way { stage: .Writing }) }
+    fn actions(p: Self, w: Way, mut out: Vec<Move>) {
+        for m in MOVES { if p.next(w, m).is_some() { out.push(m) } }
+    }
+    fn step(p: Self, w: Way, m: Move) -> Option<Way> { p.next(w, m) }
+    fn check(_p: Self, w: Way, mut broken: Vec<verify.FailureId>) {
+        let is_free = w.stage is .Writing | .Waiting
+        let rules: [(bool, str); 4] = [
+            (w.sent_count > 1, "sent twice"),
+            (w.is_done && w.sent_count == 0, "lost, and said to be sent"),
+            (is_free && (w.sent_count > 0 || w.is_travelling), "taken back, and still sent"),
+            (w.stage is .Refused && !w.is_unknown, "given up without a word"),
+        ]
+        for rule in rules {
+            if rule.0 { broken.push(verify.FailureId.invariant("post", .Custom(rule.1.clone()))) }
+        }
+    }
+}
+
+/// Says what is wrong with the rules, or nothing.
+priv fn check_rules() -> str {
+    let good = verify.spec<Post, Way, Move>(Post { is_hasty: false })
+    let proof = good.try_explore(.{ name: "post" }).verdict
+    if !(proof is .Proved { .. }) { return good.format_proof("sending", proof, .None) }
+    // A check that finds nothing in rules known to be wrong would prove nothing.
+    let hasty = verify.spec<Post, Way, Move>(Post { is_hasty: true })
+    if hasty.try_explore(.{ name: "post" }).verdict is .Violated { .. } { return "" }
+    "the check of the rules for sending does not find a mail that is sent twice"
+}

@@ -1,0 +1,83 @@
+/// What is typed into the lines of a mail, and the people to choose from meanwhile.
+namespace core.state
+
+priv const SUBJECT_BYTES_MAX: u64 = 10_000
+priv const PEOPLE_BYTES_MAX: u64 = 100_000
+/// Longer addresses are not followed by anyone.
+priv const LINK_BYTES_MAX: u64 = 8_192
+
+priv fn type_into(mut s: State, mut w: Writing, field: Field, move text: str) {
+    assert w.draft.id > 0
+    assert w.suggestions.len() <= SUGGESTIONS_COUNT_MAX
+    let bytes_max = match field {
+        .To | .Cc | .Bcc => PEOPLE_BYTES_MAX
+        .Subject => SUBJECT_BYTES_MAX
+        .Text => core.draft.TEXT_BYTES_MAX
+        .Link => LINK_BYTES_MAX
+    }
+    if text.len() > bytes_max { return }
+    let is_people = field is .To | .Cc | .Bcc
+    let asked = if is_people { fragment(text) } else { "" }
+    match field {
+        .To => w.draft.to = text
+        .Cc => w.draft.cc = text
+        .Bcc => w.draft.bcc = text
+        .Subject => w.draft.subject = text
+        // It is no part of the mail until it is added.
+        .Link => {
+            if w.link.is_some() { w.link = .Some(text) }
+            return
+        }
+        // Only where the system has no editor. Each line becomes one of its own.
+        .Text => {
+            w.text = text.clone()
+            let lines = ["<div>${core.draft.escaped(line)}</div>" for line in text.lines()]
+            w.draft.html = std.text.join(lines, "")
+        }
+    }
+    w.field = field
+    w.is_dirty = true
+    w.problem = ""
+    w.suggestions = []
+    w.picked = 0
+    assert !asked.contains(",")
+    assert w.is_dirty
+    if !asked.is_empty() { send(mut s, .Suggest { text: asked }) }
+}
+
+priv fn step_suggestion(mut w: Writing, is_down: bool) {
+    let count = w.suggestions.len()
+    assert count <= SUGGESTIONS_COUNT_MAX
+    if count == 0 { return }
+    assert w.picked < count
+    w.picked = (w.picked + if is_down { 1 } else { count - 1 }) % count
+    assert w.picked < count
+}
+
+/// Puts a person in the place of what was typed of them.
+priv fn pick_suggestion(mut w: Writing, at: u64) {
+    if at >= w.suggestions.len() { return }
+    let person = w.suggestions[at].address.clone()
+    let before = match w.field {
+        .To => w.draft.to.clone()
+        .Cc => w.draft.cc.clone()
+        .Bcc => w.draft.bcc.clone()
+        .Subject | .Text | .Link => return
+    }
+    assert person.contains("@")
+    let typed = before.split(",")
+    let kept = [typed[i].trim().clone() for i in 0..typed.len() - 1 if !typed[i].trim().is_empty()]
+    kept.push(person)
+    let after = "${std.text.join(kept, ", ")}, "
+    assert fragment(after).is_empty()
+    assert after.len() > 2
+    match w.field {
+        .To => w.draft.to = after
+        .Cc => w.draft.cc = after
+        .Bcc => w.draft.bcc = after
+        .Subject | .Text | .Link => {}
+    }
+    w.suggestions = []
+    w.picked = 0
+    w.is_dirty = true
+}

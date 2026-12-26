@@ -1,0 +1,285 @@
+/// Mails that are being written here, and those that wait to go out. Until the server has one, this
+/// is the only copy there is.
+namespace sync.store
+
+/// How far a mail got.
+@derive(Copy, Eq, Hash, Ord, Show, std.Name)
+pub enum Stage {
+    Writing
+    /// It goes out when its time to undo is over.
+    Waiting
+    /// It was handed to the server. Whoever finds this after a start cannot know how that went.
+    Sending
+    /// The answer got lost, so the server is asked whether it has the mail.
+    Unclear
+    /// The server did not take it, and only its writer can go on.
+    Refused
+}
+
+priv const STAGES: [Stage; 5] = [.Writing, .Waiting, .Sending, .Unclear, .Refused]
+
+priv fn Stage.named(text: str) -> Option<Stage> {
+    for stage in STAGES { if stage.name() == text { return .Some(stage) } }
+    .None
+}
+
+/// More drafts than this are never kept.
+pub const DRAFTS_COUNT_MAX: u64 = 1_000
+
+@derive(sql.Row)
+priv struct DraftRow {
+    id: u64
+    kind: str
+    thread: Option<u64>
+    to_people: str
+    cc_people: str
+    bcc_people: str
+    subject: str
+    html: str
+    quote: str
+    answers: str
+    refs: str
+}
+@derive(Copy, sql.Row) priv struct DueRow { due_ms: u64 }
+@derive(sql.Row) priv struct FileRow { id: u64, name: str, kind: str, size: u64 }
+@derive(sql.Row) priv struct FileData { name: str, kind: str, data: Vec<u8> }
+@derive(sql.Row) priv struct OutgoingRow { id: u64, stage: str, asked_count: u64 }
+@derive(sql.Row) priv struct Address { sender: str, mail_id: str, remote_thread: str }
+
+/// A mail that has to go out, or whose fate is unknown.
+@derive(Copy, Eq, Show)
+pub struct Outgoing {
+    pub draft: u64
+    pub stage: Stage
+    /// How often the server did not know it.
+    pub asked_count: u64
+}
+
+/// Keeps a new draft, and returns its id.
+pub fn open_draft(
+    account: u64,
+    d: core.draft.Draft,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let id = sql"INSERT INTO drafts (account, kind, thread, to_people, cc_people, bcc_people,
+            subject, html, quote, answers, refs, stage)
+        VALUES ($account, ${d.kind.name()}, ${d.thread}, ${d.to}, ${d.cc}, ${d.bcc},
+            ${d.subject}, ${d.html}, ${d.quote}, ${d.answers}, ${d.references}, 'writing')
+        RETURNING id".returning_one<Made>()?.id
+    assert id > 0
+    id
+}
+
+/// Writes down what was typed. A mail that is on its way stays as it is. Returns whether it was
+/// still being written.
+pub fn save_draft(d: core.draft.Draft) -> bool needs { sql.Db } fails { sql.Error } {
+    assert d.id > 0
+    let saved = sql"UPDATE drafts SET kind = ${d.kind.name()}, to_people = ${d.to},
+            cc_people = ${d.cc}, bcc_people = ${d.bcc}, subject = ${d.subject}, html = ${d.html}
+        WHERE id = ${d.id} AND stage = 'writing'".exec()?
+    assert saved <= 1
+    saved == 1
+}
+
+pub fn draft(id: u64) -> Option<core.draft.Draft> needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let found = sql"SELECT id, kind, thread, to_people, cc_people, bcc_people, subject, html, quote,
+            answers, refs FROM drafts WHERE id = $id".query_opt<DraftRow>()?
+    let .Some(row) = found else { return .None }
+    let .Some(kind) = core.draft.Kind.named(row.kind) else { fail sql.Error.Decode }
+    .Some(core.draft.Draft {
+        id,
+        kind,
+        thread: row.thread,
+        to: row.to_people,
+        cc: row.cc_people,
+        bcc: row.bcc_people,
+        subject: row.subject,
+        html: row.html,
+        quote: row.quote,
+        answers: row.answers,
+        references: row.refs,
+        files: draft_files(id)?,
+    })
+}
+
+pub fn draft_files(id: u64) -> Vec<core.draft.File> needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let rows = sql"SELECT id, name, kind, length(data) AS size FROM draft_files
+        WHERE draft = $id ORDER BY id".query_as<FileRow>()?
+    assert rows.len() <= core.draft.FILES_COUNT_MAX
+    [
+        core.draft.File { id: f.id, name: f.name.clone(), kind: f.kind.clone(), size: f.size }
+        for f in rows
+    ]
+}
+
+/// The draft that was left last: the answer in `thread`, or a new mail when that is nothing.
+pub fn left_draft(
+    account: u64,
+    thread: Option<u64>,
+) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let found = match thread {
+        .Some(id) => sql"SELECT id FROM drafts WHERE account = $account AND thread = $id
+            AND stage = 'writing' ORDER BY id DESC LIMIT 1".query_opt<Made>()?
+        .None => sql"SELECT id FROM drafts WHERE account = $account AND kind = 'new'
+            AND stage = 'writing' ORDER BY id DESC LIMIT 1".query_opt<Made>()?
+    }
+    let .Some(made) = found else { return .None }
+    assert made.id > 0
+    .Some(made.id)
+}
+
+pub fn count_drafts(account: u64) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let count = sql"SELECT count(*) FROM drafts WHERE account = $account".scalar<u64>()?
+    assert count <= DRAFTS_COUNT_MAX
+    count
+}
+
+/// Forgets a draft with its files, unless it is on its way.
+pub fn drop_draft(id: u64) needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let dropped = sql"DELETE FROM drafts
+        WHERE id = $id AND stage IN ('writing', 'refused')".exec()?
+    assert dropped <= 1
+}
+
+pub fn add_file(
+    draft: u64,
+    name: str,
+    kind: str,
+    data: Vec<u8>,
+) needs { sql.Db } fails { sql.Error } {
+    assert draft > 0
+    assert !name.is_empty()
+    let _ = sql"INSERT INTO draft_files (draft, name, kind, data)
+        VALUES ($draft, $name, $kind, $data)".exec()?
+}
+
+pub fn drop_file(draft: u64, file: u64) needs { sql.Db } fails { sql.Error } {
+    assert file > 0
+    let dropped = sql"DELETE FROM draft_files WHERE id = $file AND draft = $draft".exec()?
+    assert dropped <= 1
+}
+
+/// Puts a mail among those that go out at `send_ms`. `mail_id` names it for good, so that it can be
+/// looked for later. Returns whether it was there to send.
+pub fn send_draft(
+    id: u64,
+    sender: mime.Person,
+    mail_id: str,
+    send_ms: u64,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    assert !mail_id.is_empty()
+    assert send_ms > 0
+    let queued = sql"UPDATE drafts SET stage = 'waiting', sender = ${sender.written()},
+            mail_id = $mail_id, due_ms = $send_ms, asked_count = 0, why = ''
+        WHERE id = $id AND stage IN ('writing', 'refused')".exec()?
+    assert queued <= 1
+    queued == 1
+}
+
+/// Takes a mail back. Returns whether that was in time.
+pub fn unsend(id: u64) -> bool needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let taken = sql"UPDATE drafts SET stage = 'writing'
+        WHERE id = $id AND stage IN ('waiting', 'refused')".exec()?
+    assert taken <= 1
+    taken == 1
+}
+
+/// The mail that is due first, if any is at `now_ms`.
+pub fn next_outgoing(
+    account: u64,
+    now_ms: u64,
+) -> Option<Outgoing> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let found = sql"SELECT id, stage, asked_count FROM drafts WHERE account = $account
+        AND stage IN ('waiting', 'sending', 'unclear') AND due_ms <= $now_ms
+        ORDER BY due_ms, id LIMIT 1".query_opt<OutgoingRow>()?
+    let .Some(row) = found else { return .None }
+    let .Some(stage) = Stage.named(row.stage) else { fail sql.Error.Decode }
+    assert !(stage is .Writing | .Refused)
+    .Some(Outgoing { draft: row.id, stage, asked_count: row.asked_count })
+}
+
+/// When the next mail is due, if there is any.
+pub fn outgoing_due_ms(account: u64) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let found = sql"SELECT due_ms FROM drafts WHERE account = $account
+        AND stage IN ('waiting', 'sending', 'unclear') ORDER BY due_ms LIMIT 1".query_opt<DueRow>()?
+    let .Some(due) = found else { return .None }
+    assert due.due_ms < std.u64.MAX
+    .Some(due.due_ms)
+}
+
+/// Ends the time in which mails can be taken back.
+pub fn hasten(account: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    let hastened = sql"UPDATE drafts SET due_ms = $now_ms
+        WHERE account = $account AND stage = 'waiting'".exec()?
+    assert account > 0
+    assert hastened.to_u64() <= DRAFTS_COUNT_MAX
+}
+
+/// Moves a mail that is on its way to `stage`, to be looked at again at `due_ms`.
+pub fn set_stage(
+    o: Outgoing,
+    stage: Stage,
+    due_ms: u64,
+    why: str,
+) needs { sql.Db } fails { sql.Error } {
+    let moved = sql"UPDATE drafts SET stage = ${stage.name()}, due_ms = $due_ms, why = $why,
+        asked_count = ${o.asked_count}
+        WHERE id = ${o.draft} AND stage IN ('waiting', 'sending', 'unclear')".exec()?
+    assert o.draft > 0
+    assert moved <= 1
+}
+
+/// Forgets a mail that the server has.
+pub fn finish_draft(id: u64) needs { sql.Db } fails { sql.Error } {
+    let gone = sql"DELETE FROM drafts WHERE id = $id AND stage IN ('sending', 'unclear')".exec()?
+    assert id > 0
+    assert gone <= 1
+}
+
+/// The mails that did not go out, with the reason.
+pub fn refused(account: u64) -> Vec<core.state.Unsent> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let rows = sql"SELECT id AS draft, subject, why FROM drafts
+        WHERE account = $account AND stage = 'refused' ORDER BY id LIMIT $DRAFTS_COUNT_MAX"
+        .query_as<UnsentRow>()?
+    assert rows.len() <= DRAFTS_COUNT_MAX
+    [
+        core.state.Unsent { draft: r.draft, subject: r.subject.clone(), why: r.why.clone() }
+        for r in rows
+    ]
+}
+
+@derive(sql.Row) priv struct UnsentRow { draft: u64, subject: str, why: str }
+
+/// A mail as it travels.
+@derive(Eq)
+pub struct Parcel { pub mail_id: str, pub thread: str, pub mail: str }
+
+/// Puts a mail together. `thread` is what the server calls its conversation, or empty.
+pub fn pack(
+    id: u64,
+    now_ms: u64,
+) -> Option<Parcel> needs { sql.Db } fails { sql.Error } {
+    let .Some(d) = draft(id)? else { return .None }
+    let to = sql"SELECT d.sender, d.mail_id, coalesce(t.remote, '') AS remote_thread
+        FROM drafts d LEFT JOIN threads t ON t.id = d.thread WHERE d.id = $id"
+        .query_one<Address>()?
+    let rows = sql"SELECT name, kind, data FROM draft_files WHERE draft = $id ORDER BY id"
+        .query_as<FileData>()?
+    let files = [
+        mime.File { name: f.name.clone(), kind: f.kind.clone(), data: f.data.clone() } for f in rows
+    ]
+    let sender = mime.people(to.sender)
+    assert sender.len() == 1
+    assert !to.mail_id.is_empty()
+    let mail = d.outgoing(sender[0].clone(), to.mail_id, now_ms / 1_000, files)
+    .Some(Parcel { mail_id: to.mail_id, thread: to.remote_thread, mail: mime.write(mail) })
+}

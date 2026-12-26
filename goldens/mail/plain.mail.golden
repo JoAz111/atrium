@@ -1,0 +1,21 @@
+From: "Ada Example" <ada@example.com>
+To: "Maya Chen" <maya@example.com>
+Subject: Lunch on Friday
+Date: Sun, 20 Dec 2026 12:00:00 +0000
+Message-ID: <a1b2c3@atrium.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="text-a1b2c3atriumexample"
+
+--text-a1b2c3atriumexample
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Shall we say noon?
+Ada
+
+--text-a1b2c3atriumexample
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div>Shall we say noon?</div><div>Ada</div>
+--text-a1b2c3atriumexample--

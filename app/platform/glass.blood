@@ -9,3 +9,6 @@ pub fn has_pages() -> bool { std.os.target() is .MacOs }
 
 /// Whether this is the system that the pictures in `goldens/window/` were made on.
 pub fn made_the_pictures() -> bool { std.os.target() is .MacOs }
+
+/// The keys that send a mail, as this system writes them.
+pub fn send_keys() -> str { if std.os.target() is .MacOs { "⌘↩" } else { "Ctrl+Enter" } }

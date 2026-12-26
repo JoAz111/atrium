@@ -12,6 +12,12 @@ pub struct Note {
     pub subject: str
     pub html: str
     pub sent_ms: u64
+    pub cc: str = ""
+    pub bcc: str = ""
+    /// With the angle brackets around them, as they travel.
+    pub mail_id: str = ""
+    pub answers: str = ""
+    pub files_count: u64 = 0
     history: u64 = 0
 }
 
@@ -22,7 +28,11 @@ pub struct Google {
     pub is_offline: bool = false
     /// Whether the sign-in ended on the side of Google.
     pub is_revoked: bool = false
+    /// Whether the answer to the next mail that is sent gets lost on its way.
+    pub loses_answer: bool = false
     pub code: str = ""
+    /// What the clock says, for the mail that is sent.
+    pub now_ms: u64 = 0
     /// The number of the pass that is good now. Older ones are refused.
     pub pass: u64 = 0
     history: u64 = 1_000
@@ -30,6 +40,7 @@ pub struct Google {
 }
 
 priv const API: str = "https://gmail.googleapis.com/gmail/v1/users/me/"
+priv const SENDING: str = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?"
 priv const LISTED_COUNT: u64 = 3
 
 pub fn Google.deliver(mut g: Google, move note: Note) {
@@ -105,6 +116,20 @@ priv fn Note.told(note: Note, is_full: bool) -> Told {
     let plain = "This mail needs a program that shows HTML."
     assert !note.html.is_empty()
     assert !note.id.is_empty()
+    let headers: Vec<Header> = [
+        Header { name: "From", value: note.from.clone() },
+        Header { name: "To", value: note.to.clone() },
+        Header { name: "Subject", value: note.subject.clone() },
+        Header { name: "Content-Type", value: "multipart/alternative; boundary=\"b\"" },
+    ]
+    let others: [(str, str); 3] = [
+        ("Cc", note.cc.clone()),
+        ("Message-ID", note.mail_id.clone()),
+        ("In-Reply-To", note.answers.clone()),
+    ]
+    for (name, value) in others {
+        if !value.is_empty() { headers.push(Header { name: name.clone(), value: value.clone() }) }
+    }
     Told {
         id: note.id.clone(),
         thread: note.thread.clone(),
@@ -115,12 +140,7 @@ priv fn Note.told(note: Note, is_full: bool) -> Told {
         size: note.html.len(),
         payload: Payload {
             kind: "multipart/alternative",
-            headers: [
-                Header { name: "From", value: note.from.clone() },
-                Header { name: "To", value: note.to.clone() },
-                Header { name: "Subject", value: note.subject.clone() },
-                Header { name: "Content-Type", value: "multipart/alternative; boundary=\"b\"" },
-            ],
+            headers,
             parts: if is_full {
                 [leaf("0", "text/plain", plain), leaf("1", "text/html", note.html)]
             } else { [] },
@@ -141,6 +161,7 @@ pub fn Google.answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
     if g.is_offline { return gmail.Answer {} }
     if r.url == "https://oauth2.googleapis.com/token" { return g.tokens(r.body) }
     if g.is_revoked || r.pass != "pass${g.pass}" { return failure(401, "authError") }
+    if r.url.starts_with(SENDING) { return g.send(r) }
     if !r.url.starts_with(API) { return failure(404, "notFound") }
     let asked = r.url[API.len()..r.url.len()].clone()
     let halves = std.text.splitn(asked, "?", 2)
@@ -194,6 +215,8 @@ priv fn Google.tokens(mut g: Google, form: str) -> gmail.Answer {
 
 /// The newest first, a few at a time. The token of a page is where it starts.
 priv fn Google.list(g: Google, query: str) -> gmail.Answer {
+    let question = (try std.url.query_param(query, "q")).ok() ?? ""
+    if !question.is_empty() { return g.look_for(question) }
     let token = (try std.url.query_param(query, "pageToken")).ok() ?? "0"
     let from = std.num.parse_u64(token) ?? 0
     let newest = g.notes.clone()

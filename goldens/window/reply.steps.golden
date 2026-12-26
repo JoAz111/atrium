@@ -1,0 +1,31 @@
+click Stripe
+press r
+picture reply
+look
+    selected: Your June payout is on the way
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Your June payout is on the way
+    Stripe | support@stripe.com
+    20 Dec at 10:30
+    to Me
+    $8,420.16 is expected to arrive in your bank account tomorrow.
+    Stripe
+    arrowshape.turn.up.left | to Stripe | chevron.down | chevron.down
+    Write your message…
+    ellipsis | Show quoted message
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+type Thanks!
+press cmd+enter
+look
+    selected: Your June payout is on the way
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Your June payout is on the way
+    Stripe | support@stripe.com
+    20 Dec at 10:30
+    to Me
+    $8,420.16 is expected to arrive in your bank account tomorrow.
+    Stripe
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+    Message queued
+    Your message will send shortly.
+    Undo

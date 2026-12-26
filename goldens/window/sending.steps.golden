@@ -1,0 +1,124 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Rent
+press c
+wait New message
+type maya
+wait maya@example.com
+look
+    selected: Lunch on Friday
+    New message | arrow.up.left.and.arrow.down.right | xmark
+    To | maya | Cc Bcc
+    Maya Chen | maya@example.com
+    Subject
+    Write your message…
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+press enter
+type nobody
+press cmd+enter
+look
+    selected: Lunch on Friday
+    New message | arrow.up.left.and.arrow.down.right | xmark
+    To | maya@example.com, nobody | Cc Bcc
+    Subject
+    Write your message…
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | “nobody” is not an email address | Send | ⌘↩
+picture sending-problem
+click Discard draft
+press c
+wait New message
+type maya
+wait maya@example.com
+press enter
+press tab
+press tab
+type Shall we say noon?
+press cmd+enter
+look
+    selected: Lunch on Friday
+    New message | arrow.up.left.and.arrow.down.right | xmark
+    To | maya@example.com, | Cc Bcc
+    Subject
+    Shall we say noon?
+    Send without a subject? | Cancel | Send anyway | ⌘↩
+press escape
+press shift+tab
+type Lunch
+press escape
+press c
+wait New message
+look
+    selected: Lunch on Friday
+    New message | arrow.up.left.and.arrow.down.right | xmark
+    To | maya@example.com, | Cc Bcc
+    Lunch
+    Shall we say noon?
+    bold | italic | underline | link | list.bullet | list.number | paperclip | trash | Send | ⌘↩
+press cmd+enter
+wait Message queued
+server Lunch: SENT
+sent
+    subject: Lunch
+    to: maya@example.com
+    in: sent5
+    <div>Shall we say noon?</div>
+click Rent
+wait Please pay by the first.
+press r
+wait Show quoted message
+type Done.
+offline
+press cmd+enter
+restart
+wait Rent
+online
+server Re: Rent: SENT
+sent
+    subject: Lunch
+    to: maya@example.com
+    in: sent5
+    <div>Shall we say noon?</div>
+    subject: Re: Rent
+    to: "Hill, Jonah" <jonah@example.com>
+    answers: <p>Please pay by the first.</p>
+    in: talk2
+    <div>Done.</div><br><br><div class="gmail_quote"><div>On 20 Dec 2026 at 10:00, Hill, Jonah &lt;jonah@example.com&gt; wrote:</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #cccccc;padding-left:1ex"><p>Please pay by the first.</p></blockquote></div>
+click Rent
+wait Done.
+look
+    selected: Rent
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Rent
+    2 messages
+    H | Hill, Jonah | Please pay by the first. | 20 Dec at 10:00
+    Ada Example | ada@example.com
+    A | 20 Dec at 12:00
+    to Hill, Jonah
+    Done.
+    On 20 Dec 2026 at 10:00, Hill, Jonah <jonah@example.com> wrote:
+    Please pay by the first.
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+lose
+press enter
+wait Show quoted message
+type Twice?
+press cmd+enter
+restart
+wait Jonah, me
+sent
+    subject: Lunch
+    to: maya@example.com
+    in: sent5
+    <div>Shall we say noon?</div>
+    subject: Re: Rent
+    to: "Hill, Jonah" <jonah@example.com>
+    answers: <p>Please pay by the first.</p>
+    in: talk2
+    <div>Done.</div><br><br><div class="gmail_quote"><div>On 20 Dec 2026 at 10:00, Hill, Jonah &lt;jonah@example.com&gt; wrote:</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #cccccc;padding-left:1ex"><p>Please pay by the first.</p></blockquote></div>
+    subject: Re: Rent
+    to: "Hill, Jonah" <jonah@example.com>
+    answers: <div>Done.</div><br><br><div class="gmai
+    in: talk2
+    <div>Twice?</div><br><br><div class="gmail_quote"><div>On 20 Dec 2026 at 12:00, Ada Example &lt;ada@example.com&gt; wrote:</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #cccccc;padding-left:1ex"><div>Done.</div><br><br><div class="gmail_quote"><div>On 20 Dec 2026 at 10:00, Hill, Jonah &lt;jonah@example.com&gt; wrote:</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #cccccc;padding-left:1ex"><p>Please pay by the first.</p></blockquote></div></blockquote></div>

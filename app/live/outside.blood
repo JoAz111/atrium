@@ -26,8 +26,22 @@ pub layer app.Outside.Live(
             .OpenAddress { address } => if (try ui.desktop.open_url(address)).is_err() {
                 let _ = ways.box.try_send(.News(.Status { text: "The browser did not open" }))
             }
-            // The window does this one itself.
-            .Scroll { .. } => {}
+            .StartDraft { kind, thread } => hand(ways, .Start { kind, thread })
+            .SaveDraft { draft } => hand(ways, .Save { draft })
+            .DropDraft { draft } => hand(ways, .Drop { draft })
+            .SendDraft { draft } => hand(ways, .Send { draft })
+            .Unsend { draft } => hand(ways, .Unsend { draft })
+            .Suggest { text } => hand(ways, .Suggest { text })
+            .DropFile { draft, file } => hand(ways, .DropFile { draft, file })
+            .Attach { draft } => match (try choose_files()).ok() {
+                .Some(paths) => if !paths.is_empty() { hand(ways, .Add { draft, paths }) }
+                .None => {
+                    let text = "This system did not show its files"
+                    let _ = ways.box.try_send(.News(.Status { text }))
+                }
+            }
+            // The window does these itself.
+            .Scroll { .. } | .Focus { .. } | .Format { .. } | .MakeLink { .. } => {}
         }
     }
     fn collect() -> Vec<app.Parcel> {
@@ -46,6 +60,14 @@ pub layer app.Outside.Live(
     }
     fn minute() -> core.day.Minute { minute_of(now_ms()) }
     fn hang_bell(window: u64) { ways.bell.hang(window) }
+}
+
+priv fn hand(ways: Ways, move paper: Paper) { let _ = ways.orders.send(.Write(paper)) }
+
+/// Asks for files in the dialog of the system. None are chosen when it is closed.
+priv fn choose_files() -> Vec<str> needs { ui.desktop.Host } fails { ui.desktop.Error } {
+    let options = ui.desktop.OpenFileOptions { prompt: .Some("Attach"), allows_multiple: true }
+    ui.desktop.open_files(options)? ?? []
 }
 
 pub const PARCELS_COUNT_MAX: u64 = 256

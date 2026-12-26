@@ -12,10 +12,10 @@ pub struct Page {
 /// Until its height is known, a mail takes up this much.
 priv const PAGE_HEIGHT_FIRST: f32 = 360.0
 
-/// Names a message of one visit, so that a mail of the last visit is never taken for this one.
-pub fn page_key(visit: u64, message: u64) -> u32 {
-    assert message < core.mail.MESSAGES_COUNT_MAX
-    ((visit * core.mail.MESSAGES_COUNT_MAX + message) % std.u32.MAX.to_u64()).to_u32()
+/// Names the web view of a message.
+pub fn page_key(message: u64) -> u32 {
+    assert message > 0
+    (message % EDITORS_FROM.to_u64()).to_u32()
 }
 
 priv fn design(
@@ -24,7 +24,7 @@ priv fn design(
     message: u64,
     width: f32,
 ) {
-    let key = page_key(desk.state.visit, message)
+    let key = page_key(message)
     let known = desk.pages.find { p => p.key == key && p.height > 0 }
     let height = if known is .Some(p) { p.height.to_f32() } else { PAGE_HEIGHT_FIRST }
     v.surface("design", key, .Fixed(width), .Fixed(height))
@@ -51,7 +51,7 @@ priv fn show_pages(
     for p in places {
         let key = p.slot_id.to_u64()
         let known = desk.pages.find { old => old.key == p.slot_id }
-        if known.is_none() && !open_page(desk, host, p.slot_id) { continue }
+        if known.is_none() && !open_view(desk, host, p.slot_id) { continue }
         let seen = if !p.visible { ui.Rect.zero() } else if ui.engine.is_no_clip(p.clip) {
             p.rect
         } else { p.clip }
@@ -64,6 +64,7 @@ priv fn show_pages(
     }
     desk.pages = kept
     follow_links(mut desk, mut r)
+    if hear_editor(mut desk) { has_changed = true }
     if has_changed { r.invalidate(ui.app.MAIN) }
 }
 
@@ -79,6 +80,14 @@ priv fn places_of(
     out
 }
 
+priv fn open_view(
+    desk: app.view.Desk,
+    host: u64,
+    key: u32,
+) -> bool needs { page.Engine } {
+    if app.view.is_editor(key) { open_editor(desk, host, key) } else { open_page(desk, host, key) }
+}
+
 /// Returns whether the mail that `key` names is still open, and now in the window.
 priv fn open_page(
     desk: app.view.Desk,
@@ -87,7 +96,7 @@ priv fn open_page(
 ) -> bool needs { page.Engine } {
     let .Some(reading) = desk.state.reading else { return false }
     for i in 0..reading.messages.len() {
-        if app.view.page_key(desk.state.visit, i) != key { continue }
+        if app.view.page_key(reading.messages[i].id) != key { continue }
         let .Some(html) = reading.messages[i].design else { return false }
         // Remote pictures load by default, as in SwiftMail.
         let is_dark = desk.look.is_dark

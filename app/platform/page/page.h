@@ -30,6 +30,20 @@ void atrium_page_close(uint64_t key);
 // Writes the address of the next link that was clicked. Returns its length, or 0 without one.
 size_t atrium_page_link(uint8_t *address, size_t address_len);
 
+// The same for a mail that is being written. It scrolls by itself, and takes the keyboard.
+uint32_t atrium_page_edit(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
+                          const uint8_t *script, size_t script_len, uint32_t is_dark);
+
+// Runs one of our own scripts in an editor.
+void atrium_page_run(uint64_t key, const uint8_t *script, size_t script_len);
+
+// Gives an editor the keyboard, once it is loaded. A `key` of 0 gives it back to the window.
+void atrium_page_focus(uint64_t key);
+
+// Writes what an editor said next. Returns its length, or 0 without anything. When there is no room
+// for it, it stays the next one.
+size_t atrium_page_said(uint64_t key, uint8_t *text, size_t text_len);
+
 // For the scenarios: writes x, y, width and height of what can be seen of a mail, as the system
 // has it.
 void atrium_page_seen(uint64_t key, float *place, size_t place_len);

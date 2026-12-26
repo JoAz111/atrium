@@ -38,6 +38,9 @@ priv fn show(
         is_warm = true
         page.Engine.warm()
     }
+    // Whatever was typed last is stored as well.
+    desk.state.finish()
+    for effect in move std.mem.take(mut desk.state.outbox) { app.Outside.ask(move effect) }
     if r.has_open_error(ui.app.MAIN) {
         std.sys.Stdio.eprintln("atrium: the system did not open a window")
         return 2
@@ -60,6 +63,22 @@ pub fn main() -> u8 {
         if !o.demo { return live(o) }
         let box = app.demo.open_box()
         defer std.sync.Channel.release(move box)
-        provide { app.Outside.Demo(box) } { show(o) }
+        let last = Mutex.new(core.draft.Draft { id: 0 })
+        defer { let _ = Mutex.into_inner(move last) }
+        demo(o, box, last)
     }
+}
+
+priv fn demo(
+    o: Options,
+    box: std.sync.Channel<app.Parcel>,
+    last: Mutex<core.draft.Draft>,
+) -> u8 needs {
+    page.Engine
+    std.sys.Fs
+    std.sys.Process
+    std.sys.Stdio
+    ui.WindowHost
+} {
+    provide { app.Outside.Demo(box, last) } { show(o) }
 }

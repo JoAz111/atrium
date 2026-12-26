@@ -12,12 +12,15 @@ pub struct Request {
     pub pass: str = ""
     /// JSON, or the fields of a form when there is no pass.
     pub body: str = ""
+    pub kind: str = "application/json"
 }
 
 @derive(Eq)
 pub struct Answer {
     /// 0 when no answer came.
     pub status: u64 = 0
+    /// Whether the server may have got the request, though no answer came.
+    pub is_lost: bool = false
     pub body: str = ""
     /// How long the server wants to be left alone.
     pub wait_s: u64 = 0

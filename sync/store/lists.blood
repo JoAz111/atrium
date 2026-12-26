@@ -23,12 +23,32 @@ pub struct Listed {
 /// A message of a conversation. `html` and `text` are missing until they were fetched.
 @derive(sql.Row)
 pub struct Page {
+    pub id: u64
+    pub subject: str
     pub sent_ms: u64
     pub sender: str
     pub address: str
     pub recipients: str
     pub html: Option<str>
     pub text: Option<str>
+}
+
+@derive(sql.Row)
+pub struct FileOf {
+    pub id: u64
+    pub name: str
+    pub kind: str
+    pub size: u64
+    pub content_id: str
+}
+
+@derive(sql.Row)
+pub struct Envelope {
+    pub mail_id: str
+    pub refs: str
+    pub reply_to: str
+    pub to_people: str
+    pub cc_people: str
 }
 
 priv const COLUMNS: str = "t.id, t.sent_ms, t.sender, t.address, t.subject, t.preview,
@@ -113,12 +133,15 @@ priv fn homes(threads: [u64]) -> Vec<Home> needs { sql.Db } fails { sql.Error } 
 
 priv const IDS_COUNT: u64 = 500
 
-/// The same as the window has them. `minute` says when it was, for people who live here.
+/// The same as the window has them. `me` is the address of who reads them. `minute` says when it
+/// was, for people who live here.
 pub fn threads(
     listed: [Listed],
+    me: str,
     minute: u64 -> core.day.Minute,
 ) -> Vec<core.mail.Thread> needs { sql.Db } fails { sql.Error } {
     let all = homes([row.id for row in listed])?
+    let writers = writers_of([row.id for row in listed if row.messages_count > 1])?
     let out: Vec<core.mail.Thread> = []
     let places: std.Map<u64, u64> = std.Map.new()
     for i in 0..listed.len() {
@@ -144,6 +167,7 @@ pub fn threads(
         let .Some(role) = core.replay.Role.named(home.role) else { fail sql.Error.Decode }
         settle_in(mut out[at], role, home.box)
     }
+    name_all(mut out, writers, places, me)
     assert out.len() == listed.len()
     out
 }
@@ -191,7 +215,8 @@ pub fn unread_count(shelf: core.replay.Shelf) -> u64 needs { sql.Db } fails { sq
 pub fn pages(thread: u64) -> Vec<Page> needs { sql.Db } fails { sql.Error } {
     assert thread > 0
     let count_max = core.mail.MESSAGES_COUNT_MAX
-    let found = sql"SELECT m.sent_ms, m.sender, m.address, m.recipients, b.html, b.text
+    let found = sql"SELECT m.id, m.subject, m.sent_ms, m.sender, m.address, m.recipients,
+            b.html, b.text
         FROM messages m LEFT JOIN bodies b ON b.message = m.id
         WHERE m.thread = $thread ORDER BY m.sent_ms DESC, m.id DESC LIMIT $count_max"
         .query_as<Page>()?
@@ -200,10 +225,28 @@ pub fn pages(thread: u64) -> Vec<Page> needs { sql.Db } fails { sql.Error } {
     found
 }
 
+/// What a mail carries, in its order.
+pub fn files(message: u64) -> Vec<FileOf> needs { sql.Db } fails { sql.Error } {
+    assert message > 0
+    let found = sql"SELECT id, name, kind, size, content_id FROM files WHERE message = $message
+        ORDER BY id LIMIT ${core.mail.FILES_COUNT_MAX}".query_as<FileOf>()?
+    assert found.len() <= core.mail.FILES_COUNT_MAX
+    found
+}
+
+/// What an answer to a message needs to know, or nothing while its text is not here.
+pub fn envelope(message: u64) -> Option<Envelope> needs { sql.Db } fails { sql.Error } {
+    assert message > 0
+    let found = sql"SELECT mail_id, refs, reply_to, to_people, cc_people FROM bodies
+        WHERE message = $message".query_opt<Envelope>()?
+    if found is .Some(e) { assert !e.mail_id.contains(">") }
+    found
+}
+
 /// Forgets an account and everything in it.
 pub fn close_account(address: str) needs { sql.Db } fails { sql.Error } {
     assert !address.is_empty()
-    for table in ["actions", "messages", "threads", "accounts"] {
+    for table in ["drafts", "actions", "messages", "threads", "accounts"] {
         let column = if table == "accounts" { "id" } else { "account" }
         let _ = sql"DELETE FROM ${sql.ident(table)} WHERE ${sql.ident(column)} IN
             (SELECT id FROM accounts WHERE address = $address)".exec()?

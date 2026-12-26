@@ -13,6 +13,8 @@ pub struct Desk {
     /// Whether this window can hold a web view.
     pub has_pages: bool = false
     pub pages: Vec<Page> = []
+    /// Where the keyboard goes once it is drawn.
+    pub focus: Option<core.state.Field> = .None
     /// Scenarios have a window that never comes onto the screen.
     pub is_hidden: bool = false
     portraits: Vec<Portrait> = []

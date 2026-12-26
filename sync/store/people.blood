@@ -1,0 +1,35 @@
+/// Everyone whose address is known from the mail.
+namespace sync.store
+
+priv const WRITERS_COUNT_MAX: u64 = 5_000
+/// Mails whose recipients are looked at, the newest first.
+priv const HEADERS_COUNT_MAX: u64 = 2_000
+pub const PEOPLE_COUNT_MAX: u64 = 10_000
+
+@derive(sql.Row) priv struct Writer { sender: str, address: str }
+@derive(sql.Row) priv struct Headers { to_people: str, cc_people: str }
+
+/// Each address once, with those that wrote most often first.
+pub fn people(account: u64) -> Vec<mime.Person> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let writers = sql"SELECT max(sender) AS sender, address FROM messages WHERE account = $account
+        GROUP BY address ORDER BY count(*) DESC, address LIMIT $WRITERS_COUNT_MAX"
+        .query_as<Writer>()?
+    let headers = sql"SELECT b.to_people, b.cc_people FROM bodies b
+        JOIN messages m ON m.id = b.message WHERE m.account = $account
+        ORDER BY m.sent_ms DESC LIMIT $HEADERS_COUNT_MAX".query_as<Headers>()?
+    let all = [mime.Person { name: w.sender.clone(), address: w.address.clone() } for w in writers]
+    for h in headers {
+        all.append_move(mime.people(h.to_people))
+        all.append_move(mime.people(h.cc_people))
+    }
+    let known: Set<str> = Set.new()
+    let out: Vec<mime.Person> = []
+    for p in all {
+        if out.len() == PEOPLE_COUNT_MAX { break }
+        if !p.address.contains("@") || !known.insert(p.address.lower()) { continue }
+        out.push(p.clone())
+    }
+    assert out.len() <= PEOPLE_COUNT_MAX
+    out
+}

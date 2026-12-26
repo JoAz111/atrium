@@ -5,6 +5,7 @@
 ///     press cmd+s     a key, as a keyboard sends it
 ///     click 2 Star    the second thing from the top that says so
 ///     hover Stripe
+///     type TEXT       into the field that has the keyboard
 ///     look            writes down what can be seen beside the sidebar
 ///     look side       writes down the sidebar
 ///     picture NAME    compares the window with `NAME.png`
@@ -13,7 +14,8 @@
 ///     mail drag X Y X Y   from one place to another, which selects text
 ///     mail copy       cmd+c, and writes down what was copied
 ///     mail down 150   two fingers on a trackpad, over that mail. Or `up`
-///     mail type j     a key, while that mail has the keyboard
+///     mail type hey   letters, while that mail or the editor has the keyboard
+///     mail press cmd+b   any other key
 ///
 /// A script that starts with `account` has a real account at a pretended Google. See
 /// `account.blood`.
@@ -33,14 +35,38 @@ priv struct Stage {
     opened: Option<str> = .None
 }
 
+priv fn is_for_real(script: str) -> bool {
+    script.starts_with("real\n") || script.starts_with("dark\nreal\n")
+}
+
 priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str needs {
-    page.Engine, hand.Hand, std.sys.Env, std.sys.Fs, ui.WindowHost
+    page.Engine, hand.Hand, std.sys.Clock, std.sys.Env, std.sys.Fs, ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
-    let is_dark = script.starts_with("dark\n")
-    let is_real = script.starts_with("real\n")
-    if is_real && !app.platform.has_pages() { return "" }
+    if is_for_real(script) && !app.platform.has_pages() { return "" }
     let box = app.demo.open_box()
     defer std.sync.Channel.release(move box)
+    let last = Mutex.new(core.draft.Draft { id: 0 })
+    defer { let _ = Mutex.into_inner(move last) }
+    play_demo(path, script, if has_pictures { .Some(update) } else { .None }, box, last)?
+}
+
+priv fn play_demo(
+    path: str,
+    script: str,
+    pictures: Option<bool>,
+    box: std.sync.Channel<app.Parcel>,
+    last: Mutex<core.draft.Draft>,
+) -> str needs {
+    page.Engine, hand.Hand, std.sys.Clock, std.sys.Env, std.sys.Fs, ui.WindowHost
+} fails { std.sys.IoError, Wrong } {
+    provide { app.Outside.Demo(box, last) } { play_steps(path, script, pictures)? }
+}
+
+priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs {
+    app.Outside, page.Engine, hand.Hand, std.sys.Clock, std.sys.Env, std.sys.Fs, ui.WindowHost
+} fails { std.sys.IoError, Wrong } {
+    let is_dark = script.starts_with("dark\n")
+    let is_real = is_for_real(script)
     let stage = Stage {
         desk: app.view.Desk {
             state: core.state.State.start(core.day.Minute(app.demo.NOW)),
@@ -55,27 +81,40 @@ priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str ne
     defer stage.runner.close()
     stage.runner.set_idle_wait_ms(1)
     let out = ""
-    provide { app.Outside.Demo(box) } {
+    settle(mut stage)
+    if !stage.runner.is_open(ui.app.MAIN) { fail Wrong { why: "no window opened off screen" } }
+    if is_real && hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN)) == 0 {
+        fail Wrong { why: "$path: no hand for this window" }
+    }
+    for line in script.lines() {
+        let step = line.trim()
+        if step.is_empty() || step == "dark" || step == "real" { continue }
+        out.push("$step\n")
+        if step == "look" { out.push(look(mut stage, false)) } else if step == "look side" {
+            out.push(look(mut stage, true))
+        } else if step.starts_with("picture ") {
+            let name = step[8..step.len()]
+            if pictures is .Some(update) { picture(mut stage, name, update)? }
+        } else if step == "mails" { out.push(mails(stage)) } else if step.starts_with("mail ") {
+            out.push(touch(mut stage, step)?)
+        } else if step.starts_with("type ") { write(mut stage, step[5..step.len()]) } else {
+            act(mut stage, path, step)?
+        }
         settle(mut stage)
-        if !stage.runner.is_open(ui.app.MAIN) { fail Wrong { why: "no window opened off screen" } }
-        if is_real && hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN)) == 0 {
-            fail Wrong { why: "$path: no hand for this window" }
-        }
-        for line in script.lines() {
-            let step = line.trim()
-            if step.is_empty() || step == "dark" || step == "real" { continue }
-            out.push("$step\n")
-            if step == "look" { out.push(look(mut stage, false)) } else if step == "look side" {
-                out.push(look(mut stage, true))
-            } else if step.starts_with("picture ") {
-                if has_pictures { picture(mut stage, step[8..step.len()].clone(), update)? }
-            } else if step == "mails" { out.push(mails(stage)) } else if step.starts_with("mail ") {
-                out.push(touch(mut stage, step)?)
-            } else { act(mut stage, path, step)? }
-            settle(mut stage)
-        }
     }
     out
+}
+
+/// Types `text`, one letter after the other.
+priv fn write(
+    mut stage: Stage,
+    text: str,
+) needs { app.Outside, page.Engine, ui.WindowHost } {
+    assert !text.is_empty()
+    for i in 0..text.len() {
+        post(mut stage, ui.engine.EV_TEXT, 0, 0, text.byte(i).to_i32())
+        settle(mut stage)
+    }
 }
 
 priv fn settle(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {

@@ -15,6 +15,8 @@ static CGFloat const CORNER = 10;
 static NSString *const HEIGHT_NAME = @"height";
 static NSString *const TELL =
     @"const atriumTell = height => webkit.messageHandlers.height.postMessage(height);";
+// An editor that nobody listens to is broken, and does not fill the memory.
+static NSUInteger const SAID_COUNT_MAX = 1024;
 
 static NSString *text_of(const uint8_t *bytes, size_t len) {
     return [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
@@ -33,30 +35,41 @@ static void wake(void) {
 // Cuts off what is scrolled out of sight. It steps aside for the wheel, so that Blood scrolls the
 // whole conversation, and the mail in it.
 @interface AtriumFrame : NSView
+// An editor scrolls by itself.
+@property(nonatomic) bool is_editor;
 @end
 @implementation AtriumFrame
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)point {
-    return NSApp.currentEvent.type == NSEventTypeScrollWheel ? nil : [super hitTest:point];
+    bool is_wheel = NSApp.currentEvent.type == NSEventTypeScrollWheel;
+    return is_wheel && !self.is_editor ? nil : [super hitTest:point];
 }
 @end
 
-// Text can be selected and copied. All other keys belong to the window.
+// Gives the keyboard back to what Blood draws.
+static bool leave(NSWindow *window) {
+    NSView *below = window.contentView.subviews.firstObject;
+    return below && [window makeFirstResponder:below];
+}
+
+// Text can be selected and copied. All other keys belong to the window, except in an editor.
 @interface AtriumWebView : WKWebView
+@property(nonatomic) bool is_editor;
 @end
 @implementation AtriumWebView
 - (void)keyDown:(NSEvent *)event {
-    if (event.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:event]; return; }
-    NSView *below = self.window.contentView.subviews.firstObject;
-    if (below && [self.window makeFirstResponder:below]) [NSApp postEvent:event atStart:YES];
+    bool is_command = event.modifierFlags & NSEventModifierFlagCommand;
+    if (is_command || self.is_editor) { [super keyDown:event]; return; }
+    if (leave(self.window)) [NSApp postEvent:event atStart:YES];
 }
 @end
 
 @interface AtriumPage : NSObject <WKNavigationDelegate, WKScriptMessageHandler>
 @property(nonatomic) AtriumWebView *view;
 @property(nonatomic) AtriumFrame *frame;
-@property(nonatomic) bool is_started, is_loaded;
+@property(nonatomic) bool is_started, is_loaded, is_wanted;
 @property(nonatomic) double height;
+@property(nonatomic) NSMutableArray<NSString *> *said;
 @end
 
 @implementation AtriumPage
@@ -82,7 +95,21 @@ static void wake(void) {
     _view.layer.masksToBounds = YES;
     return self;
 }
+- (void)take_keyboard {
+    self.is_wanted = !self.is_loaded;
+    if (!self.is_loaded) return;
+    [self.view.window makeFirstResponder:self.view];
+    if (self.view.is_editor) [self run:@"atriumDo('focus')"];
+}
+- (void)run:(NSString *)script {
+    [self.view evaluateJavaScript:script inFrame:nil
+                   inContentWorld:WKContentWorld.defaultClientWorld completionHandler:nil];
+}
 - (void)close {
+    // The keyboard would otherwise belong to nobody.
+    NSResponder *holder = self.view.window.firstResponder;
+    bool is_view = [holder isKindOfClass:NSView.class];
+    if (is_view && [(NSView *)holder isDescendantOf:self.view]) leave(self.view.window);
     // The web view holds on to whoever hears its messages, so this has to let go of it.
     [self.view.configuration.userContentController removeAllScriptMessageHandlers];
     self.view.navigationDelegate = nil;
@@ -92,6 +119,10 @@ static void wake(void) {
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)message {
     (void)controller;
+    if ([message.body isKindOfClass:NSString.class] && self.view.is_editor) {
+        if (self.said.count < SAID_COUNT_MAX) [self.said addObject:message.body];
+        wake();
+    }
     if (![message.body isKindOfClass:NSNumber.class]) return;
     double height = [message.body doubleValue];
     if (!(height > 0) || height == self.height) return;
@@ -114,6 +145,7 @@ static void wake(void) {
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
     (void)view; (void)navigation;
     self.is_loaded = true;
+    if (self.is_wanted) [self take_keyboard];
 }
 @end
 
@@ -170,8 +202,9 @@ void atrium_page_warm(void) {
     }
 }
 
-uint32_t atrium_page_open(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
-                          const uint8_t *script, size_t script_len, uint32_t is_dark) {
+static uint32_t open_page(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
+                          const uint8_t *script, size_t script_len, uint32_t is_dark,
+                          bool is_editor) {
     if (!NSThread.isMainThread) return 0;
     @autoreleasepool {
         NSWindow *window = (__bridge NSWindow *)blood_mac_nswindow(host);
@@ -185,12 +218,59 @@ uint32_t atrium_page_open(uint64_t host, uint64_t key, const uint8_t *html, size
         page.frame = [[AtriumFrame alloc] initWithFrame:NSZeroRect];
         page.frame.clipsToBounds = YES;
         page.frame.hidden = YES;
+        page.frame.is_editor = is_editor;
+        page.view.is_editor = is_editor;
+        if (is_editor) {
+            page.said = [NSMutableArray new];
+            page.view.layer.cornerRadius = 0;
+        }
         [page.frame addSubview:page.view];
-        [window.contentView addSubview:page.frame];
+        // Below what Blood draws above everything, such as the panel for a new mail.
+        NSView *over = nil;
+        for (NSView *view in window.contentView.subviews) {
+            if ([view isKindOfClass:NSClassFromString(@"UiOverlayMetalView")]) over = view;
+        }
+        [window.contentView addSubview:page.frame
+                            positioned:over && !is_editor ? NSWindowBelow : NSWindowAbove
+                            relativeTo:is_editor ? nil : over];
         pages[@(key)] = page;
         [page.view loadHTMLString:mail baseURL:nil];
         return 1;
     }
+}
+
+uint32_t atrium_page_open(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
+                          const uint8_t *script, size_t script_len, uint32_t is_dark) {
+    return open_page(host, key, html, html_len, script, script_len, is_dark, false);
+}
+
+uint32_t atrium_page_edit(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
+                          const uint8_t *script, size_t script_len, uint32_t is_dark) {
+    return open_page(host, key, html, html_len, script, script_len, is_dark, true);
+}
+
+void atrium_page_run(uint64_t key, const uint8_t *script, size_t script_len) {
+    AtriumPage *page = pages[@(key)];
+    NSString *ours = text_of(script, script_len);
+    if (!page.view.is_editor || !ours) return;
+    [page run:ours];
+}
+
+void atrium_page_focus(uint64_t key) {
+    if (key != 0) { [pages[@(key)] take_keyboard]; return; }
+    for (AtriumPage *page in pages.allValues) {
+        page.is_wanted = false;
+        if (page.view.is_editor) leave(page.view.window);
+    }
+}
+
+size_t atrium_page_said(uint64_t key, uint8_t *text, size_t text_len) {
+    AtriumPage *page = pages[@(key)];
+    NSData *next = [page.said.firstObject dataUsingEncoding:NSUTF8StringEncoding];
+    if (!next || next.length > text_len) return next.length;
+    [page.said removeObjectAtIndex:0];
+    memcpy(text, next.bytes, next.length);
+    return next.length;
 }
 
 void atrium_page_place(uint64_t key, const float *place, size_t place_len) {
@@ -208,6 +288,14 @@ void atrium_page_place(uint64_t key, const float *place, size_t place_len) {
     if (!is_seen || !parent) return;
     if (!parent.isFlipped) seen.origin.y = NSHeight(parent.bounds) - NSMaxY(seen);
     page.frame.frame = seen;
+    // An editor stands in such a panel. Blood may have made that place only now.
+    if (page.frame.is_editor && parent.subviews.lastObject != page.frame) {
+        NSResponder *holder = page.view.window.firstResponder;
+        bool is_view = [holder isKindOfClass:NSView.class];
+        bool is_held = is_view && [(NSView *)holder isDescendantOf:page.view];
+        [parent addSubview:page.frame positioned:NSWindowAbove relativeTo:nil];
+        if (is_held) [page.view.window makeFirstResponder:page.view];
+    }
 }
 
 uint32_t atrium_page_height(uint64_t key) {

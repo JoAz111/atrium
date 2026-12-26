@@ -1,15 +1,46 @@
 /// Compares pictures of the window, point by point.
 namespace scenarios
 
+/// What fades in or slides is over long before it was still for this long.
+priv const STILL_MS: u64 = 250
+priv const LOOK_EVERY_MS: u64 = 10
+priv const LOOKS_COUNT_MAX: u64 = 1_000
+
+/// Leaves a picture at `path` once nothing moves any more.
+priv fn stand_still(mut stage: Stage, path: str) needs {
+    app.Outside, page.Engine, std.sys.Clock, std.sys.Fs, ui.WindowHost
+} fails { std.sys.IoError, Wrong } {
+    let before: Vec<u8> = []
+    let since_ns = std.sys.Clock.now()
+    for _ in 0..LOOKS_COUNT_MAX {
+        let is_saved = false
+        let _ = stage.runner.with_window(ui.app.MAIN) { mut w => is_saved = w.screenshot(path) }
+        if !is_saved { fail Wrong { why: "cannot save a picture to $path" } }
+        let picture = std.sys.Fs.read(path)?
+        assert !picture.is_empty()
+        let now_ns = std.sys.Clock.now()
+        if picture != before { since_ns = now_ns }
+        if now_ns - since_ns >= STILL_MS * 1_000_000 { return }
+        before = picture
+        std.sys.Clock.sleep(std.time.millis(LOOK_EVERY_MS.to_i64()))
+        // No screen asks a hidden window for its next frame.
+        stage.runner.invalidate(ui.app.MAIN)
+        settle(mut stage)
+    }
+    fail Wrong { why: "the window never stands still for $path" }
+}
+
 priv fn picture(mut stage: Stage, name: str, update: bool) needs {
-    std.sys.Env, std.sys.Fs, ui.WindowHost
+    app.Outside, page.Engine, hand.Hand, std.sys.Clock, std.sys.Env, std.sys.Fs, ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
     let golden = "$FOLDER/$name.png"
     let folder = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
     let path = if update { golden } else { "$folder/atrium-$name.png" }
-    let is_saved = false
-    let _ = stage.runner.with_window(ui.app.MAIN) { mut w => is_saved = w.screenshot(path) }
-    if !is_saved { fail Wrong { why: "cannot save a picture to $path" } }
+    stand_still(mut stage, path)?
+    if stage.desk.has_pages {
+        hand.Hand.draw(std.bytes.of_str(path))
+        wait_for_engine(mut stage)?
+    }
     if update { return }
     if !std.sys.Fs.exists(golden)? { fail Wrong { why: "$golden is missing. See $path" } }
     let (want, got) = (points(golden)?, points(path)?)

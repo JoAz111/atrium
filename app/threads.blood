@@ -78,8 +78,9 @@ priv fn beside(
             }
             let code = provide { app.Outside.Live(ways, attempt) } { show(o) }
             // Closed first, so that nobody waits for a window that is gone.
-            ways.shut()
+            ways.shut_desk()
             desk.join_ok()
+            ways.shut_pump()
             pump.join_ok()
             code
         }

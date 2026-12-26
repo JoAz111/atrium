@@ -1,0 +1,106 @@
+/// The way out for mails that were written here. A mail is never sent twice: when it is unclear
+/// whether one went out, the server is asked for it, and in the end its writer.
+namespace sync.outgoing
+
+/// A server lists a mail that it sent within seconds, so by the last of these it would know it.
+priv const ASK_AGAIN_MS: [u64; 4] = [5_000, 30_000, 120_000, 600_000]
+priv const UNKNOWN: str = "Nobody answered, and it is not among the sent mail"
+
+/// What was heard of a mail that is on its way.
+@derive(Copy, Eq, Hash, Ord, Show)
+pub enum Word {
+    /// It is about to be handed over.
+    Handed
+    /// The server has it.
+    Taken
+    /// No answer came, so it may have it.
+    Lost
+    /// It was not handed over after all.
+    Down
+    /// The server does not want it.
+    No
+    /// It is among the sent mail.
+    Found
+    Missing
+}
+
+/// Where a mail stands after a word. It is done when there is no stage left.
+@derive(Copy, Eq, Show)
+pub struct Turn { pub stage: Option<sync.store.Stage>, pub asked_count: u64, pub wait_ms: u64 = 0 }
+
+/// The rules of the way out. They are all here, so that `tools/simulation` can go through every
+/// order of events there is.
+pub fn hear(stage: sync.store.Stage, asked_count: u64, word: Word) -> Turn {
+    assert asked_count < ASK_AGAIN_MS.len()
+    assert stage is .Waiting | .Sending | .Unclear
+    match word {
+        .Handed => {
+            assert stage is .Waiting
+            Turn { stage: .Some(.Sending), asked_count }
+        }
+        .Taken | .Found => Turn { stage: .None, asked_count }
+        .Lost => Turn { stage: .Some(.Unclear), asked_count, wait_ms: ASK_AGAIN_MS[0] }
+        .Down => Turn { stage: .Some(.Waiting), asked_count }
+        .No => Turn { stage: .Some(.Refused), asked_count }
+        .Missing => {
+            assert stage is .Sending | .Unclear
+            let count = asked_count + 1
+            if count == ASK_AGAIN_MS.len() {
+                return Turn { stage: .Some(.Refused), asked_count: count }
+            }
+            Turn { stage: .Some(.Unclear), asked_count: count, wait_ms: ASK_AGAIN_MS[count] }
+        }
+    }
+}
+
+/// Writes down where a mail stands after `word`.
+priv fn note(
+    outgoing: sync.store.Outgoing,
+    word: Word,
+    now_ms: u64,
+    why: str,
+) -> Vec<sync.Notice> needs { sql.Db } fails { sql.Error } {
+    assert outgoing.draft > 0
+    let turn = hear(outgoing.stage, outgoing.asked_count, word)
+    let .Some(stage) = turn.stage else {
+        sync.store.finish_draft(outgoing.draft)?
+        return [.Sent { draft: outgoing.draft }]
+    }
+    let next = sync.store.Outgoing { asked_count: turn.asked_count, ..outgoing }
+    sync.store.set_stage(next, stage, now_ms + turn.wait_ms, why)?
+    if stage is .Refused { [.Unsent { draft: outgoing.draft }] } else { [] }
+}
+
+/// Hands a mail over, or finds out what became of it. In trouble it certainly did not go out.
+pub fn send(
+    outgoing: sync.store.Outgoing,
+    now_ms: u64,
+) -> Vec<sync.Notice> needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    assert outgoing.draft > 0
+    let .Some(parcel) = sync.store.pack(outgoing.draft, now_ms)? else { return [] }
+    if !(outgoing.stage is .Waiting) {
+        let word = if sync.Endpoint.has_sent(parcel.mail_id)? { Word.Found } else { Word.Missing }
+        return note(outgoing, word, now_ms, UNKNOWN)?
+    }
+    // Written down first: if everything ends here, the next start asks before it sends again.
+    let _ = note(outgoing, .Handed, now_ms, "")?
+    let word = match sync.Endpoint.send(parcel.mail, parcel.thread)? {
+        .Done => Word.Taken
+        .Unclear => Word.Lost
+    }
+    note(outgoing, word, now_ms, "")?
+}
+
+/// After trouble. The mail keeps its place, unless the server refused that very mail.
+pub fn cope(
+    outgoing: sync.store.Outgoing,
+    trouble: sync.Trouble,
+    now_ms: u64,
+) -> Vec<sync.Notice> needs { sql.Db } fails { sql.Error } {
+    assert outgoing.draft > 0
+    assert now_ms > 0
+    // A mail whose fate is unknown may have gone out, whatever became of this question.
+    if !(outgoing.stage is .Waiting) { return [] }
+    if trouble is .Refused { why } { return note(outgoing, .No, now_ms, why)? }
+    note(outgoing, .Down, now_ms, "")?
+}

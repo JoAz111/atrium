@@ -301,6 +301,8 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
             fetch_cost: 20,
             conversation_cost: 120,
             apply_cost: 5,
+            send_cost: 100,
+            find_cost: 5,
             fetch_count_max: 25,
             apply_count_max: 100,
         }
@@ -318,4 +320,8 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
         remotes: [str],
         change: sync.RemoteChange,
     ) -> Vec<sync.Verdict> fails { sync.Trouble } { change_all(remotes, change)? }
+    fn send(mail: str, thread: str) -> sync.Delivery fails { sync.Trouble } {
+        send_mail(mail, thread)?
+    }
+    fn has_sent(mail_id: str) -> bool fails { sync.Trouble } { knows_sent(mail_id)? }
 }

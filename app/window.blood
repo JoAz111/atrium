@@ -13,6 +13,8 @@ priv const SCROLL_STEP: f32 = 90.0
 priv const LIST_HEIGHT_MAX: f32 = 10_000_000.0
 /// After `g`, the name of a mailbox has to come this soon.
 priv const JUMP_WAIT_MS: i64 = 2_000
+/// What was typed is stored this often.
+priv const SAVE_WAIT_MS: i64 = 500
 
 priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.Msg>) {
     let has_mail = !(desk.state.access is .SignedOut | .SigningIn)
@@ -29,6 +31,12 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
         capacity: 4_096
     })
     if desk.state.is_jumping { sh.every("jump", std.time.millis(JUMP_WAIT_MS), .EndJump) }
+    if desk.state.writing is .Some(w) && w.is_dirty {
+        sh.every("save", std.time.millis(SAVE_WAIT_MS), .Write { pen: .Save })
+    }
+    if desk.state.undoable is .Some(draft) {
+        sh.every("undo$draft", std.time.millis(1_000), .Write { pen: .CountUndo })
+    }
 }
 
 /// One turn: answers what was asked, draws, and takes in what the reader of the mail does.
@@ -54,7 +62,10 @@ pub fn turn(
         { mut desk, move msg, mut _cmds => core.state.update(mut desk.state, msg) },
     )
     if desk.state.selected != before { follow(desk.state, mut r) }
-    if is_there { show_pages(mut desk, mut r) }
+    if is_there {
+        show_pages(mut desk, mut r)
+        move_focus(mut desk, mut r)
+    }
     is_there
 }
 
@@ -74,14 +85,18 @@ priv fn hang_logo(
 priv fn work(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
-) -> bool needs { app.Outside, ui.WindowHost } {
+) -> bool needs { app.Outside, page.Engine, ui.WindowHost } {
     for effect in move std.mem.take(mut desk.state.outbox) {
-        if effect is .Scroll { is_down } {
-            let page = app.view.reading_id(desk.state.visit)
-            scroll(mut r, page, if is_down { SCROLL_STEP } else { -SCROLL_STEP })
-            continue
+        match move effect {
+            .Scroll { is_down } => {
+                let page = app.view.reading_id(desk.state.visit)
+                scroll(mut r, page, if is_down { SCROLL_STEP } else { -SCROLL_STEP })
+            }
+            .Focus { field, .. } => desk.focus = .Some(field)
+            .Format { draft, mark } => order(draft, page.order_script(order_of(mark)))
+            .MakeLink { draft, address } => order(draft, page.link_script(address))
+            other => app.Outside.ask(move other)
         }
-        app.Outside.ask(effect)
     }
     let has_news = false
     for parcel in move app.Outside.collect() {

@@ -1,0 +1,11 @@
+from: Zoë Müller <zoe@example.com>
+to: "Hill, Jonah" <jonah@example.com>, 山田太郎 <taro@example.com>
+cc: Team <team@example.com>
+bcc: secret@example.com
+subject: Re: Größe und Farbe — eine sehr lange Betreffzeile, die nicht in eine einzige Zeile paßt 🎉
+answers: b@example.com
+references: <a@example.com>
+file: Übersicht "neu".txt|text/plain|One line of a file that is longer than fifty-seven bytes, so it takes two.
+file: plain.csv|text/csv|a,b
+
+<div>Schön = gut. A line that is quite a bit longer than the seventy-six letters which one line of a mail may have.</div><ul><li>Eins</li><li>Zwei</li></ul>

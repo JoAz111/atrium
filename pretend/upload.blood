@@ -1,0 +1,154 @@
+/// Takes the mail that Atrium sends, as Google does: reads it, files it under what was sent, and
+/// keeps it in its conversation.
+namespace pretend
+
+/// Between the parts of an upload stands what its `Content-Type` says.
+priv fn parts_of(body: str, edge: str) -> Vec<str> {
+    assert !edge.is_empty()
+    let parts: Vec<str> = []
+    for part in body.split("--$edge") {
+        if part.starts_with("\r\n") { parts.push(part[2..part.len()].clone()) }
+    }
+    assert parts.len() <= body.len() / edge.len() + 1
+    parts
+}
+
+/// The head of a mail or of a part, and what follows it.
+priv fn halves(text: str) -> (str, str) {
+    let halves = std.text.splitn(text, "\r\n\r\n", 2)
+    if halves.len() < 2 { return (text.clone(), "") }
+    // A long line goes on in the next one, which then starts with a space.
+    (halves[0].replace("\r\n ", " "), halves[1].clone())
+}
+
+priv fn header(head: str, name: str) -> str {
+    assert !name.is_empty()
+    let start = "${name.lower()}:"
+    for line in head.lines() {
+        if line.lower().starts_with(start) { return line[start.len()..line.len()].trim().clone() }
+    }
+    ""
+}
+
+priv fn edge_of(kind: str) -> str {
+    let halves = std.text.splitn(kind, "boundary=", 2)
+    if halves.len() < 2 { "" } else { halves[1].replace("\"", "").trim().clone() }
+}
+
+/// The HTML of a mail, however deep it is. Our own mails have two levels at most.
+priv fn html_of(kind: str, body: str) -> str {
+    let edge = edge_of(kind)
+    if edge.is_empty() { return "" }
+    for part in parts_of(body, edge) {
+        let (head, text) = halves(part)
+        let part_kind = header(head, "Content-Type")
+        if part_kind.starts_with("text/html") { return unquoted(text) }
+        let inner = edge_of(part_kind)
+        if inner.is_empty() { continue }
+        for leaf in parts_of(text, inner) {
+            let (leaf_head, leaf_text) = halves(leaf)
+            if header(leaf_head, "Content-Type").starts_with("text/html") {
+                return unquoted(leaf_text)
+            }
+        }
+    }
+    ""
+}
+
+/// Undoes quoted-printable. See RFC 2045, section 6.7. Our own mails never end within a letter.
+priv fn unquoted(text: str) -> str {
+    let whole = text.replace("=\r\n", "")
+    let out: Vec<u8> = []
+    let skip_count: u64 = 0
+    for i in 0..whole.len() {
+        if skip_count > 0 {
+            skip_count -= 1
+            continue
+        }
+        let b = whole.byte(i)
+        if b != '=' {
+            out.push(b)
+            continue
+        }
+        assert i + 2 < whole.len()
+        let value = (try std.num.parse_u64_radix(whole[i + 1..i + 3], 16)).ok() ?? 0
+        assert value > 0
+        out.push(value.to_u8())
+        skip_count = 2
+    }
+    std.text.from_utf8_lossy(out).trim().clone()
+}
+
+@derive(std.Json)
+priv struct Place {
+    @std.Json(rename: "threadId")
+    thread: str = ""
+}
+
+/// Answers an upload to `messages/send`. A mail that nobody can get is refused.
+pub fn Google.send(mut g: Google, r: gmail.Request) -> gmail.Answer {
+    let parts = parts_of(r.body, edge_of(r.kind))
+    if parts.len() != 2 { return failure(400, "badContent") }
+    let (_, place_text) = halves(parts[0])
+    let (_, mail) = halves(parts[1])
+    let place = (try std.json.decode<Place>(place_text)).ok() ?? Place {}
+    let (head, body) = halves(mail)
+    let to = "${header(head, "To")}${header(head, "Cc")}${header(head, "Bcc")}"
+    if !to.contains("@") || to.contains("@invalid") { return failure(400, "invalidArgument") }
+    let is_known = g.notes.any { n => n.thread == place.thread }
+    if !place.thread.is_empty() && !is_known { return failure(404, "notFound") }
+    let count = g.notes.len()
+    let id = "sent$count"
+    g.deliver(Note {
+        id: id.clone(),
+        thread: if is_known { place.thread.clone() } else { id.clone() },
+        labels: ["SENT"],
+        from: header(head, "From"),
+        to: header(head, "To"),
+        cc: header(head, "Cc"),
+        bcc: header(head, "Bcc"),
+        subject: mime.decoded(header(head, "Subject")),
+        html: html_of(header(head, "Content-Type"), body),
+        sent_ms: g.now_ms,
+        mail_id: header(head, "Message-ID"),
+        answers: header(head, "In-Reply-To"),
+        files_count: body.split("Content-Disposition: attachment").len() - 1,
+    })
+    assert g.notes.len() == count + 1
+    // The mail is on its way, but whoever sent it never hears of that.
+    if std.mem.replace(mut g.loses_answer, false) { return gmail.Answer { is_lost: true } }
+    fine("{\"id\":\"$id\"}")
+}
+
+/// Looks for a mail by its `Message-ID`, which is all that Atrium searches for.
+pub fn Google.look_for(g: Google, question: str) -> gmail.Answer {
+    let wanted = question.replace("rfc822msgid:", "").replace(" in:sent", "")
+    assert !wanted.contains(" ")
+    for note in g.notes {
+        if note.mail_id == "<$wanted>" {
+            return fine("{\"messages\":[{\"id\":\"${note.id}\",\"threadId\":\"${note.thread}\"}]}")
+        }
+    }
+    fine("{\"resultSizeEstimate\":0}")
+}
+
+/// What was sent from Atrium, for a test to read. The names of the mails are random, so it only
+/// says which one an answer belongs to.
+pub fn Google.describe_sent(g: Google) -> str {
+    let out = ""
+    for note in g.notes {
+        if !note.id.starts_with("sent") { continue }
+        out.push("    subject: ${note.subject}\n    to: ${note.to}\n")
+        if !note.cc.is_empty() { out.push("    cc: ${note.cc}\n") }
+        if !note.bcc.is_empty() { out.push("    bcc: ${note.bcc}\n") }
+        if !note.answers.is_empty() {
+            let answered = g.notes.find { n => n.mail_id == note.answers }
+            let what = if answered is .Some(n) { n.html.clone() } else { "nothing that is here" }
+            out.push("    answers: ${what[0..what.floor_char_boundary(40)]}\n")
+        }
+        if note.files_count > 0 { out.push("    files: ${note.files_count}\n") }
+        out.push("    in: ${note.thread}\n    ${note.html.replace("\r\n", "\n    ")}\n")
+    }
+    assert !out.contains("\r")
+    if out.is_empty() { "    nothing\n" } else { out }
+}

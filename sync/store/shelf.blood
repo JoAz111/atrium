@@ -82,6 +82,8 @@ pub fn wake(account: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
     assert now_ms > 0
     let _ = sql"UPDATE wanted SET due_ms = $now_ms
         WHERE account = $account AND due_ms > $now_ms".exec()?
+    let _ = sql"UPDATE drafts SET due_ms = $now_ms
+        WHERE account = $account AND due_ms > $now_ms".exec()?
     let _ = sql"UPDATE actions SET accepted_ms = $now_ms
         WHERE account = $account AND accepted_ms > $now_ms".exec()?
 }

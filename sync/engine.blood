@@ -49,6 +49,10 @@ pub enum Notice {
     OpenFailed { thread: u64 }
     /// The server refused an action, which no longer shows.
     Undone { thread: u64, message: u64, deed: core.replay.Deed, why: str }
+    /// A mail that was written here went out.
+    Sent { draft: u64 }
+    /// The server did not take a mail. It is still here, with the reason.
+    Unsent { draft: u64 }
     /// Something else went wrong. The engine tries again by itself.
     Failed { trouble: Trouble }
 }
@@ -62,6 +66,7 @@ pub struct Report {
 /// What a step is about to do.
 priv enum Job {
     Open { thread: u64 }
+    Send(sync.store.Outgoing)
     Act(sync.store.Due)
     /// Learns which boxes there are, which starts a pass.
     StartPass
@@ -135,15 +140,26 @@ pub fn step(
     }
     let .Some(job) = choose(e, now_ms)? else {
         let pass_ms = std.num.min(e.next_pass_ms, now_ms + PASS_EVERY_MS)
-        let due_ms = sync.store.wanted_due_ms(e.account)? ?? pass_ms
+        let wanted_ms = sync.store.wanted_due_ms(e.account)? ?? pass_ms
+        let due_ms = std.num.min(sync.store.outgoing_due_ms(e.account)? ?? pass_ms, wanted_ms)
         return Report { next: .At { ms: std.num.max(std.num.min(pass_ms, due_ms), now_ms + 1) } }
     }
     let (cost, urgency) = price(e.traits, job)
     if e.pace.spend(cost, urgency, now_ms) is .Some(ms) { return Report { next: .At { ms } } }
+    Report { next: .Now, notices: attempt(mut e, job, cost, now_ms)? }
+}
+
+/// Does one job, and copes with whatever stands in its way.
+priv fn attempt(
+    mut e: Engine,
+    job: Job,
+    cost: u64,
+    now_ms: u64,
+) -> Vec<Notice> needs { Endpoint, sql.Db } fails { sql.Error } {
     let trouble: Trouble = try {
         let notices = run(mut e, job, now_ms)?
         if cost > 0 && e.pace.paused_until_ms <= now_ms { e.pace.succeed() }
-        return Report { next: .Now, notices }
+        return notices
     } catch {
         Trouble.Unreachable => .Unreachable
         Trouble.SlowDown { wait_ms } => .SlowDown { wait_ms }
@@ -152,7 +168,26 @@ pub fn step(
         Trouble.Refused { why } => .Refused { why }
         _ => ?
     }
-    Report { next: .Now, notices: cope(mut e, job, trouble, now_ms)? }
+    cope(mut e, job, trouble, now_ms)?
+}
+
+/// More mails than this do not go out while the app ends. They do after the next start.
+priv const FINISH_COUNT_MAX: u64 = 20
+
+/// Sends what still waited to be taken back. For the end of the app, so it tries each mail once.
+pub fn finish(
+    mut e: Engine,
+    now_ms: u64,
+) needs { Endpoint, sql.Db } fails { sql.Error } {
+    if e.needs_sign_in { return }
+    sync.store.hasten(e.account, now_ms)?
+    for _ in 0..FINISH_COUNT_MAX {
+        let .Some(o) = sync.store.next_outgoing(e.account, now_ms)? else { return }
+        // Whoever would read its notices is gone, and finds the same in the database.
+        let _ = attempt(mut e, .Send(o), 0, now_ms)?
+        if e.needs_sign_in || e.pace.paused_until_ms > now_ms { return }
+    }
+    assert e.account > 0
 }
 
 /// The reader of the mail comes first, then what is new, and then what is old.
@@ -161,6 +196,7 @@ priv fn choose(
     now_ms: u64,
 ) -> Option<Job> needs { sql.Db } fails { sql.Error } {
     if !e.opening.is_empty() { return .Some(.Open { thread: e.opening[e.opening.len() - 1] }) }
+    if sync.store.next_outgoing(e.account, now_ms)? is .Some(o) { return .Some(.Send(o)) }
     if sync.store.next_action(e.account, e.traits.apply_count_max)? is .Some(due) {
         return .Some(.Act(due))
     }
@@ -182,6 +218,7 @@ priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
     assert t.apply_count_max <= PAGE_ITEMS_COUNT_MAX
     match job {
         .Open { .. } => (t.conversation_cost, .Reader)
+        .Send(o) => (if o.stage is .Waiting { t.send_cost } else { t.find_cost }, .Reader)
         .Act(due) => (t.apply_cost * due.targets.len(), .Reader)
         .StartPass => (t.boxes_cost, .Background)
         .Pull { .. } => (t.pull_cost, .Background)
@@ -200,6 +237,12 @@ priv fn run(
             sync.jobs.open(e.account, e.shelf()?, thread, now_ms)?
             e.opening.retain { t => t != thread }
             [.Changed, .Opened { thread }]
+        }
+        .Send(o) => {
+            let notices = sync.outgoing.send(o, now_ms)?
+            // The answer shows up in its conversation right away.
+            if !notices.is_empty() { e.hurry() }
+            notices
         }
         .Act(due) => {
             let done = sync.jobs.act(e.account, e.shelf()?, due, now_ms)?
@@ -255,6 +298,7 @@ priv fn cope(
         e.opening.retain { t => t != thread }
         notices.push(.OpenFailed { thread })
     }
+    if job is .Send(o) { notices.append_move(sync.outgoing.cope(o, trouble, now_ms)?) }
     match trouble {
         .Unreachable => e.pace.back_off(0, now_ms)
         .SlowDown { wait_ms } => e.pace.back_off(wait_ms, now_ms)
@@ -265,6 +309,8 @@ priv fn cope(
         } else { e.pace.back_off(0, now_ms) }
         .Refused { why } => if job is .Act(due) {
             return sync.jobs.refuse(e.shelf()?, due, why)?
+        } else if job is .Send(_) && !notices.is_empty() {
+            return notices
         } else { e.pace.back_off(0, now_ms) }
     }
     assert e.needs_sign_in || e.pace.paused_until_ms > now_ms

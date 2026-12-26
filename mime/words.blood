@@ -1,12 +1,12 @@
 /// The headers of a mail, as people read them.
-namespace gmail
+namespace mime
 
 /// `Ada <ada@example.com>` as a name and an address.
 @derive(Eq, Show)
 pub struct Person { pub name: str, pub address: str }
 
 /// More people than this in one header are left out.
-priv const PEOPLE_COUNT_MAX: u64 = 200
+pub const PEOPLE_COUNT_MAX: u64 = 200
 priv const HEADER_BYTES_MAX: u64 = 65_536
 
 /// Takes apart a header like `To`. A comma inside quotes belongs to a name.

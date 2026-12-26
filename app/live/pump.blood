@@ -63,7 +63,11 @@ priv fn serve(
                 .Ok(.Open { thread }) => engine.open(thread)
                 .Ok(.Hurry) => {}
                 .Err(.Timeout) => break
-                .Err(.Closed) => return .Quit
+                .Err(.Closed) => {
+                    // A mail that still could be taken back goes out now, as nobody can any more.
+                    let _ = (try sync.finish(mut engine, now_ms())).ok()
+                    return .Quit
+                }
             }
             // More may be waiting, and those are taken without sleeping.
             rest_ms = 0

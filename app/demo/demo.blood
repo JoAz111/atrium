@@ -72,7 +72,7 @@ priv fn all_mail(
     })
 }
 
-priv fn answer(effect: core.state.Effect) -> Vec<core.state.News> {
+priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<core.state.News> {
     match effect {
         .LoadMail { source, category, deed_number, is_first, .. } => {
             // Nothing is stored, so only the window knows what was decided since.
@@ -81,12 +81,56 @@ priv fn answer(effect: core.state.Effect) -> Vec<core.state.News> {
             [.Account { owner }, all_mail(source, category, deed_number)]
         }
         .LoadThread { thread, visit } => match seed(thread) {
-            .Some(s) => [.Thread { visit, messages: conversation(s) }]
+            .Some(s) => [.Thread { visit, messages: conversation(thread, s) }]
             .None => [.ThreadFailed { visit }]
         }
         // An invented mail leads nowhere, and nobody has to sign in for it.
         .OpenAddress { .. } | .Scroll { .. } | .Do { .. } | .SignIn { .. } | .SignOut => []
+        .StartDraft { kind, thread } => {
+            let fresh = started(kind, thread)
+            if fresh.id != last.id { last = fresh }
+            [.Draft { draft: last.clone() }]
+        }
+        .SaveDraft { draft } | .SendDraft { draft } => {
+            last = draft.clone()
+            []
+        }
+        .DropDraft { .. } => {
+            last = core.draft.Draft { id: 0 }
+            []
+        }
+        .Unsend { .. } => [.Draft { draft: last.clone() }]
+        .Suggest { text } => {
+            let everyone = [mime.Person { name: p.0.clone(), address: p.1.clone() } for p in PEOPLE]
+            let count_max = core.state.SUGGESTIONS_COUNT_MAX
+            let people = core.draft.suggested(everyone, text, count_max)
+            [.Suggestions { text: text.clone(), people }]
+        }
+        .Attach { .. } | .DropFile { .. } => []
+        .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
     }
+}
+
+/// A draft that begins with nothing, or with the last mail of a conversation.
+priv fn started(kind: core.draft.Kind, thread: Option<u64>) -> core.draft.Draft {
+    let kinds: [core.draft.Kind; 4] = [.New, .Reply, .ReplyAll, .Forward]
+    let number: u64 = 1
+    for i in 0..kinds.len() { if kinds[i] == kind { number = i + 1 } }
+    let .Some(at) = thread else { return core.draft.Draft { id: number, kind } }
+    let .Some(s) = seed(at) else { return core.draft.Draft { id: number, kind } }
+    let source = core.draft.Source {
+        thread: at,
+        sender: mime.Person { name: s.sender.clone(), address: s.address.clone() },
+        to: [mime.Person { name: NAME, address: ADDRESS }],
+        cc: if s.messages_count == 1 { [] } else {
+            [mime.Person { name: p.0.clone(), address: p.1.clone() } for p in PEOPLE]
+        },
+        subject: s.subject.clone(),
+        html: last_html(s),
+        minute: core.day.Minute(s.minute),
+    }
+    let draft = core.draft.answer(kind, source, ADDRESS)
+    core.draft.Draft { id: at * 10 + number, ..draft }
 }
 
 /// The pictures of everyone who wrote. One that cannot be read is left out.
@@ -129,14 +173,19 @@ priv fn picture(address: str, path: str) -> Option<app.Parcel> needs { std.sys.F
     }
 }
 
-/// The invented outside. It answers at once, so nothing has to wake the window.
-pub layer app.Outside.Demo(box: std.sync.Channel<app.Parcel>): app.Outside needs { std.sys.Fs } {
+/// The invented outside. It answers at once, so nothing has to wake the window. `last` is the draft
+/// that was written last, which is sent to nobody.
+pub layer app.Outside.Demo(
+    box: std.sync.Channel<app.Parcel>,
+    last: Mutex<core.draft.Draft>,
+): app.Outside needs { std.sys.Fs } {
     fn ask(move effect: core.state.Effect) {
         // The pictures come with the mail.
         if effect is .LoadMail { is_first, .. } && is_first {
             for p in move pictures() { let _ = box.try_send(move p) }
         }
-        for news in move answer(effect) { let _ = box.try_send(.News(move news)) }
+        let answers = last.with { mut d => answer(effect, mut d) }
+        for news in move answers { let _ = box.try_send(.News(move news)) }
     }
     fn minute() -> core.day.Minute { core.day.Minute(NOW) }
     fn hang_bell(_window: u64) {}

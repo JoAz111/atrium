@@ -1,0 +1,131 @@
+/// Joins the editor in the web engine to the draft that is open.
+namespace app.window
+
+/// Most of what an editor says is short. Longer texts get the room they need.
+priv const SAID_BYTES: u64 = 65_536
+/// An editor that says more than this in one turn is heard in the next one.
+priv const SAID_COUNT_MAX: u64 = 64
+
+priv fn order_of(mark: core.state.Mark) -> page.Order {
+    match mark {
+        .Bold => .Bold
+        .Italic => .Italic
+        .Underline => .Underline
+        .Bullets => .Bullets
+        .Numbers => .Numbers
+    }
+}
+
+/// Whoever clicked a button goes on writing, so the editor has the keyboard again first.
+priv fn order(draft: u64, script: str) needs { page.Engine } {
+    assert draft > 0
+    let key = app.view.editor_key(draft).to_u64()
+    page.Engine.focus(key)
+    page.Engine.run(key, std.bytes.of_str(script))
+}
+
+priv fn hex(ink: app.look.Ink) -> str {
+    let out = "#"
+    for shift in [20u32, 16, 12, 8, 4, 0] {
+        let digit = std.enc.hex_digit_lower((ink.rgb >> shift & 15).to_u64())
+        out.push(std.text.from_scalar(digit.to_u32()))
+    }
+    assert out.len() == 7
+    out
+}
+
+/// Returns whether the draft that `key` names is still open, and its editor now in the window.
+priv fn open_editor(
+    desk: app.view.Desk,
+    host: u64,
+    key: u32,
+) -> bool needs { page.Engine } {
+    let .Some(w) = desk.state.writing else { return false }
+    if app.view.editor_key(w.draft.id) != key { return false }
+    let look = desk.look
+    let paint = page.Paint {
+        ground: hex(look.ground),
+        text: hex(look.text),
+        faint: hex(look.text_muted),
+        link: hex(look.link),
+    }
+    let mail = std.bytes.of_str(page.editor(w.draft.html, paint))
+    let ours = std.bytes.of_str(page.EDITOR_SCRIPT)
+    let dark: u32 = if look.is_dark { 1 } else { 0 }
+    page.Engine.edit(host, key.to_u64(), mail, ours, dark) == 1
+}
+
+/// Takes in what the editor of the open draft said. Returns whether it said anything.
+priv fn hear_editor(mut desk: app.view.Desk) -> bool needs { page.Engine } {
+    let .Some(w) = desk.state.writing else { return false }
+    let draft = w.draft.id
+    let key = app.view.editor_key(draft).to_u64()
+    if !desk.pages.any({ p => p.key.to_u64() == key }) { return false }
+    let bytes = Vec.filled<u8>(SAID_BYTES, 0)
+    for i in 0..SAID_COUNT_MAX {
+        let size = page.Engine.said(key, mut bytes)
+        if size == 0 { return i > 0 }
+        if size > bytes.len() {
+            bytes = Vec.filled<u8>(size, 0)
+            continue
+        }
+        let text = std.text.from_utf8_lossy(bytes[0..size])
+        if page.hear(text) is .Some(said) { take(mut desk, draft, move said) }
+    }
+    true
+}
+
+priv fn take(mut desk: app.view.Desk, draft: u64, move said: page.Said) {
+    let pen: core.state.Pen = match move said {
+        .Html { text } => .Body { draft, html: text }
+        .Look { is_bold, is_italic, is_underlined, is_bullets, is_numbers } => .Look {
+            draft,
+            marks: core.state.Marks { is_bold, is_italic, is_underlined, is_bullets, is_numbers },
+        }
+        .Send => .Send
+        .Close => .Close
+        .Before => {
+            let .Some(w) = desk.state.writing else { return }
+            .Focus { field: w.beside(.Text, false) }
+        }
+    }
+    core.state.update(mut desk.state, .Write { pen })
+}
+
+/// Gives the keyboard to a field, or to the editor.
+priv fn move_focus(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) needs { page.Engine, ui.WindowHost } {
+    let .Some(field) = desk.focus else { return }
+    let .Some(id) = app.view.field_id(desk.state, field) else {
+        desk.focus = .None
+        return
+    }
+    let .Some(w) = desk.state.writing else { return }
+    let key = app.view.editor_key(w.draft.id)
+    if desk.has_pages && field is .Text {
+        // Its place comes with the next picture.
+        if !desk.pages.any({ p => p.key == key }) { return }
+        give_focus(mut desk, mut r, ui.Id.none())
+        page.Engine.focus(key.to_u64())
+    } else {
+        if desk.has_pages { page.Engine.focus(0) }
+        give_focus(mut desk, mut r, id)
+    }
+    desk.focus = .None
+    // An answer stands at the end of its conversation.
+    if !w.is_panel { scroll(mut r, app.view.reading_id(desk.state.visit), LIST_HEIGHT_MAX) }
+    r.invalidate(ui.app.MAIN)
+}
+
+/// Only a message can move the keyboard, and this one changes nothing else.
+priv fn give_focus(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    id: ui.Id,
+) needs { ui.WindowHost } {
+    let _ = r.send(mut desk, ui.app.MAIN, core.state.Msg.EndJump) { mut _d, move _m, mut cmds =>
+        cmds.focus(id)
+    }
+}

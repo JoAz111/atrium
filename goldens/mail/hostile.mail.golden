@@ -1,0 +1,22 @@
+From: "Eve" <eve@example.com>
+To: "x\\r\\nBcc: all" <maya@example.com>
+Subject: Hi  Bcc: everyone@example.com    Not a header
+Date: Sun, 20 Dec 2026 12:00:00 +0000
+Message-ID: <a1b2c3@atrium.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="text-a1b2c3atriumexample"
+
+--text-a1b2c3atriumexample
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+.
+
+=2D-text-a1b2c3atriumexample--
+
+--text-a1b2c3atriumexample
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>.</p><p>--text-a1b2c3atriumexample--</p>
+--text-a1b2c3atriumexample--

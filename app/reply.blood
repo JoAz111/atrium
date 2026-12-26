@@ -1,0 +1,138 @@
+/// Below a conversation: the buttons to answer it, or the card with the answer.
+namespace app.view
+
+priv const CARD_SIDE: f32 = 18.0
+priv const ANSWER_HEIGHT_MIN: f32 = 150.0
+priv const ANSWER_HEIGHT_MAX: f32 = 320.0
+priv const QUOTE_LINES_MAX: u64 = 14
+
+priv fn answer(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    if desk.state.writing is .Some(w) && !w.is_panel { return reply_card(mut v, desk, w, width) }
+    let ways: [(str, str, core.draft.Kind); 3] = [
+        ("arrowshape.turn.up.left", "Reply", .Reply),
+        ("arrowshape.turn.up.left.2", "Reply All", .ReplyAll),
+        ("arrowshape.turn.up.right", "Forward", .Forward),
+    ]
+    v.row("answers", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+        for way in ways { way_button(mut v, desk.look, way.0, way.1, way.2) }
+    }
+}
+
+priv fn way_button(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    name: str,
+    text: str,
+    kind: core.draft.Kind,
+) {
+    let f = font(13.0, app.look.MEDIUM)
+    let hit = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        radius: 8.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+        pressed_bg: .Some(look.ground.under(look.active).color()),
+    })
+    let width = v.measure_text(text, f) + 18.0 + 6.0 + 26.0
+    v.stack(text, ui.Box { w: .Fixed(width), h: .Fixed(32.0) }) { mut v =>
+        v.button_box("hit", text, .Fill, .Fill, hit, pen(.Answer { kind }))
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            v.decorative()
+            symbol(mut v, "symbol", name, 18.0, 13.0, look.text_second)
+            let style = ink(mut v, f, look.text)
+            v.text("text", text, style)
+        }
+    }
+}
+
+priv fn reply_card(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    w: core.state.Writing,
+    width: f32,
+) {
+    let look = desk.look
+    let inner = width - 2.0 * (CARD_SIDE - FIELD_SIDE)
+    let card = v.style(ui.Style {
+        radius: 13.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        bg: .Some(look.ground.color()),
+        clip_children: true,
+    })
+    let key = editor_key(w.draft.id)
+    let known = desk.pages.find { p => p.key == key }
+    let wanted = if known is .Some(p) { p.height.to_f32() } else { 0.0 }
+    let height = std.num.clamp(wanted, ANSWER_HEIGHT_MIN, ANSWER_HEIGHT_MAX)
+    v.col("reply", ui.Box { w: .Fixed(width), style: card }) { mut v =>
+        card_head(mut v, look, w, width - 2.0 * CARD_SIDE)
+        v.col("form", ui.Box { pad: ui.Insets.xy(CARD_SIDE - FIELD_SIDE, 0.0) }) { mut v =>
+            if w.has_people {
+                people_fields(mut v, desk, w, inner)
+                inner_rule(mut v, "rule", look.line)
+            }
+            v.spacer("gap", .Fill, .Fixed(12.0))
+            text_place(mut v, desk, w, .Fixed(height))
+            quote_switch(mut v, look, w, inner)
+            extras(mut v, look, w, inner)
+        }
+        footer(mut v, look, w, CARD_SIDE, 12.0)
+    }
+}
+
+priv fn card_head(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    width: f32,
+) {
+    v.row("head", ui.Box {
+        h: .Fixed(40.0), align: .Center, pad: spread(CARD_SIDE, 0.0, 12.0, 0.0),
+    }) { mut v =>
+        let everyone = mime.people(w.draft.to)
+        everyone.append_move(mime.people(w.draft.cc))
+        everyone.append_move(mime.people(w.draft.bcc))
+        let names = [
+            if p.name.is_empty() { p.address.clone() } else { p.name.clone() } for p in everyone
+        ]
+        let text = if names.is_empty() { "to nobody yet" } else {
+            "to ${std.text.join(names, ", ")}"
+        }
+        v.row("who", ui.Box {
+            w: .Fixed(width - 30.0), h: .Fill, align: .Center, gap: 7.0,
+        }) { mut v =>
+            v.on_click(pen(.TogglePeople))
+            let is_all = w.draft.kind is .ReplyAll
+            let name = if is_all { "arrowshape.turn.up.left.2" } else { "arrowshape.turn.up.left" }
+            symbol(mut v, "symbol", name, 18.0, 13.0, look.text_second)
+            line(mut v, "names", text, width - 90.0, font(13.0, app.look.SEMIBOLD), look.text)
+            let way = if w.has_people { "chevron.up" } else { "chevron.down" }
+            symbol(mut v, "way", way, 14.0, 10.0, look.text_muted)
+        }
+        v.space()
+        let face = Face { symbol: "chevron.down", label: "Collapse reply", side: 26.0, size: 12.0 }
+        icon_button(mut v, look, "close", face, look.text_muted, pen(.Close))
+    }
+}
+
+/// The mail that is answered goes out below the answer, and can be looked at here.
+priv fn quote_switch(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: core.state.Writing,
+    width: f32,
+) {
+    if w.quote_text.is_empty() { return }
+    v.col("quoted", ui.Box { gap: 6.0, pad: spread(FIELD_SIDE, 6.0, FIELD_SIDE, 8.0) }) { mut v =>
+        v.row("switch", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
+            v.on_click(pen(.ToggleQuote))
+            symbol(mut v, "symbol", "ellipsis", 16.0, 11.0, look.text_second)
+            let text = if w.has_quote { "Hide quoted message" } else { "Show quoted message" }
+            let style = ink(mut v, font(11.0, app.look.MEDIUM), look.text_second)
+            v.text("text", text, style)
+        }
+        if w.has_quote { quote_lines(mut v, look, w, QUOTE_LINES_MAX, width - 2.0 * FIELD_SIDE) }
+    }
+}

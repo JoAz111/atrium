@@ -45,6 +45,7 @@ pub enum Msg {
     /// Asks whether to sign out, or stops asking.
     ToggleLeaving
     SignOut
+    Write { pen: Pen }
 }
 
 /// What the outside is asked to do.
@@ -67,6 +68,22 @@ pub enum Effect {
     Scroll { is_down: bool }
     /// In the browser.
     OpenAddress { address: str }
+    /// Brings [[News.Draft]]: the one that was left last, or a new one.
+    StartDraft { kind: core.draft.Kind, thread: Option<u64> }
+    SaveDraft { draft: core.draft.Draft }
+    DropDraft { draft: u64 }
+    SendDraft { draft: core.draft.Draft }
+    /// Takes a mail back to go on writing it.
+    Unsend { draft: u64 }
+    /// People whose name or address has `text` in it.
+    Suggest { text: str }
+    /// Asks which files to add.
+    Attach { draft: u64 }
+    DropFile { draft: u64, file: u64 }
+    /// These three are for the window itself.
+    Focus { draft: u64, field: Field }
+    Format { draft: u64, mark: Mark }
+    MakeLink { draft: u64, address: str }
 }
 
 /// Whose mail it is.
@@ -87,6 +104,10 @@ pub struct Mail {
     pub deed_number: u64 = 0
 }
 
+/// A mail that did not go out.
+@derive(Eq, Show)
+pub struct Unsent { pub draft: u64, pub subject: str, pub why: str }
+
 /// Whether there is somebody whose mail can be shown.
 @derive(Copy, Eq, Show) pub enum Access { Unknown, SignedOut, SigningIn, SignedIn }
 
@@ -104,6 +125,12 @@ pub enum News {
     Status { text: str }
     Thread { visit: u64, messages: Vec<core.mail.Message> }
     ThreadFailed { visit: u64 }
+    Draft { draft: core.draft.Draft }
+    /// What a draft has now.
+    Files { draft: u64, files: Vec<core.draft.File> }
+    Suggestions { text: str, people: Vec<mime.Person> }
+    /// All that did not go out.
+    Unsent { mails: Vec<Unsent> }
 }
 
 @derive(Copy, Eq, Show) pub enum Load { Waiting, Ready, Failed }
@@ -159,6 +186,15 @@ pub struct State {
     /// The number of the last decision. Lists that do not know of it yet are out of date.
     pub deed_number: u64 = 0
     pub is_jumping: bool = false
+    pub writing: Option<Writing> = .None
+    /// The mail that was sent last, while it can still be taken back.
+    pub undoable: Option<u64> = .None
+    /// Whether a draft was asked for and is not here yet. What is typed meanwhile was meant for it,
+    /// and must not archive anything.
+    pub is_opening: bool = false
+    /// Seconds left to do so.
+    pub undo_s: u64 = 0
+    pub unsent: Vec<Unsent> = []
     pub has_sidebar: bool = true
     pub outbox: Vec<Effect> = []
 }
@@ -233,6 +269,20 @@ priv fn State.label_name(s: State, label: u64) -> str {
     ""
 }
 
+/// How many messages the open conversation has, as far as the list knows.
+priv fn open_count(s: State) -> u64 {
+    let .Some(r) = s.reading else { return 0 }
+    let .Some(at) = s.find(r.thread) else { return 0 }
+    assert s.threads[at].id == r.thread
+    s.threads[at].messages_count
+}
+
+pub fn Reading.is_unfolded(r: Reading, message: u64) -> bool {
+    assert r.unfolded.len() == r.messages.len()
+    for i in 0..r.messages.len() { if r.messages[i].id == message { return r.unfolded[i] } }
+    false
+}
+
 /// Everything that is always true, whatever arrives in whatever order.
 pub fn State.is_sound(s: State) -> bool {
     if s.threads.len() > core.mail.THREADS_COUNT_MAX { return false }
@@ -240,6 +290,7 @@ pub fn State.is_sound(s: State) -> bool {
     if s.outbox.len() > OUTBOX_COUNT_MAX { return false }
     if s.count_max > core.mail.THREADS_COUNT_MAX { return false }
     if s.selected is .Some(id) && s.find(id).is_none() { return false }
+    if s.writing is .Some(w) && s.undoable == .Some(w.draft.id) { return false }
     let .Some(reading) = s.reading else { return true }
     if s.find(reading.thread).is_none() { return false }
     reading.unfolded.len() == reading.messages.len()

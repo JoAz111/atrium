@@ -1,11 +1,12 @@
 /// Plays a script against the real outside: its two threads, its database in a file, its sign-in,
 /// and a Google that exists only here. On top of the other steps, it knows these:
 ///
-///     type TEXT           into the field that has the keyboard
 ///     wait TEXT           until the window says so
 ///     server MAIL: LABELS until the server has it like this
 ///     arrive SUBJECT      somebody sends a mail
 ///     offline, online     the network
+///     sent                writes down what the server was given to send
+///     lose                the server takes the next mail, but its answer gets lost
 ///     revoke              Google ends the sign-in
 ///     restart             closes the app, and opens it again with the same files
 namespace scenarios
@@ -102,7 +103,7 @@ priv const SEEDS: [Seed; 5] = [
 ]
 
 priv fn first_mail() -> pretend.Google {
-    let g = pretend.Google { address: "ada@example.com" }
+    let g = pretend.Google { address: "ada@example.com", now_ms: NOON_MS }
     for i in 0..SEEDS.len() { g.deliver(note(i + 1, SEEDS[i], NOON_MS - (i + 1) * HOUR_MS)) }
     g
 }
@@ -117,6 +118,7 @@ priv fn note(id: u64, seed: Seed, ms: u64) -> pretend.Note {
         subject: seed.subject.clone(),
         html: seed.html.clone(),
         sent_ms: ms,
+        mail_id: "<mail$id@example.com>",
     }
 }
 
@@ -201,8 +203,9 @@ priv fn beside(
             let said = provide { app.Outside.Live(ways, attempt) } {
                 try perform(path, script, kept)
             }
-            ways.shut()
+            ways.shut_desk()
             desk.join_ok()
+            ways.shut_pump()
             pump.join_ok()
             said?
         }
@@ -240,6 +243,8 @@ priv fn perform(
                     Wrong { why } => fail Wrong { why }
                 }
             }
+        } else if step == "sent" {
+            out.push(kept.google.with { mut g => g.describe_sent() })
         } else if !steer(mut stage, path, step, kept)? { act(mut stage, path, step)? }
         settle(mut stage)
     }
@@ -256,10 +261,7 @@ priv fn steer(
     let at = step.find(" ") ?? step.len()
     let rest = step[at..step.len()].trim().clone()
     match step[0..at] {
-        "type" => for i in 0..rest.len() {
-            post(mut stage, ui.engine.EV_TEXT, 0, 0, rest.byte(i).to_i32())
-            settle(mut stage)
-        }
+        "type" => write(mut stage, rest)
         "wait" => {
             let is_there = wait(mut stage, { mut s => find(seen(mut s), rest, 1).is_some() })
             if !is_there {
@@ -281,6 +283,7 @@ priv fn steer(
         }
         "offline" => kept.google.with { mut g => g.is_offline = true }
         "online" => kept.google.with { mut g => g.is_offline = false }
+        "lose" => kept.google.with { mut g => g.loses_answer = true }
         "revoke" => kept.google.with { mut g => g.is_revoked = true }
         _ => return false
     }

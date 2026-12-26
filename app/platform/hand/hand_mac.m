@@ -36,12 +36,15 @@ static NSPasteboard *named_board(id self, SEL name, NSString *which) {
 }
 
 static void (*send_before)(id, SEL, NSEvent *);
-// The system hands typed keys only to a window that really has the keyboard, so this does it.
+// The system hands keys only to a window that really has the keyboard, so this does it, in the same
+// order: with the command key, the window comes first, and then the menu.
 static void pass_on(id self, SEL name, NSEvent *event) {
     bool is_typed = event.type == NSEventTypeKeyDown && event.window == held;
     bool is_command = event.modifierFlags & NSEventModifierFlagCommand;
-    if (is_typed && !is_command) [held sendEvent:event];
-    else send_before(self, name, event);
+    if (!is_typed) { send_before(self, name, event); return; }
+    if (is_command && [held performKeyEquivalent:event]) return;
+    if (is_command && [NSApp.mainMenu performKeyEquivalent:event]) return;
+    [held sendEvent:event];
 }
 
 static void replace(Class owner, SEL name, IMP with) {
@@ -108,14 +111,28 @@ void atrium_hand_wheel(float x, float y, int32_t by, uint32_t phase) {
     CFRelease(turn);
 }
 
-void atrium_hand_key(uint32_t letter, uint32_t is_command) {
-    if (!held || letter == 0 || letter > 127) return;
-    NSString *text = [NSString stringWithFormat:@"%c", (char)letter];
+// Web engines know these keys by their numbers and not by what they send.
+static unsigned short code_of(uint32_t letter) {
+    switch (letter) {
+        case '\r': return 36;
+        case '\t': return 48;
+        case 27: return 53;
+        default: return 0;
+    }
+}
+
+void atrium_hand_key(uint32_t letter, uint32_t mods) {
+    if (!held || letter == 0 || letter > 127 || mods > 3) return;
+    NSEventModifierFlags flags = (mods & 1 ? NSEventModifierFlagCommand : 0)
+        | (mods & 2 ? NSEventModifierFlagShift : 0);
+    // With shift, Tab sends another character.
+    char sent = letter == '\t' && mods & 2 ? NSBackTabCharacter : (char)letter;
+    NSString *text = [NSString stringWithFormat:@"%c", sent];
     [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-                                 modifierFlags:is_command ? NSEventModifierFlagCommand : 0
+                                 modifierFlags:flags
                                      timestamp:NSProcessInfo.processInfo.systemUptime
                                   windowNumber:held.windowNumber context:nil characters:text
-                   charactersIgnoringModifiers:text isARepeat:NO keyCode:0]
+                   charactersIgnoringModifiers:text isARepeat:NO keyCode:code_of(letter)]
              atStart:NO];
 }
 
@@ -128,18 +145,84 @@ size_t atrium_hand_copied(uint8_t *text, size_t text_len) {
     return bytes.length;
 }
 
-void atrium_hand_ask(void) {
+// Every web view that can be seen, the ones below others first.
+static NSArray<WKWebView *> *web_views(void) {
     NSMutableArray<NSView *> *open = [NSMutableArray arrayWithObject:held.contentView];
+    NSMutableArray<WKWebView *> *found = [NSMutableArray new];
     // Ends: views have no loops, and each is taken out once.
     while (open.count > 0) {
-        NSView *view = open.lastObject;
-        [open removeLastObject];
-        [open addObjectsFromArray:view.subviews];
-        if (![view isKindOfClass:WKWebView.class] || view.isHiddenOrHasHiddenAncestor) continue;
-        WKWebView *web = (WKWebView *)view;
+        NSView *view = open.firstObject;
+        [open removeObjectAtIndex:0];
+        if (view.isHiddenOrHasHiddenAncestor) continue;
+        if ([view isKindOfClass:WKWebView.class]) [found addObject:(WKWebView *)view];
+        else [open addObjectsFromArray:view.subviews];
+    }
+    return found;
+}
+
+void atrium_hand_ask(void) {
+    for (WKWebView *web in web_views()) {
         asked_count += 1;
         [web _doAfterProcessingAllPendingMouseEvents:^{
             [web _doAfterNextPresentationUpdate:^{ answered_count += 1; }];
+        }];
+    }
+}
+
+static void draw_into(NSBitmapImageRep *page, NSImage *image, WKWebView *web) {
+    CGFloat scale = page.pixelsWide / NSWidth(held.contentView.bounds);
+    NSRect all = [web convertRect:web.bounds toView:nil];
+    NSRect seen = [web.superview convertRect:web.superview.bounds toView:nil];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:page];
+    CGContextScaleCTM(NSGraphicsContext.currentContext.CGContext, scale, scale);
+    NSRectClip(seen);
+    [image drawInRect:all];
+    [NSGraphicsContext restoreGraphicsState];
+}
+
+// Not every kind of picture can be drawn on, so this makes one that can. A point is a dot in it.
+static NSBitmapImageRep *canvas_from(NSImageRep *before) {
+    NSBitmapImageRep *page = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:before.pixelsWide pixelsHigh:before.pixelsHigh
+                   bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                  colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    if (!page) return nil;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:page];
+    [before drawInRect:NSMakeRect(0, 0, page.pixelsWide, page.pixelsHigh)];
+    [NSGraphicsContext restoreGraphicsState];
+    return page;
+}
+
+void atrium_hand_draw(const uint8_t *path, size_t path_len) {
+    NSString *to = [[NSString alloc] initWithBytes:path length:path_len
+                                          encoding:NSUTF8StringEncoding];
+    NSImageRep *before = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:to]];
+    NSArray<WKWebView *> *views = web_views();
+    if (!before || views.count == 0) return;
+    NSBitmapImageRep *page = canvas_from(before);
+    if (!page) return;
+    NSMutableDictionary<NSNumber *, NSImage *> *images = [NSMutableDictionary new];
+    __block NSUInteger left_count = views.count;
+    asked_count += 1;
+    for (NSUInteger i = 0; i < views.count; i++) {
+        // A cursor blinks, and no two pictures would be the same.
+        [views[i] evaluateJavaScript:@"document.documentElement.style.caretColor = 'transparent'"
+                             inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+                   completionHandler:nil];
+        [views[i] takeSnapshotWithConfiguration:nil
+                              completionHandler:^(NSImage *image, NSError *error) {
+            (void)error;
+            if (image) images[@(i)] = image;
+            left_count -= 1;
+            if (left_count > 0) return;
+            for (NSUInteger k = 0; k < views.count; k++) {
+                if (images[@(k)]) draw_into(page, images[@(k)], views[k]);
+            }
+            [[page representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                writeToFile:to atomically:YES];
+            answered_count += 1;
         }];
     }
 }

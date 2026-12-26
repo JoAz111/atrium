@@ -1,0 +1,171 @@
+/// The part of the desk for mails that are written here. Each is in the database from its first
+/// moment, so whatever happens to the window, nothing that was typed is lost.
+namespace app.live
+
+/// What the window asks about a draft.
+pub enum Paper {
+    Start { kind: core.draft.Kind, thread: Option<u64> }
+    Save { draft: core.draft.Draft }
+    Drop { draft: u64 }
+    Send { draft: core.draft.Draft }
+    Unsend { draft: u64 }
+    Suggest { text: str }
+    Add { draft: u64, paths: Vec<str> }
+    DropFile { draft: u64, file: u64 }
+}
+
+/// How long a mail waits after it was sent. The window offers to take it back for a little less,
+/// so that nobody is offered what cannot be done any more.
+priv const UNDO_MS: u64 = 10_500
+
+priv fn write(mut desk: Desk, ways: Ways, move paper: Paper) needs { Room } fails { sql.Error } {
+    let .Some(engine) = desk.engine else { return }
+    let account = engine.account
+    match move paper {
+        .Start { kind, thread } => start_draft(mut desk, ways, account, kind, thread)?
+        .Save { draft } => { let _ = sync.store.save_draft(draft)? }
+        .Drop { draft } => {
+            sync.store.drop_draft(draft)?
+            tell_unsent(ways, account)?
+        }
+        .Send { draft } => send_draft(mut desk, ways, draft)?
+        .Unsend { draft } => {
+            if !sync.store.unsend(draft)? {
+                return complain(mut desk, ways, "That mail has already gone out")
+            }
+            tell_unsent(ways, account)?
+            if sync.store.draft(draft)? is .Some(d) { tell(ways, .Draft { draft: d }) }
+        }
+        .Suggest { text } => {
+            let count_max = core.state.SUGGESTIONS_COUNT_MAX
+            let people = core.draft.suggested(desk.people, text, count_max)
+            tell(ways, .Suggestions { text, people })
+        }
+        .Add { draft, paths } => {
+            for path in paths { add_file(mut desk, ways, draft, path)? }
+            tell(ways, .Files { draft, files: sync.store.draft_files(draft)? })
+        }
+        .DropFile { draft, file } => sync.store.drop_file(draft, file)?
+    }
+}
+
+/// All mails that did not go out, so that the window forgets those that are settled.
+priv fn tell_unsent(
+    ways: Ways,
+    account: u64,
+) needs { app.platform.Rope, sql.Db } fails { sql.Error } {
+    assert account > 0
+    tell(ways, .Unsent { mails: sync.store.refused(account)? })
+}
+
+/// Goes on with the draft that was left, or begins one. An answer that was left is still there
+/// when its conversation is answered again, to everyone or not.
+priv fn start_draft(
+    mut desk: Desk,
+    ways: Ways,
+    account: u64,
+    kind: core.draft.Kind,
+    thread: Option<u64>,
+) needs { Room } fails { sql.Error } {
+    let fresh = core.draft.Draft { id: 0, kind }
+    if thread is .Some(id) {
+        let .Some(source) = source_of(id)? else {
+            return complain(mut desk, ways, "This mail has not arrived completely yet")
+        }
+        fresh = core.draft.answer(kind, source, owner_of(ways).address)
+    }
+    // Each mail that is passed on is one of its own.
+    let left = if kind is .Forward { Option.None<u64> } else {
+        sync.store.left_draft(account, thread)?
+    }
+    if left is .Some(id) && sync.store.draft(id)? is .Some(known) {
+        let d = known.clone()
+        if d.kind != kind {
+            d = core.draft.Draft { kind, to: fresh.to.clone(), cc: fresh.cc.clone(), ..d }
+        }
+        let _ = sync.store.save_draft(d)?
+        tell(ways, .Draft { draft: d })
+    } else if sync.store.count_drafts(account)? < sync.store.DRAFTS_COUNT_MAX {
+        let id = sync.store.open_draft(account, fresh)?
+        assert id > 0
+        tell(ways, .Draft { draft: core.draft.Draft { id, ..fresh } })
+    } else { complain(mut desk, ways, "There are too many drafts. Discard one first.") }
+    desk.people = sync.store.people(account)?
+}
+
+/// The newest mail of a conversation, for an answer to it.
+priv fn source_of(
+    thread: u64,
+) -> Option<core.draft.Source> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let pages = sync.store.pages(thread)?
+    if pages.is_empty() { return .None }
+    let page = pages[pages.len() - 1].clone()
+    let .Some(envelope) = sync.store.envelope(page.id)? else { return .None }
+    let html = page.html ?? ""
+    let text = core.draft.escaped(page.text ?? "").replace("\n", "<br>")
+    assert page.id > 0
+    .Some(core.draft.Source {
+        thread,
+        sender: mime.Person { name: page.sender, address: page.address },
+        reply_to: mime.people(envelope.reply_to),
+        to: mime.people(envelope.to_people),
+        cc: mime.people(envelope.cc_people),
+        subject: page.subject,
+        html: if html.is_empty() { text } else { html },
+        minute: minute_of(page.sent_ms),
+        id: envelope.mail_id,
+        references: envelope.refs,
+    })
+}
+
+priv fn owner_of(ways: Ways) -> mime.Person {
+    let known = ways.book.with { mut b => b.grant.clone() }
+    let .Some(grant) = known else { return mime.Person { name: "", address: "" } }
+    assert !grant.address.is_empty()
+    mime.Person { name: grant.name.clone(), address: grant.address.clone() }
+}
+
+priv fn send_draft(
+    mut desk: Desk,
+    ways: Ways,
+    draft: core.draft.Draft,
+) needs { Room } fails { sql.Error } {
+    assert draft.id > 0
+    let _ = sync.store.save_draft(draft)?
+    let owner = owner_of(ways)
+    let is_queued = if (try std.sys.Random.bytes(16)).ok() is .Some(luck) {
+        let at = owner.address.find("@") ?? 0
+        let name = "${std.enc.hex_str(luck)}${owner.address[at..owner.address.len()]}"
+        assert name.contains("@")
+        sync.store.send_draft(draft.id, owner, name, now_ms() + UNDO_MS)?
+    } else { false }
+    if !is_queued { return complain(mut desk, ways, "The mail could not be sent. It is kept.") }
+    let _ = ways.nudges.send(.Hurry)
+}
+
+/// Copies a file into the draft, so that it is sent as it was when it was chosen.
+priv fn add_file(
+    mut desk: Desk,
+    ways: Ways,
+    draft: u64,
+    path: str,
+) needs { Room } fails { sql.Error } {
+    let name = std.path.file_name(path) ?? "file"
+    let size: u64 = 0
+    let known = sync.store.draft_files(draft)?
+    for f in known { size += f.size }
+    if known.len() == core.draft.FILES_COUNT_MAX {
+        return complain(mut desk, ways, "A mail has room for ${core.draft.FILES_COUNT_MAX} files")
+    }
+    let room = core.draft.FILES_BYTES_MAX.saturating_sub(size)
+    let data = try { std.sys.Fs.read_regular_bounded(path, room)? } catch {
+        // This is what it says of a file that is larger than allowed.
+        std.sys.IoError { kind: .Invalid, .. } => return complain(
+            mut desk, ways, "$name does not fit. The files of a mail can have 18 MB together.",
+        )
+        std.sys.IoError { .. } => return complain(mut desk, ways, "$name cannot be read")
+    }
+    assert data.len() <= room
+    let kind = std.mime.from_path(path) ?? "application/octet-stream"
+    sync.store.add_file(draft, name, kind, data.into_vec())?
+}

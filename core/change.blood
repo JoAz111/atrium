@@ -39,7 +39,9 @@ pub fn update(mut s: State, move msg: Msg) {
         .SignIn => sign_in(mut s)
         .ToggleLeaving => s.is_leaving = !s.is_leaving
         .SignOut => if s.access is .SignedIn && s.is_leaving { send(mut s, .SignOut) }
+        .Write { pen } => write(mut s, pen)
     }
+    settle_draft(mut s)
     assert s.is_sound()
 }
 
@@ -294,22 +296,43 @@ pub fn receive(mut s: State, move news: News) {
             s.status = ""
         }
         .SignedOut { client, why } => sign_out(mut s, client, why)
-        .Status { text } => s.status = text
+        .Status { text } => {
+            s.status = text
+            // Without its draft, it may be saying why.
+            s.is_opening = false
+        }
         .Thread { visit, messages } => if visit == s.visit { take_thread(mut s, messages) }
         .ThreadFailed { visit } => if s.reading is .Some(r) && visit == s.visit {
-            s.reading = .Some(Reading { load: .Failed, ..r.clone() })
+            // What is there already is better than nothing.
+            if !(r.load is .Ready) { s.reading = .Some(Reading { load: .Failed, ..r.clone() }) }
         }
+        .Draft { draft } => {
+            s.is_opening = false
+            open_draft(mut s, draft)
+        }
+        .Files { draft, files } => if s.writing is .Some(w) && w.draft.id == draft {
+            let after = w.clone()
+            after.draft.files = files
+            s.writing = .Some(after)
+        }
+        .Suggestions { text, people } => take_suggestions(mut s, text, people)
+        .Unsent { mails } => s.unsent = mails
     }
+    settle_draft(mut s)
     assert s.is_sound()
 }
 
 /// Nothing of the last account stays.
 priv fn sign_out(mut s: State, client: str, why: str) {
     s.access = .SignedOut
+    s.is_opening = false
     if !client.is_empty() { s.client = client.clone() }
     s.status = why.clone()
     s.owner = Owner {}
     s.is_leaving = false
+    s.writing = .None
+    s.undoable = .None
+    s.unsent = []
     s.reading = .None
     s.selected = .None
     s.threads = []
@@ -325,6 +348,7 @@ priv fn sign_out(mut s: State, client: str, why: str) {
 /// More than the limits comes in only by mistake, and the rest is left out.
 priv fn take_mail(mut s: State, move mail: Mail) {
     let Mail { threads, labels, unread_count, has_more, .. } = move mail
+    let count_before = open_count(s)
     s.unread_count = unread_count
     s.has_more = has_more
     threads.sort_by { a, b =>
@@ -340,6 +364,9 @@ priv fn take_mail(mut s: State, move mail: Mail) {
     if s.reading is .Some(r) && s.find(r.thread).is_none() { s.reading = .None }
     if s.selected is .Some(id) && s.find(id).is_none() { s.selected = .None }
     if s.selected.is_none() { select_first(mut s) }
+    if s.reading is .Some(r) && r.load is .Ready && open_count(s) != count_before {
+        send(mut s, .LoadThread { thread: r.thread, visit: s.visit })
+    }
     assert s.selected.is_some() || s.visible().is_empty()
     assert s.threads.len() <= core.mail.THREADS_COUNT_MAX
     assert s.labels.len() <= core.mail.LABELS_COUNT_MAX
@@ -349,7 +376,7 @@ priv fn take_thread(mut s: State, move messages: Vec<core.mail.Message>) {
     let .Some(r) = s.reading else { return }
     let reading = r.clone()
     if messages.is_empty() {
-        s.reading = .Some(Reading { load: .Failed, ..reading })
+        if !(reading.load is .Ready) { s.reading = .Some(Reading { load: .Failed, ..reading }) }
         return
     }
     messages.truncate(core.mail.MESSAGES_COUNT_MAX)
@@ -358,7 +385,8 @@ priv fn take_thread(mut s: State, move messages: Vec<core.mail.Message>) {
     if !reading.keeps_unread { mark(mut s, at, false) }
     s.reading = .Some(Reading {
         load: .Ready,
-        unfolded: [i + 1 == count for i in 0..count],
+        // A message that came in the meantime folds nothing that is being read.
+        unfolded: [i + 1 == count || reading.is_unfolded(messages[i].id) for i in 0..count],
         messages,
         ..reading
     })

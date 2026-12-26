@@ -141,8 +141,71 @@ CREATE TABLE action_targets (
 CREATE INDEX action_targets_message ON action_targets (message, action);
 "
 
-priv const MIGRATIONS: [sql.Migration; 1] = [
+priv const SECOND: str = r"
+-- Fetched again, as answers need more of a mail than its text.
+DROP TABLE bodies;
+CREATE TABLE bodies (
+    message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    html TEXT NOT NULL,
+    text TEXT NOT NULL,
+    -- Headers as they came, without the angle brackets around the first two.
+    mail_id TEXT NOT NULL,
+    refs TEXT NOT NULL,
+    reply_to TEXT NOT NULL,
+    to_people TEXT NOT NULL,
+    cc_people TEXT NOT NULL
+);
+
+-- What a mail carries. The files themselves stay on the server until somebody wants them.
+CREATE TABLE files (
+    id INTEGER PRIMARY KEY,
+    message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    -- How the HTML names a picture inside the mail, or an empty text.
+    content_id TEXT NOT NULL,
+    UNIQUE (message, remote)
+);
+
+-- Mails that are written here. This is the only copy until the server has it.
+CREATE TABLE drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    thread INTEGER REFERENCES threads(id) ON DELETE SET NULL,
+    to_people TEXT NOT NULL,
+    cc_people TEXT NOT NULL,
+    bcc_people TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    html TEXT NOT NULL,
+    quote TEXT NOT NULL,
+    answers TEXT NOT NULL,
+    refs TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    -- What follows is only known once it was sent off.
+    sender TEXT NOT NULL DEFAULT '',
+    mail_id TEXT NOT NULL DEFAULT '',
+    due_ms INTEGER NOT NULL DEFAULT 0,
+    asked_count INTEGER NOT NULL DEFAULT 0,
+    why TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX drafts_due ON drafts (account, stage, due_ms);
+
+CREATE TABLE draft_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draft INTEGER NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    data BLOB NOT NULL
+);
+CREATE INDEX draft_files_draft ON draft_files (draft, id);
+"
+
+priv const MIGRATIONS: [sql.Migration; 2] = [
     sql.Migration { version: 1, name: "mail", up: FIRST },
+    sql.Migration { version: 2, name: "writing", up: SECOND },
 ]
 
 /// The id of a row that was just added.

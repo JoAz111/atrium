@@ -5,7 +5,7 @@ priv const DATE_WIDTH: f32 = 86.0
 /// A narrower list has no room for buttons and labels.
 priv const ROOMY_WIDTH: f32 = 530.0
 
-pub fn list_id() -> ui.Id { ui.key("root").child("main").child("inbox").child("list") }
+pub fn list_id() -> ui.Id { ui.key("root").child("all").child("main").child("inbox").child("list") }
 
 pub fn row_id(thread: u64) -> ui.Id { list_id().child(row_key(thread)) }
 
@@ -86,6 +86,9 @@ priv fn inbox_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
         v.describe_heading()
         v.space()
         if desk.state.has_tabs() && width >= ROOMY_WIDTH { tabs(mut v, desk) }
+        v.spacer("gap", .Fixed(10.0), .Fill)
+        let face = Face { symbol: "square.and.pencil", label: "Compose" }
+        icon_button(mut v, desk.look, "compose", face, desk.look.text_second, pen(.New))
     }
 }
 

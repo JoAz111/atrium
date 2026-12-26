@@ -2,7 +2,7 @@ press j
 press e
 look
     selected: Maya commented on Hero / Desktop
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
@@ -27,7 +27,7 @@ click Star
 hover GitHub
 look
     selected: Maya commented on Hero / Desktop
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
@@ -75,7 +75,7 @@ look side
     demo@swiftmail.example
 look
     selected: Your June payout is on the way
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
@@ -100,14 +100,14 @@ press g
 press s
 look
     selected: The launch plan is ready for Friday
-    Starred
+    Starred | square.and.pencil
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
 press g
 press !
 look
     selected: YOU HAVE BEEN SELECTED — claim your $4,500 reward NOW
-    Spam
+    Spam | square.and.pencil
     Yesterday | Sat, 19 Dec
     CryptoWealth2026 | YOU HAVE BEEN SELECTED — claim your $4,500 reward NOW | — Congratulations! Your email was… | 3:00 | star
     17 Dec
@@ -115,14 +115,14 @@ look
 click Trash
 look
     selected: Maya commented on Hero / Desktop
-    Trash
+    Trash | square.and.pencil
     Today | Sun, 20 Dec
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
     GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
 click All Mail
 look
     selected: The launch plan is ready for Friday
-    All Mail
+    All Mail | square.and.pencil
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star.fill
     Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star

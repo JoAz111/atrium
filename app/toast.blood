@@ -1,0 +1,80 @@
+/// The card in the corner after a mail was sent, and the one for a mail that did not go out.
+namespace app.view
+
+priv const TOAST_WIDTH: f32 = 360.0
+priv const TOAST_HEIGHT: f32 = 92.0
+priv const TOAST_GAP: f32 = 20.0
+
+priv fn toast(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let s = desk.state
+    if s.undoable is .Some(_) {
+        let left = s.undo_s.to_f32() / core.state.UNDO_S.to_f32()
+        return card(mut v, desk, "Message queued", "Your message will send shortly.") { mut v =>
+            plain_button(mut v, desk.look, "undo", "Undo", pen(.Undo))
+            time_left(mut v, desk.look, left)
+        }
+    }
+    if s.unsent.is_empty() { return }
+    let mail = s.unsent[0]
+    let subject = if mail.subject.is_empty() { "(No subject)" } else { mail.subject }
+    card(mut v, desk, "Not sent: $subject", mail.why) { mut v =>
+        plain_button(mut v, desk.look, "open", "Open", pen(.Reopen { draft: mail.draft }))
+        plain_button(mut v, desk.look, "forget", "Discard", pen(.Forget { draft: mail.draft }))
+    }
+}
+
+priv fn card(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    title: str,
+    text: str,
+    buttons: |mut ui.View<core.state.Msg>| -> (),
+) {
+    let look = desk.look
+    let sheet = v.style(ui.Style {
+        overlay: true,
+        blocks_input: false,
+        radius: 12.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        bg: .Some(look.ground.color()),
+        shadow_blur: 14.0,
+        shadow_dy: 6.0,
+        shadow_alpha: 0.12,
+        fade_enter: true,
+        fade_exit: true,
+        enter_dy: 12.0,
+    })
+    let (left, top) = (v.width() - TOAST_WIDTH - TOAST_GAP, v.height() - TOAST_HEIGHT - TOAST_GAP)
+    v.col("toast", ui.Box { w: .Hug, pad: spread(left, top, 0.0, 0.0) }) { mut v =>
+        v.col("card", ui.Box {
+            w: .Fixed(TOAST_WIDTH),
+            h: .Fixed(TOAST_HEIGHT),
+            pad: ui.Insets.all(12.0),
+            gap: 3.0,
+            style: sheet,
+        }) { mut v =>
+            let inner = TOAST_WIDTH - 24.0
+            line(mut v, "title", title, inner, font(13.0, app.look.MEDIUM), look.text)
+            line(mut v, "text", text, inner, font(12.0), look.text_second)
+            v.space()
+            v.row("buttons", ui.Box { h: .Fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
+                buttons(mut v)
+            }
+        }
+    }
+}
+
+/// Shrinks a little every second. The window moves it in between.
+priv fn time_left(mut v: ui.View<core.state.Msg>, look: app.look.Palette, left: f32) {
+    let groove = v.style(ui.Style {
+        radius: 1.5, bg: .Some(look.ground.under(look.active).color()),
+    })
+    let fill = v.style(ui.Style { radius: 1.5, bg: .Some(look.text_second.color()) })
+    let width = TOAST_WIDTH - 24.0 - 12.0 - 60.0
+    let now = v.spring("left", left, ui.motion.SETTLE)
+    v.stack("time", ui.Box { w: .Fixed(width), h: .Fixed(3.0), style: groove }) { mut v =>
+        v.decorative()
+        v.rect("fill", ui.Box { w: .Fixed(std.num.max(now, 0.0) * width), h: .Fill, style: fill })
+    }
+}

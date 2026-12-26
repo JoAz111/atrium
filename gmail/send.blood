@@ -1,0 +1,48 @@
+/// Sends mail through Gmail. See "Uploading attachments" in the documentation of the Gmail API.
+namespace gmail
+
+/// Mails with files are too long for the usual address.
+priv const UPLOAD: str = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
+/// Between the two parts of the request. [[mime.write]] never makes a line like it.
+priv const EDGE: str = "atrium-request"
+
+priv fn upload(mail: str, thread: str) -> str {
+    assert !mail.is_empty()
+    assert !mail.contains("--$EDGE")
+    let place = if thread.is_empty() { "{}" } else {
+        "{\"threadId\":${std.json.encode(thread)}}"
+    }
+    let first = "--$EDGE\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$place\r\n"
+    "$first--$EDGE\r\nContent-Type: message/rfc822\r\n\r\n$mail\r\n--$EDGE--"
+}
+
+priv fn send_mail(
+    mail: str,
+    thread: str,
+) -> sync.Delivery needs { Keys, Web } fails { sync.Trouble } {
+    let answer = hand_over(mail, thread)?
+    // The conversation is gone, so the mail starts one of its own.
+    if answer.status == 404 && !thread.is_empty() { answer = hand_over(mail, "")? }
+    if answer.status >= 200 && answer.status < 300 { return .Done }
+    if answer.is_lost || answer.status >= 500 { return .Unclear }
+    fail trouble(answer)
+}
+
+priv fn hand_over(mail: str, thread: str) -> Answer needs { Keys, Web } fails { sync.Trouble } {
+    let answers = ask([Request {
+        url: "$UPLOAD/messages/send?uploadType=multipart",
+        method: .Post,
+        kind: "multipart/related; boundary=$EDGE",
+        body: upload(mail, thread),
+    }])?
+    assert answers.len() == 1
+    answers[0].clone()
+}
+
+priv fn knows_sent(mail_id: str) -> bool needs { Keys, Web } fails { sync.Trouble } {
+    assert !mail_id.is_empty()
+    let query = ""
+    std.url.encode_component(mut query, "rfc822msgid:$mail_id in:sent")
+    assert !query.contains(" ")
+    !get<Listing>("messages?maxResults=1&q=$query")?.messages.is_empty()
+}

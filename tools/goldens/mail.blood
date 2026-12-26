@@ -1,0 +1,42 @@
+/// Samples of mail to write: lines like `to: Ada <ada@example.com>`, then an empty line, and then
+/// its HTML. A `file:` has a name, a kind, and its text, with a bar between them.
+namespace goldens
+
+priv const SENT_S: u64 = 1_797_768_000
+
+priv fn describe_outgoing(text: str) -> str {
+    let end = text.find("\n\n") ?? text.len()
+    let html = text[std.num.min(end + 2, text.len())..text.len()].trim_end().clone()
+    let mail = mime.Outgoing {
+        from: mime.Person { name: "", address: "" },
+        to: [],
+        sent_s: SENT_S,
+        id: "a1b2c3@atrium.example",
+        text: reader.from_html(html).plain(),
+        html,
+    }
+    for line in text[0..end].lines() {
+        let halves = std.text.splitn(line, ": ", 2)
+        if halves.len() == 2 { take(mut mail, halves[0], halves[1]) }
+    }
+    mime.write(mail).replace("\r\n", "\n")
+}
+
+priv fn take(mut mail: mime.Outgoing, name: str, value: str) {
+    match name {
+        "from" => mail.from = mime.people(value)[0].clone()
+        "to" => mail.to = mime.people(value)
+        "cc" => mail.cc = mime.people(value)
+        "bcc" => mail.bcc = mime.people(value)
+        // What a line cannot hold, such as an attempt to write a header of one's own.
+        "subject" => mail.subject = value.replace("\\r", "\r").replace("\\n", "\n")
+        "answers" => mail.answers = value.clone()
+        "references" => mail.references = value.clone()
+        "file" => {
+            let parts = value.split("|")
+            let data = [b for b in std.bytes.of_str(parts[2])]
+            mail.files.push(mime.File { name: parts[0].clone(), kind: parts[1].clone(), data })
+        }
+        _ => {}
+    }
+}

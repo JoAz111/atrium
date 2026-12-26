@@ -1,0 +1,339 @@
+/// A mail that is being written in the window, and what becomes of it after it was sent.
+namespace core.state
+
+/// People to choose from while an address is typed.
+pub const SUGGESTIONS_COUNT_MAX: u64 = 6
+priv const QUOTE_TEXT_BYTES_MAX: u64 = 2_000
+/// How long a mail can be taken back.
+pub const UNDO_S: u64 = 10
+
+/// Where the keyboard can be.
+@derive(Copy, Eq, Show)
+pub enum Field { To, Cc, Bcc, Subject, Text, Link }
+
+pub fn Field.title(field: Field) -> str {
+    match field {
+        .To => "To"
+        .Cc => "Cc"
+        .Bcc => "Bcc"
+        .Subject => "Subject"
+        .Text => "Text"
+        .Link => "Link"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mark { Bold, Italic, Underline, Bullets, Numbers }
+
+/// What the text at the cursor looks like.
+@derive(Copy, Eq, Show)
+pub struct Marks {
+    pub is_bold: bool = false
+    pub is_italic: bool = false
+    pub is_underlined: bool = false
+    pub is_bullets: bool = false
+    pub is_numbers: bool = false
+}
+
+/// The draft that is open.
+@derive(Eq, Show)
+pub struct Writing {
+    pub draft: core.draft.Draft
+    /// Whether something was typed that is not stored yet.
+    pub is_dirty: bool = false
+    /// Whether an answer shows who gets it.
+    pub has_people: bool = false
+    pub has_copies: bool = false
+    /// An answer stands below its conversation, and everything else in a panel of its own.
+    pub is_panel: bool
+    pub is_large: bool = false
+    pub marks: Marks = Marks {}
+    /// The address of a link, while it is being typed.
+    pub link: Option<str> = .None
+    /// The field that was typed into last.
+    pub field: Field = .Text
+    pub suggestions: Vec<mime.Person> = []
+    pub picked: u64 = 0
+    /// Why it cannot go out, or nothing.
+    pub problem: str = ""
+    /// Whether it is being asked if it should go out without a subject.
+    pub is_asking: bool = false
+    /// What was typed where there is no web engine to write in.
+    pub text: str = ""
+    /// The start of what stood there before, in plain text, and whether it is shown.
+    pub quote_text: str = ""
+    pub has_quote: bool = false
+}
+
+/// What the writer does.
+@derive(Eq, Show)
+pub enum Pen {
+    New
+    /// Answers the open conversation, or passes it on.
+    Answer { kind: core.draft.Kind }
+    Edit { field: Field, text: str }
+    /// From the editor, so it may come late.
+    Body { draft: u64, html: str }
+    Look { draft: u64, marks: Marks }
+    Format { mark: Mark }
+    ToggleLink
+    ApplyLink
+    TogglePeople
+    ShowCopies
+    ToggleQuote
+    ToggleSize
+    /// To the next suggestion, or the one before.
+    StepSuggestion { is_down: bool }
+    PickSuggestion { at: u64 }
+    Focus { field: Field }
+    Attach
+    DropFile { file: u64 }
+    Send
+    /// Without a subject.
+    SendAnyway
+    StopAsking
+    Save
+    Close
+    Discard
+    /// Takes back the mail that was sent last.
+    Undo
+    /// Another second to do so is over.
+    CountUndo
+    EndUndo
+    /// Opens a mail again that did not go out.
+    Reopen { draft: u64 }
+    /// Forgets such a mail.
+    Forget { draft: u64 }
+}
+
+/// Where the keyboard goes from `field`, forwards or back.
+pub fn Writing.beside(w: Writing, field: Field, is_forward: bool) -> Field {
+    let order: Vec<Field> = [.To]
+    if w.has_copies { order.append_move([.Cc, .Bcc]) }
+    if w.is_panel { order.push(.Subject) }
+    order.push(.Text)
+    let at: u64 = 0
+    for i in 0..order.len() { if order[i] == field { at = i } }
+    let next = if is_forward { at + 1 } else { at.saturating_sub(1) }
+    assert order.len() >= 2
+    assert next <= order.len()
+    order[std.num.min(next, order.len() - 1)]
+}
+
+/// What is typed after the last comma.
+pub fn fragment(text: str) -> str {
+    let parts = text.split(",")
+    assert !parts.is_empty()
+    let last = parts[parts.len() - 1].trim().clone()
+    assert !last.contains(",")
+    last
+}
+
+priv fn write(mut s: State, move pen: Pen) {
+    match move pen {
+        .New => start_draft(mut s, .New)
+        .Answer { kind } => start_draft(mut s, kind)
+        .CountUndo => {
+            assert s.undo_s <= UNDO_S
+            s.undo_s = s.undo_s.saturating_sub(1)
+            if s.undo_s == 0 { s.undoable = .None }
+        }
+        .Undo => if move std.mem.take(mut s.undoable) is .Some(draft) {
+            close_draft(mut s)
+            s.is_opening = true
+            send(mut s, .Unsend { draft })
+        }
+        .EndUndo => s.undoable = .None
+        .Reopen { draft } => {
+            close_draft(mut s)
+            s.unsent.retain { u => u.draft != draft }
+            s.is_opening = true
+            send(mut s, .Unsend { draft })
+        }
+        .Forget { draft } => {
+            s.unsent.retain { u => u.draft != draft }
+            send(mut s, .DropDraft { draft })
+        }
+        other => if move std.mem.take(mut s.writing) is .Some(w) {
+            edit(mut s, w, move other)
+        }
+    }
+}
+
+priv fn start_draft(mut s: State, kind: core.draft.Kind) {
+    if !(s.access is .SignedIn) { return }
+    let thread: Option<u64> = .None
+    if kind != .New {
+        let .Some(r) = s.reading else { return }
+        if !(r.load is .Ready) { return }
+        thread = .Some(r.thread)
+    }
+    if s.writing is .Some(w) {
+        if w.draft.kind == kind && w.draft.thread == thread { return }
+    }
+    close_draft(mut s)
+    assert thread.is_some() == (kind != .New)
+    s.is_opening = true
+    send(mut s, .StartDraft { kind, thread })
+    assert s.writing.is_none()
+}
+
+/// What an open draft does with the pen. It is put back into the state, unless that ends it.
+priv fn edit(mut s: State, move w: Writing, move pen: Pen) {
+    assert w.draft.id > 0
+    assert s.writing.is_none()
+    match move pen {
+        .Edit { field, text } => type_into(mut s, mut w, field, text)
+        .Body { draft, html } => if draft == w.draft.id {
+            w.draft.html = html
+            w.is_dirty = true
+        }
+        .Look { draft, marks } => if draft == w.draft.id { w.marks = marks }
+        .Format { mark } => send(mut s, .Format { draft: w.draft.id, mark })
+        .ToggleLink => {
+            let is_shown = w.link.is_none()
+            w.link = if is_shown { .Some("") } else { .None }
+            send(mut s, .Focus { draft: w.draft.id, field: if is_shown { .Link } else { .Text } })
+        }
+        .ApplyLink => if w.link is .Some(address) {
+            if !address.trim().is_empty() {
+                send(mut s, .MakeLink { draft: w.draft.id, address: address.trim().clone() })
+            }
+            w.link = .None
+        }
+        .TogglePeople => w.has_people = !w.has_people
+        .ShowCopies => {
+            w.has_copies = true
+            send(mut s, .Focus { draft: w.draft.id, field: .Cc })
+        }
+        .ToggleQuote => w.has_quote = !w.has_quote
+        .ToggleSize => w.is_large = !w.is_large
+        .StepSuggestion { is_down } => step_suggestion(mut w, is_down)
+        .PickSuggestion { at } => {
+            pick_suggestion(mut w, at)
+            send(mut s, .Focus { draft: w.draft.id, field: w.field })
+        }
+        .Focus { field } => {
+            if field is .To | .Cc | .Bcc { w.has_people = true }
+            w.suggestions = []
+            send(mut s, .Focus { draft: w.draft.id, field })
+        }
+        .Attach => send(mut s, .Attach { draft: w.draft.id })
+        .DropFile { file } => {
+            w.draft.files.retain { f => f.id != file }
+            send(mut s, .DropFile { draft: w.draft.id, file })
+        }
+        .Send => {
+            let needs_subject = w.draft.kind is .New | .Forward
+            return send_mail(mut s, w, needs_subject)
+        }
+        .SendAnyway => return send_mail(mut s, w, false)
+        .StopAsking => w.is_asking = false
+        .Save => save(mut s, mut w)
+        .Close => {
+            s.writing = .Some(w)
+            return close_draft(mut s)
+        }
+        .Discard => return send(mut s, .DropDraft { draft: w.draft.id })
+        // These do not need an open draft, and never get here.
+        .New | .Answer { .. } | .Undo | .CountUndo | .EndUndo => {}
+        .Reopen { .. } | .Forget { .. } => {}
+    }
+    s.writing = .Some(w)
+    assert s.writing.is_some()
+}
+
+priv fn save(mut s: State, mut w: Writing) {
+    if !w.is_dirty { return }
+    w.is_dirty = false
+    assert w.draft.id > 0
+    send(mut s, .SaveDraft { draft: w.draft.clone() })
+    assert !w.is_dirty
+}
+
+/// Leaves the draft where it can be found again. One without a word in it is forgotten.
+priv fn close_draft(mut s: State) {
+    let .Some(w) = move std.mem.take(mut s.writing) else { return }
+    assert w.draft.id > 0
+    if w.draft.is_empty() { send(mut s, .DropDraft { draft: w.draft.id }) } else {
+        save(mut s, mut w)
+    }
+    assert s.writing.is_none()
+}
+
+/// An answer goes with its conversation.
+priv fn settle_draft(mut s: State) {
+    let .Some(w) = s.writing else { return }
+    if w.is_panel { return }
+    let is_here = if s.reading is .Some(r) { w.draft.thread == .Some(r.thread) } else { false }
+    if !is_here { close_draft(mut s) }
+    assert is_here || s.writing.is_none()
+}
+
+/// What is left to do before the window closes.
+pub fn State.finish(mut s: State) {
+    close_draft(mut s)
+    assert s.writing.is_none()
+}
+
+priv fn send_mail(mut s: State, move w: Writing, needs_subject: bool) {
+    w.is_asking = false
+    w.problem = w.draft.obstacle() ?? ""
+    if !w.problem.is_empty() {
+        s.writing = .Some(w)
+        return
+    }
+    if needs_subject && w.draft.subject.trim().is_empty() {
+        w.is_asking = true
+        s.writing = .Some(w)
+        return
+    }
+    assert w.draft.id > 0
+    assert w.problem.is_empty()
+    s.undoable = .Some(w.draft.id)
+    s.undo_s = UNDO_S
+    send(mut s, .SendDraft { draft: w.draft })
+    assert s.writing.is_none()
+    assert s.undoable.is_some()
+}
+
+/// A draft is there to be written on.
+priv fn open_draft(mut s: State, move draft: core.draft.Draft) {
+    if !(s.access is .SignedIn) || draft.id == 0 { return }
+    close_draft(mut s)
+    // Without its conversation, an answer has a panel too.
+    let is_here = if s.reading is .Some(r) { draft.thread == .Some(r.thread) } else { false }
+    let is_panel = draft.kind is .New | .Forward || !is_here
+    let has_copies = !draft.cc.is_empty() || !draft.bcc.is_empty()
+    let id = draft.id
+    let field = if is_panel && draft.to.is_empty() { Field.To } else { Field.Text }
+    let quote = reader.from_html(draft.quote).plain()
+    let end = quote.floor_char_boundary(std.num.min(quote.len(), QUOTE_TEXT_BYTES_MAX))
+    let quote_text = quote[0..end].trim().clone()
+    let text = reader.from_html(draft.html).plain().trim_end().clone()
+    s.writing = .Some(Writing { draft, has_copies, is_panel, text, quote_text })
+    if s.undoable == .Some(id) { s.undoable = .None }
+    assert end <= quote.len()
+    assert !s.is_opening
+    send(mut s, .Focus { draft: id, field })
+    assert s.writing.is_some()
+}
+
+priv fn take_suggestions(mut s: State, text: str, move people: Vec<mime.Person>) {
+    let .Some(open) = s.writing else { return }
+    let w = open.clone()
+    let typed = match w.field {
+        .To => w.draft.to.clone()
+        .Cc => w.draft.cc.clone()
+        .Bcc => w.draft.bcc.clone()
+        .Subject | .Text | .Link => return
+    }
+    // More was typed since.
+    if fragment(typed) != text { return }
+    people.truncate(SUGGESTIONS_COUNT_MAX)
+    w.suggestions = people
+    assert w.suggestions.len() <= SUGGESTIONS_COUNT_MAX
+    w.picked = 0
+    s.writing = .Some(w)
+    assert s.writing.is_some()
+}

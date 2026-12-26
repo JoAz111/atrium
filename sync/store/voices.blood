@@ -1,0 +1,80 @@
+/// Who wrote in a conversation, as its line in a list says it: "Rowan, me, Mina".
+namespace sync.store
+
+/// `sent_ms` is when they wrote first.
+@derive(sql.Row) priv struct Voice { thread: u64, address: str, name: str, sent_ms: u64 }
+
+/// Everyone who wrote in `threads`, in the order in which they did.
+priv fn writers_of(threads: [u64]) -> Vec<Voice> needs { sql.Db } fails { sql.Error } {
+    assert threads.len() <= core.mail.THREADS_COUNT_MAX + 1
+    let out: Vec<Voice> = []
+    let from: u64 = 0
+    for _ in 0..threads.len() / IDS_COUNT + 1 {
+        let to = std.num.min(from + IDS_COUNT, threads.len())
+        if from == to { break }
+        let some = threads[from..to].to_vec()
+        out.append_move(sql"SELECT thread, address, MAX(sender) AS name, MIN(sent_ms) AS sent_ms
+            FROM messages WHERE thread IN ${sql.list(some)}
+            GROUP BY thread, address ORDER BY thread, sent_ms".query_as<Voice>()?)
+        from = to
+    }
+    assert from == threads.len()
+    out
+}
+
+/// More names than this become the first and the last one.
+priv const NAMES_COUNT_MAX: u64 = 3
+
+/// Gives each conversation its names, and the subject that it began with.
+priv fn name_all(
+    mut threads: Vec<core.mail.Thread>,
+    writers: Vec<Voice>,
+    places: std.Map<u64, u64>,
+    me: str,
+) {
+    let from: u64 = 0
+    for i in 0..writers.len() {
+        if i + 1 < writers.len() && writers[i + 1].thread == writers[from].thread { continue }
+        let group = writers[from..i + 1]
+        from = i + 1
+        let .Some(at) = (try places.get(group[0].thread)).ok() else { continue }
+        threads[at].subject = without_re(threads[at].subject)
+        let others = [w.address.clone() for w in group if !is_same(w.address, me)]
+        // The picture is of someone else, wherever there is one.
+        if is_same(threads[at].address, me) && !others.is_empty() {
+            threads[at].address = others[others.len() - 1].clone()
+        }
+        let is_alone = group.len() == 1
+        let names = [
+            if is_same(w.address, me) { "me" } else if is_alone { w.name.clone() } else {
+                short(w.name)
+            } for w in group
+        ]
+        threads[at].sender = if names.len() > NAMES_COUNT_MAX {
+            "${names[0]} … ${names[names.len() - 1]}"
+        } else { std.text.join(names, ", ") }
+    }
+    assert from == writers.len()
+}
+
+priv fn is_same(a: str, b: str) -> bool { a.lower() == b.lower() }
+
+/// The first name of a person, who may be written as "Hill, Jonah". What a company calls itself
+/// stays whole.
+priv fn short(name: str) -> str {
+    let halves = name.trim().split(", ")
+    let whole = if halves.len() == 2 { "${halves[1]} ${halves[0]}" } else { name.trim().clone() }
+    let words = [w.clone() for w in whole.split(" ") if !w.is_empty()]
+    if words.len() == 2 && !name.contains("@") { words[0].clone() } else { whole }
+}
+
+/// An answer has the subject of what it answers.
+priv fn without_re(subject: str) -> str {
+    let rest = subject.trim().clone()
+    for _ in 0..subject.len() / 3 {
+        if !rest.lower().starts_with("re:") { break }
+        rest = rest[3..rest.len()].trim().clone()
+    }
+    assert rest.len() <= subject.len()
+    rest
+}
