@@ -229,6 +229,25 @@ pub fn fetch_file(
     .File { file, data: sync.Endpoint.file(source.mail, source.remote, source.size)? }
 }
 
+/// Asks the server what `text` finds. What is not here yet is fetched right after.
+pub fn search(
+    account: u64,
+    text: str,
+    position: str,
+    now_ms: u64,
+) -> sync.Notice needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    assert !text.is_empty()
+    let finds = sync.Endpoint.search(text, position)?
+    assert finds.remotes.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        for remote in finds.remotes {
+            if sync.store.is_held(account, remote)? { continue }
+            sync.store.want(account, wanted(remote, 0, ""), now_ms)?
+        }
+    } }?
+    .Found { text: text.clone(), remotes: finds.remotes.clone(), position: finds.position.clone() }
+}
+
 /// Fetches a file that a draft takes along.
 pub fn run_errand(
     errand: sync.store.Errand,

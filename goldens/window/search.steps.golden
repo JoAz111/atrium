@@ -1,0 +1,154 @@
+look side
+
+    magnifyingglass | Search mail | ⌘K
+    Mailboxes
+    tray.fill | Inbox | 9
+    clock | Snoozed
+    paperplane | Sent
+    star | Starred
+    archivebox | All Mail
+    pencil.circle | Drafts
+    exclamationmark.circle | Spam
+    trash | Trash
+    Labels
+    Projects | 3
+    Receipts | 25
+    User feedback | 36
+    Legal | 3
+    Team | 16
+    Wedding | 1
+    Notifications
+    Newsletters
+    Demo User
+    demo@swiftmail.example
+press cmd+k
+look
+    picked: row 1 of 10
+    magnifyingglass | Search mail or type a command
+    Commands
+    tray | Go to Inbox
+    clock | Go to Snoozed
+    paperplane | Go to Sent
+    star | Go to Starred
+    archivebox | Go to All Mail
+    pencil.circle | Go to Drafts
+    exclamationmark.circle | Go to Spam
+    trash | Go to Trash
+    square.and.pencil | Compose
+    archivebox | Archive conversation
+picture search-commands
+type press
+look
+    picked: row 1 of 2
+    magnifyingglass | press | xmark.circle.fill
+    Mail
+    Notion | Q3 launch room — 6 updates | 8:30
+    Dropbox | Maya shared “Launch Assets” with you | Yesterday
+picture search
+press down
+press down
+press up
+press enter
+look
+    selected: Maya shared “Launch Assets” with you
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Maya shared “Launch Assets” with you
+    Dropbox | no-reply@dropbox.com
+    19 Dec at 16:30
+    to Me
+    The folder contains the final app screenshots, wordmark, and press kit.
+    Dropbox
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+press escape
+look
+    selected: Maya shared “Launch Assets” with you
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Today | Sun, 20 Dec
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star
+    Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
+    Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
+    Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
+    Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
+    Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Yesterday | Sat, 19 Dec
+    Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
+    Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
+    Dropbox | Maya shared “Launch Assets” with you | — The folder contains the final app screenshots, wordmark, and… | 16:30 | star
+    Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
+    Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
+    The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
+    Studio Newsletter | The new shape of product work | — How small teams are using agents to tighten the loop from idea to… | 14:30 | star
+    Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
+press cmd+k
+type archive
+look
+    picked: row 1 of 1
+    magnifyingglass | archive | xmark.circle.fill
+    Commands
+    archivebox | Archive conversation
+press enter
+look
+    selected: 3 new messages in #launch
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Today | Sun, 20 Dec
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | paperclip | 12:00 | star
+    Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
+    Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
+    Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | paperclip | 10:00 | star
+    Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
+    Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
+    Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | paperclip | 7:30 | star
+    Yesterday | Sat, 19 Dec
+    Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
+    Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
+    Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
+    Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
+    The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
+    Studio Newsletter | The new shape of product work | — How small teams are using agents to tighten the loop from idea to… | 14:30 | star
+    Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
+    Cal.com | New booking: Leo Martin — product walkthrough | — Thursday at 4:30 PM · 30 minutes · Google Meet | 13:30 | star
+click Search mail
+type zzz
+look
+    picked: row 1 of 0
+    magnifyingglass | zzz | xmark.circle.fill
+    Searching all mail…
+click Clear search
+type go trash
+press enter
+look
+    selected: nothing
+    Trash | square.and.pencil
+    Nothing here
+press cmd+k
+type launch room
+press enter
+look
+    selected: nothing
+    chevron.left | Trash | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Q3 launch room — 6 updates
+    Notion | team@notion.so
+    20 Dec at 8:30
+    to Me
+    The launch checklist, press notes, and customer FAQ were updated.
+    Notion
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+press escape
+look
+    selected: nothing
+    Trash | square.and.pencil
+    Nothing here
+press cmd+k
+press escape
+press j
+look
+    selected: nothing
+    Trash | square.and.pencil
+    Nothing here

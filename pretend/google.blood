@@ -135,11 +135,16 @@ priv fn Google.tokens(mut g: Google, form: str) -> gmail.Answer {
 /// The newest first, a few at a time. The token of a page is where it starts.
 priv fn Google.list(g: Google, query: str) -> gmail.Answer {
     let question = (try std.url.query_param(query, "q")).ok() ?? ""
-    if !question.is_empty() { return g.look_for(question) }
     let token = (try std.url.query_param(query, "pageToken")).ok() ?? "0"
-    let from = std.num.parse_u64(token) ?? 0
+    if !question.is_empty() { return g.look_for(question, token) }
     let newest = g.notes.clone()
     newest.sort_by { a, b => b.sent_ms.cmp(a.sent_ms) }
+    g.page(newest, token)
+}
+
+/// `token` is where the page starts.
+pub fn Google.page(_g: Google, newest: Vec<Note>, token: str) -> gmail.Answer {
+    let from = std.num.parse_u64(token) ?? 0
     if from >= newest.len() { return fine("{\"resultSizeEstimate\":0}") }
     let to = std.num.min(from + LISTED_COUNT, newest.len())
     assert from < to

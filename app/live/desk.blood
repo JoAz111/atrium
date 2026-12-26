@@ -17,6 +17,8 @@ pub enum Order {
     SignOut
     Write(Paper)
     Fetch { file: u64, keeps: bool }
+    Search { text: str }
+    SearchServer { text: str }
     Heard(Vec<sync.Notice>)
     /// The database failed.
     Broken { why: str }
@@ -49,6 +51,9 @@ priv struct Desk {
     viewed: Option<Waiting> = .None
     pictures: Vec<u64> = []
     asked: Vec<Asked> = []
+    hunt: Option<Hunt> = .None
+    /// The conversation that somebody opened last.
+    guest: Option<u64> = .None
     /// Everyone who can be suggested while an address is typed.
     people: Vec<mime.Person> = []
     status: str = ""
@@ -130,7 +135,10 @@ pub fn attend(ways: Ways, client: str) needs { Room } {
         if heard is .Err(.Closed) { return }
         if move heard is .Ok(order) { follow(mut desk, ways, move order) }
         if !desk.is_stale || now_ms().saturating_sub(desk.listed_ms) < LIST_EVERY_MS { continue }
-        try { show_list(mut desk, ways)? } catch {
+        try {
+            show_list(mut desk, ways)?
+            refresh_found(mut desk, ways)?
+        } catch {
             e => complain(mut desk, ways, "The mail on this computer cannot be read: $e")
         }
     }
@@ -156,7 +164,10 @@ priv fn obey(
             desk.shown = .None
             show_list(mut desk, ways)?
         }
-        .Thread { thread, visit } => show_thread(mut desk, ways, thread, visit)?
+        .Thread { thread, visit } => {
+            desk.guest = .Some(thread)
+            show_thread(mut desk, ways, thread, visit)?
+        }
         .Do { thread, deed, number } => {
             assert number > desk.deed_number
             desk.deed_number = number
@@ -169,6 +180,8 @@ priv fn obey(
         .SignOut => sign_out(mut desk, ways)?
         .Write(paper) => write(mut desk, ways, paper)?
         .Fetch { file, keeps } => want_file(mut desk, ways, file, keeps)?
+        .Search { text } => search(mut desk, ways, text)?
+        .SearchServer { text } => search_server(mut desk, ways, text)
         .Heard(notices) => for notice in notices { hear(mut desk, ways, notice)? }
         .Broken { why } => complain(mut desk, ways, "The mail cannot be stored: $why")
     }
@@ -203,6 +216,11 @@ priv fn hear(
         .File { file, data } => take_file(mut desk, ways, file, data, "")?
         .FileFailed { file, why } => take_file(mut desk, ways, file, [], why)?
         .Lost { draft } => tell(ways, .Files { draft, files: sync.store.draft_files(draft)? })
+        .Found { text, remotes, position } => {
+            let finds = sync.Finds { remotes: remotes.clone(), position: position.clone() }
+            take_finds(mut desk, ways, text, .Some(finds))?
+        }
+        .SearchFailed { text } => take_finds(mut desk, ways, text, .None)?
         .Unsent { .. } => if desk.engine is .Some(e) { tell_unsent(ways, e.account)? }
         .Undone { why, .. } => {
             desk.is_stale = true
@@ -255,10 +273,17 @@ priv fn show_list(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error }
     let rows = sync.store.list(engine.account, shelf, desk.source, desk.category, count_max)?
     let has_more = rows.len() == count_max
     rows.truncate(desk.count_max)
+    let me = owner_of(ways).address
+    // Whoever reads a mail goes on reading it when the list does not have it, or no longer.
+    let is_guest = if desk.guest is .Some(id) { !rows.any({ row => row.id == id }) } else { false }
+    let guests: Vec<sync.store.Listed> = []
+    if is_guest && sync.store.listed(desk.guest ?? 0)? is .Some(row) { guests.push(row) }
+    let guest = sync.store.threads(guests, me, { ms => minute_of(ms) })?
     let mail = core.state.Mail {
         source: desk.source,
         category: desk.category,
-        threads: sync.store.threads(rows, owner_of(ways).address, { ms => minute_of(ms) })?,
+        threads: sync.store.threads(rows, me, { ms => minute_of(ms) })?,
+        guest: if guest.is_empty() { .None } else { .Some(guest[0].clone()) },
         labels: sync.store.labels(engine.account)?,
         unread_count: sync.store.unread_count(shelf)?,
         has_more,

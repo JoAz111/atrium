@@ -37,7 +37,9 @@ priv fn picture(mut stage: Stage, name: str, update: bool) needs {
     let folder = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
     let path = if update { golden } else { "$folder/atrium-$name.png" }
     stand_still(mut stage, path)?
-    if stage.desk.has_pages {
+    // Blood keeps the search above every mail, but only on a real screen. Here a mail would be put
+    // on top of it, so its place stays empty instead.
+    if stage.desk.has_pages && stage.desk.state.search.is_none() {
         hand.Hand.draw(std.bytes.of_str(path))
         wait_for_engine(mut stage)?
     }

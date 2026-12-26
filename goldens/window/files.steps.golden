@@ -16,8 +16,7 @@ look
     to Ada Example
     Here is the plan.
     [Picture]
-    plan.pdf | _.._fdp.exe
-    pdf | arrow.down.to.line | exe | arrow.down.to.line
+    pdf | plan.pdf | arrow.down.to.line | exe | _.._fdp.exe | arrow.down.to.line
     8 bytes | 10 bytes
     arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
 picture files

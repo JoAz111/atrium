@@ -33,6 +33,8 @@ pub struct Day {
     priv written: Vec<str> = []
     /// Of those, the ones that take a file along, and what is in it.
     priv carried: Vec<(str, str)> = []
+    /// The last search, until it is answered.
+    priv sought: Option<str> = .None
 }
 
 /// The roles that every account starts with, and two boxes of its own.
@@ -139,6 +141,7 @@ pub fn Day.play(
     d.pass_time(world, CALM_MS)?
     d.check_agreement(world)?
     d.check_written(world)?
+    d.check_index()?
     let overdrafts_count = world.with { mut w => w.weather.overdrafts_count }
     if overdrafts_count > 0 { fail Broken { why: "asked for more than the quota" } }
 }
@@ -184,6 +187,7 @@ priv fn Day.hear(
 ) needs { sql.Db } fails { sql.Error, Broken } {
     if notice is .Changed { return }
     d.note("engine: $notice")
+    d.hear_found(notice)
     let .Undone { thread, message, deed, .. } = notice else { return }
     let now_ms = d.now_ms
     let kept_count = sql"SELECT count(*) FROM action_targets t JOIN actions a ON a.id = t.action

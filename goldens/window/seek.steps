@@ -1,0 +1,45 @@
+account
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+press cmd+k
+type noon
+press enter
+wait Shall we say noon?
+press escape
+press cmd+k
+type from:maya
+wait Mail
+look
+press escape
+press cmd+k
+type ticket
+wait Mail
+press enter
+wait I have them.
+look
+press s
+server Re: Tickets: SENT STARRED
+look side
+arrive Are we still on?
+wait 1
+look
+press escape
+look
+press cmd+k
+type example
+wait Show more results
+click Show more results
+look
+press escape
+offline
+press cmd+k
+type NOON
+wait The server did not answer. This is the mail on this computer.
+look
+press enter
+wait Shall we say noon?
+look

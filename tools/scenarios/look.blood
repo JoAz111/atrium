@@ -12,10 +12,10 @@ priv fn seen(mut stage: Stage) -> Vec<Sight> {
     let .Some(slot) = move leased else { return out }
     let shown = slot.session.scene.slab.shown
     let decl = slot.session.scene.slab.v.decl
-    // What lies under the panel for a new mail is out of reach.
-    let cover = ui.key("root").child("cover")
+    // What lies under the panel for a new mail, or under the search, is out of reach.
+    let covers = [ui.key("root").child("cover"), ui.key("root").child("search")]
     let first: u64 = 0
-    for i in 0..decl.len() { if decl.id[i] == cover { first = i } }
+    for i in 0..decl.len() { if covers.any({ c => c == decl.id[i] }) { first = i } }
     for i in first..decl.len() {
         let (from, count) = (decl.text_at[i].to_u64(), decl.text_len[i].to_u64())
         if count == 0 || i >= shown.presented.len() { continue }
@@ -75,12 +75,13 @@ priv fn find(sights: Vec<Sight>, name: str, count: u64) -> Option<ui.Rect> {
 /// What is beside the sidebar in words, or the sidebar itself.
 priv fn look(mut stage: Stage, is_side: bool) -> str {
     let s = stage.desk.state
-    let is_covered = s.writing is .Some(w) && w.is_panel
+    let is_covered = s.search.is_some() || (s.writing is .Some(w) && w.is_panel)
     let edge = if s.has_sidebar && !is_covered { app.look.SIDEBAR_WIDTH } else { 0.0 }
     let selected = if s.selected is .Some(id) && s.find(id) is .Some(at) {
         s.threads[at].subject.clone()
     } else { "nothing" }
     let out = if is_side { "" } else { "    selected: $selected" }
+    if s.search is .Some(h) { out = "    picked: row ${h.picked + 1} of ${s.choices().len()}" }
     let above: u64 = 0
     for sight in seen(mut stage) {
         if !sight.is_drawn || (sight.place.x < edge) != is_side { continue }

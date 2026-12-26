@@ -1,0 +1,119 @@
+/// Finds mail by its words. SQLite keeps an index of them, which triggers hold up to date.
+namespace sync.store
+
+priv const TERMS_COUNT_MAX: u64 = 8
+priv const TERM_BYTES_MAX: u64 = 64
+/// The start of a very long mail is enough to find it.
+priv const BODY_BYTES_MAX: u64 = 100_000
+
+/// What only the server understands, such as `from:maya`.
+priv const OPERATORS: [str; 24] = [
+    "after", "bcc", "before", "category", "cc", "deliveredto", "filename", "from", "has", "in",
+    "is", "label", "larger", "list", "newer", "newer_than", "older", "older_than", "rfc822msgid",
+    "size", "smaller", "subject", "to", "around",
+]
+
+priv fn is_operator(word: str) -> bool {
+    if word.starts_with("-") && word.len() > 1 { return true }
+    let at = (try word.find(":")).ok() ?? return false
+    let name = word[0..at].lower()
+    OPERATORS.any { o => o == name }
+}
+
+/// Whether there is anything in `word` that the index could know.
+priv fn has_letter(word: str) -> bool {
+    for i in 0..word.len() {
+        let b = word.byte(i)
+        let is_letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if is_letter || b >= 128 { return true }
+    }
+    false
+}
+
+/// `text` as the index wants to be asked: every word, or the start of it, in any order. Nothing
+/// when only the server can answer it.
+pub fn match_text(text: str) -> Option<str> {
+    let terms: Vec<str> = []
+    for word in text.split(" ") {
+        if is_operator(word) { return .None }
+        // A quote would end the term, and what comes after it would be a command to the index.
+        let plain = word.replace("\"", "").replace("\0", "")
+        if !has_letter(plain) || terms.len() == TERMS_COUNT_MAX { continue }
+        let end = plain.floor_char_boundary(std.num.min(plain.len(), TERM_BYTES_MAX))
+        terms.push("\"${plain[0..end]}\"*")
+    }
+    assert terms.len() <= TERMS_COUNT_MAX
+    if terms.is_empty() { return .None }
+    let out = std.text.join(terms, " ")
+    assert out.ends_with("*")
+    .Some(out)
+}
+
+/// The conversations on this computer that have all of `text` in one message, the newest first.
+pub fn search(
+    account: u64,
+    text: str,
+    count_max: u64,
+) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    assert count_max > 0
+    let .Some(terms) = match_text(text) else { return [] }
+    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM (
+            SELECT m.thread AS thread, max(m.sent_ms) AS newest_ms FROM words w
+            JOIN messages m ON m.id = w.rowid JOIN threads k ON k.id = m.thread
+            WHERE words MATCH $terms AND m.account = $account AND k.is_kept = 1
+            GROUP BY m.thread ORDER BY newest_ms DESC LIMIT $count_max) f
+        JOIN threads t ON t.id = f.thread
+        ORDER BY t.sent_ms DESC, t.id DESC".query_as<Listed>()?
+    assert found.len() <= count_max
+    found
+}
+
+/// The conversations of `remotes`, as far as they are here, the newest first.
+pub fn threads_of(
+    account: u64,
+    remotes: [str],
+) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
+    if remotes.is_empty() { return [] }
+    assert remotes.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    let names = [r.clone() for r in remotes]
+    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM threads t WHERE t.id IN (
+            SELECT thread FROM messages WHERE account = $account AND remote IN ${sql.list(names)})
+        ORDER BY t.sent_ms DESC, t.id DESC".query_as<Listed>()?
+    assert found.len() <= remotes.len()
+    found
+}
+
+/// How many of `remotes` are not here.
+pub fn missing_count(
+    account: u64,
+    remotes: [str],
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    if remotes.is_empty() { return 0 }
+    let names = [r.clone() for r in remotes]
+    let count = sql"SELECT count(*) FROM messages
+        WHERE account = $account AND remote IN ${sql.list(names)}".scalar<u64>()?
+    assert account > 0
+    assert count <= remotes.len()
+    remotes.len() - count
+}
+
+/// The text of a message is here now, so its words are too.
+priv fn put_words(message: u64, body: sync.Body) needs { sql.Db } fails { sql.Error } {
+    assert message > 0
+    let text = if body.html.is_empty() { body.text.clone() } else {
+        reader.from_html(body.html).plain()
+    }
+    let some = text[0..text.floor_char_boundary(std.num.min(text.len(), BODY_BYTES_MAX))].clone()
+    let _ = sql"DELETE FROM words WHERE rowid = $message".exec()?
+    let put = sql"INSERT INTO words (rowid, subject, people, preview, body)
+        SELECT id, subject, sender || ' ' || address || ' ' || recipients, preview, $some
+        FROM messages WHERE id = $message".exec()?
+    assert put == 1
+}
+
+/// One conversation, as a list would have it.
+pub fn listed(thread: u64) -> Option<Listed> needs { sql.Db } fails { sql.Error } {
+    assert thread > 0
+    sql"SELECT ${sql.frag(COLUMNS)} FROM threads t WHERE t.id = $thread".query_opt<Listed>()?
+}

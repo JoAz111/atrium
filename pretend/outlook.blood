@@ -18,6 +18,7 @@ priv fn outlook_traits() -> sync.Traits {
         send_cost: 2,
         find_cost: 1,
         file_cost: 1,
+        search_cost: 1,
         fetch_count_max: 20,
         apply_count_max: 20,
     }
@@ -129,5 +130,8 @@ pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
     }
     fn file(remote: str, file: str, _size: u64) -> Vec<u8> fails { sync.Trouble } {
         world.with { mut w => w.file(remote, file, outlook_traits().file_cost)? }
+    }
+    fn search(text: str, position: str) -> sync.Finds fails { sync.Trouble } {
+        world.with { mut w => w.search(text, position, outlook_traits().search_cost)? }
     }
 }

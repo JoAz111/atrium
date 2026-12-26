@@ -1,0 +1,20 @@
+/// Looks for mail with Gmail's own search, which knows every word and `from:maya` too.
+namespace gmail
+
+priv const FOUND_COUNT: u64 = 50
+
+priv fn search_mail(
+    text: str,
+    position: str,
+) -> sync.Finds needs { Keys, Web } fails { sync.Trouble } {
+    assert !text.is_empty()
+    let query = ""
+    std.url.encode_component(mut query, text)
+    assert !query.contains("&")
+    // Without another word from us, Gmail leaves out the trash and the spam.
+    let page = "messages?maxResults=$FOUND_COUNT&q=$query${page_of(position)}"
+    let found = get<Listing>(page)?
+    let remotes = [m.id.clone() for m in found.messages]
+    remotes.truncate(sync.PAGE_ITEMS_COUNT_MAX)
+    sync.Finds { remotes, position: found.next.clone() }
+}

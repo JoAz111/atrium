@@ -1,0 +1,43 @@
+/// Searches in the middle of everything else, and whether the index knows what it should.
+namespace simulation
+
+/// Somebody looks for some of the mail, or goes on to something else before the answer came.
+pub fn Day.seek_one(mut d: Day) {
+    let text = ["About", "About old", "About new", "nothing at all"][d.dice.pick(4)].clone()
+    let position = if d.dice.pick(3) == 0 { "10" } else { "" }
+    d.note("looks for: $text from '$position'")
+    d.engine.look_for(text, position)
+    d.sought = .Some(text)
+    assert d.sought.is_some()
+}
+
+/// An answer ends the wait for it, whether it is a good one or not.
+pub fn Day.hear_found(mut d: Day, notice: sync.Notice) {
+    let text = match notice {
+        .Found { text, .. } => text.clone()
+        .SearchFailed { text } => text.clone()
+        _ => return
+    }
+    // An answer to an earlier one leaves the last one waiting.
+    if d.sought is .Some(last) && last == text { d.sought = .None }
+}
+
+/// The index has exactly the words of the mail that is here, and every search was answered.
+pub fn Day.check_index(d: Day) needs { sql.Db } fails { sql.Error, Broken } {
+    if d.sought is .Some(text) { fail Broken { why: "nobody answered the search for $text" } }
+    let (words, mails) = (
+        sql"SELECT count(*) FROM words".scalar<u64>()?,
+        sql"SELECT count(*) FROM messages".scalar<u64>()?,
+    )
+    if words != mails { fail Broken { why: "$words in the index, and $mails mails" } }
+    for subject in sql.column<str>(sql"SELECT DISTINCT subject FROM messages")? {
+        let terms = sync.store.match_text(subject) ?? continue
+        let found = sql.column<u64>(sql"SELECT rowid FROM words WHERE words MATCH $terms
+            ORDER BY rowid")?
+        // `new1` is also the beginning of `new12`.
+        let start = "$subject%"
+        let there = sql.column<u64>(sql"SELECT id FROM messages WHERE subject LIKE $start
+            ORDER BY id")?
+        if found != there { fail Broken { why: "$subject: found $found instead of $there" } }
+    }
+}

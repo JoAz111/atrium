@@ -42,6 +42,8 @@ priv fn sign_out(mut s: State, client: str, why: str) {
     s.writing = .None
     s.undoable = .None
     s.fetching = .None
+    s.search = .None
+    s.guest = .None
     s.unsent = []
     s.reading = .None
     s.selected = .None

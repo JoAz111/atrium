@@ -1,0 +1,315 @@
+/// Finding mail and commands, in one panel for both. This computer answers at once, and the server
+/// once the typing stops for a moment.
+namespace core.state
+
+/// The server is asked for texts of at least this many bytes.
+pub const SEEK_BYTES_MIN: u64 = 2
+priv const SEEK_BYTES_MAX: u64 = 400
+
+/// How far a search got.
+@derive(Copy, Eq, Show)
+pub enum Reach {
+    /// Only this computer was asked.
+    Here
+    Asking
+    Everywhere
+    /// The server did not answer.
+    Failed
+}
+
+/// What can be done from the panel.
+@derive(Copy, Eq, Show)
+pub enum Command { Go { mailbox: core.mail.Mailbox }, Compose, Archive, MarkUnread }
+
+/// A row of the panel.
+@derive(Copy, Eq, Show)
+pub enum Choice { Command { command: Command }, Thread { thread: u64 } }
+
+/// The panel while it is open.
+@derive(Eq, Show)
+pub struct Search {
+    pub text: str = ""
+    /// What `found` belongs to. It can be behind `text` for a moment.
+    pub answered: str = ""
+    /// First what was found on this computer, and then what only the server found.
+    pub found: Vec<core.mail.Thread> = []
+    pub here_count: u64 = 0
+    pub reach: Reach = .Here
+    pub has_more: bool = false
+    /// Whether the server still has to be asked.
+    pub is_waiting: bool = false
+    pub picked: u64 = 0
+    /// Enter was pressed before there was anything to choose from.
+    pub is_eager: bool = false
+}
+
+/// An answer to [[Effect.Search]] and [[Effect.SearchServer]].
+@derive(Eq, Show)
+pub struct Found {
+    pub text: str
+    pub threads: Vec<core.mail.Thread>
+    pub here_count: u64
+    pub reach: Reach
+    pub has_more: bool = false
+}
+
+/// What is done in the panel.
+@derive(Eq, Show)
+pub enum Seek {
+    Toggle
+    Edit { text: str }
+    /// To the next row, or the one before.
+    Step { is_down: bool }
+    Pick
+    PickAt { at: u64 }
+    /// The typing stopped for a moment.
+    AskServer
+    /// Goes on where the server stopped.
+    More
+    /// A click on the panel itself, which must not take the keyboard from the field.
+    Hold
+}
+
+pub fn Command.title(command: Command) -> str {
+    let title = match command {
+        .Go { mailbox } => "Go to ${mailbox.title()}"
+        .Compose => "Compose"
+        .Archive => "Archive conversation"
+        .MarkUnread => "Mark conversation unread"
+    }
+    assert !title.is_empty()
+    // Longer ones would not fit on a row.
+    assert title.len() <= 40
+    title
+}
+
+/// The conversation that a command would be about: the open one, or else the selected one.
+priv fn current(s: State) -> Option<u64> {
+    let id = if s.reading is .Some(r) { r.thread } else { s.selected? }
+    assert id > 0
+    if s.find(id) is .Some(at) { assert s.threads[at].id == id }
+    s.find(id)
+}
+
+/// Every command that makes sense now and matches what was typed.
+pub fn State.commands(s: State) -> Vec<Command> {
+    let .Some(h) = s.search else { return [] }
+    let all = [Command.Go { mailbox: entry.0 } for entry in core.mail.MAILBOXES]
+    all.push(.Compose)
+    if current(s) is .Some(at) {
+        if s.threads[at].place is .Inbox | .Snoozed { all.push(.Archive) }
+        if !s.threads[at].is_unread { all.push(.MarkUnread) }
+    }
+    let some = [c for c in all if c.is_meant(h.text)]
+    assert all.len() >= core.mail.MAILBOXES.len()
+    assert some.len() <= all.len()
+    some
+}
+
+/// Whether every typed word begins a word of the title. Anything looser finds `rent` in `Archive
+/// conversation`, and then Enter archives a mail that somebody only wanted to find.
+priv fn Command.is_meant(command: Command, text: str) -> bool {
+    let words = [w.clone() for w in command.title().lower().split(" ")]
+    for typed in text.trim().lower().split(" ") {
+        if !words.any({ w => w.starts_with(typed) }) { return false }
+    }
+    true
+}
+
+/// The rows of the panel, from top to bottom.
+pub fn State.choices(s: State) -> Vec<Choice> {
+    let .Some(h) = s.search else { return [] }
+    let out = [Choice.Command { command: c } for c in s.commands()]
+    for t in h.found { out.push(.Thread { thread: t.id }) }
+    assert h.here_count <= h.found.len()
+    assert out.len() >= h.found.len()
+    out
+}
+
+priv fn seek(mut s: State, move seek: Seek) {
+    if seek is .Toggle { return toggle_search(mut s) }
+    let .Some(h) = s.search else { return }
+    let after = h.clone()
+    match move seek {
+        .Toggle => {}
+        .Hold => return send(mut s, .FocusSearch)
+        .Edit { text } => return edit_search(mut s, text)
+        .Step { is_down } => {
+            let count = s.choices().len()
+            if count == 0 { return }
+            // It goes around at both ends.
+            after.picked = (h.picked + if is_down { 1 } else { count - 1 }) % count
+        }
+        .Pick => return pick_choice(mut s, h.picked)
+        .PickAt { at } => return pick_choice(mut s, at)
+        .AskServer => {
+            if !h.is_waiting { return }
+            ask_server(mut s, mut after)
+        }
+        .More => {
+            send(mut s, .FocusSearch)
+            if !h.has_more || h.reach is .Asking { return }
+            ask_server(mut s, mut after)
+        }
+    }
+    assert after.here_count <= after.found.len()
+    s.search = .Some(after)
+    assert s.search.is_some()
+}
+
+priv fn toggle_search(mut s: State) {
+    if s.search.is_some() { return close_search(mut s) }
+    // What is being written keeps the keyboard.
+    if s.writing.is_some() || s.is_opening || !(s.access is .SignedIn) { return }
+    s.search = .Some(Search {})
+    send(mut s, .FocusSearch)
+    assert s.search.is_some()
+}
+
+priv fn close_search(mut s: State) {
+    s.search = .None
+    // Nobody waits for the rest any more.
+    send(mut s, .Search { text: "" })
+    assert s.search.is_none()
+    assert !s.outbox.is_empty()
+}
+
+priv fn ask_server(mut s: State, mut h: Search) {
+    assert h.text.trim().len() >= SEEK_BYTES_MIN
+    h.is_waiting = false
+    h.reach = .Asking
+    send(mut s, .SearchServer { text: h.text.trim().clone() })
+    assert !s.outbox.is_empty()
+}
+
+priv fn edit_search(mut s: State, text: str) {
+    let .Some(h) = s.search else { return }
+    // The button that clears it had the click, and with it the keyboard.
+    if text.is_empty() { send(mut s, .FocusSearch) }
+    let kept = text[0..text.floor_char_boundary(std.num.min(text.len(), SEEK_BYTES_MAX))].clone()
+    if kept == h.text { return }
+    let words = kept.trim().clone()
+    let is_same = words == h.text.trim()
+    // The old rows stay for the moment that the new ones take, so that nothing flickers.
+    let after = Search { text: kept, is_eager: false, ..h.clone() }
+    if !is_same {
+        after.picked = 0
+        after.has_more = false
+        after.reach = .Here
+        after.is_waiting = words.len() >= SEEK_BYTES_MIN
+        if words.is_empty() {
+            after.found = []
+            after.here_count = 0
+            after.answered = ""
+        }
+        send(mut s, .Search { text: words })
+    }
+    s.search = .Some(after)
+    assert s.search.is_some()
+}
+
+priv fn pick_choice(mut s: State, at: u64) {
+    let .Some(h) = s.search else { return }
+    let all = s.choices()
+    assert all.len() >= h.found.len()
+    let is_behind = h.answered != h.text.trim()
+    let is_command = at < all.len() && all[at] is .Command { .. }
+    let is_coming = at >= all.len() && (h.is_waiting || h.reach is .Asking)
+    if (is_behind && !is_command) || is_coming {
+        // These rows are about something else that was typed, or there are none yet.
+        s.search = .Some(Search { is_eager: true, ..h.clone() })
+        return
+    }
+    if at >= all.len() { return }
+    match all[at] {
+        .Thread { thread } => {
+            let .Some(found) = h.found.find { t => t.id == thread } else { return }
+            close_search(mut s)
+            open_found(mut s, found)
+        }
+        .Command { command } => {
+            close_search(mut s)
+            run(mut s, command)
+        }
+    }
+    assert s.search.is_none()
+}
+
+priv fn run(mut s: State, command: Command) {
+    assert s.search.is_none()
+    let thread: Option<u64> = if current(s) is .Some(at) { .Some(s.threads[at].id) } else { .None }
+    match command {
+        .Go { mailbox } => show(mut s, .Mailbox { mailbox })
+        .Compose => write(mut s, .New)
+        .Archive => if thread is .Some(id) { act(mut s, id, .Archive) }
+        .MarkUnread => if thread is .Some(id) { act(mut s, id, .Unread) }
+    }
+    assert s.outbox.len() <= OUTBOX_COUNT_MAX
+}
+
+priv fn take_found(mut s: State, move found: Found) {
+    let .Some(open) = s.search else { return }
+    let h = open.clone()
+    // It answers something that was typed before.
+    if found.text != h.text.trim() { return }
+    let before = s.choices()
+    let picked: Option<Choice> = if h.picked < before.len() { .Some(before[h.picked]) } else {
+        .None
+    }
+    let is_new = h.answered != found.text
+    let Found { text, threads, here_count, reach, has_more } = move found
+    s.search = .Some(Search {
+        here_count: std.num.min(here_count, threads.len()),
+        answered: text,
+        found: threads,
+        // An answer from here does not mean that the server was not asked.
+        reach: if reach is .Here { h.reach } else { reach },
+        has_more,
+        is_eager: false,
+        ..h
+    })
+    // The same row stays picked, wherever it is now.
+    let at = if is_new || picked.is_none() { 0 } else {
+        s.choices().find_index({ c => Option.Some(c) == picked }) ?? 0
+    }
+    if s.search is .Some(now) { s.search = .Some(Search { picked: at, ..now.clone() }) }
+    assert at == 0 || at < s.choices().len()
+    if h.is_eager { pick_choice(mut s, at) }
+    assert s.is_sound()
+}
+
+/// Opens a conversation that the list may not have. It is then only here to be read.
+priv fn open_found(mut s: State, thread: core.mail.Thread) {
+    assert thread.id > 0
+    if s.find(thread.id).is_some() { return open(mut s, thread.id) }
+    s.visit += 1
+    s.reading = .Some(Reading { thread: thread.id })
+    welcome(mut s, thread)
+    send(mut s, .LoadThread { thread: thread.id, visit: s.visit })
+    assert s.guest == .Some(thread.id)
+}
+
+/// Keeps the conversation that is open, although the list does not have it.
+priv fn welcome(mut s: State, thread: core.mail.Thread) {
+    assert s.find(thread.id).is_none()
+    s.threads.retain { t => s.guest != .Some(t.id) }
+    if s.threads.len() == core.mail.THREADS_COUNT_MAX {
+        s.threads.truncate(core.mail.THREADS_COUNT_MAX - 1)
+        if s.selected is .Some(id) && s.find(id).is_none() { s.selected = .None }
+    }
+    s.threads.push(thread.clone())
+    s.guest = .Some(thread.id)
+    if s.selected.is_none() { select_first(mut s) }
+    assert s.threads.len() <= core.mail.THREADS_COUNT_MAX
+}
+
+/// Once it is closed, such a conversation is gone from here.
+priv fn settle_guest(mut s: State) {
+    let .Some(guest) = s.guest else { return }
+    if s.reading is .Some(r) && r.thread == guest { return }
+    s.threads.retain { t => t.id != guest }
+    s.guest = .None
+    if s.selected == .Some(guest) { select_first(mut s) }
+    assert s.find(guest).is_none()
+    assert s.selected != .Some(guest)
+}

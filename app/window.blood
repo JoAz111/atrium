@@ -15,6 +15,8 @@ priv const LIST_HEIGHT_MAX: f32 = 10_000_000.0
 priv const JUMP_WAIT_MS: i64 = 2_000
 /// What was typed is stored this often.
 priv const SAVE_WAIT_MS: i64 = 500
+/// The server is asked once the typing stopped for this long.
+priv const SEEK_WAIT_MS: i64 = 250
 
 priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.Msg>) {
     let has_mail = !(desk.state.access is .SignedOut | .SigningIn)
@@ -33,6 +35,11 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
     if desk.state.is_jumping { sh.every("jump", std.time.millis(JUMP_WAIT_MS), .EndJump) }
     if desk.state.writing is .Some(w) && w.is_dirty {
         sh.every("save", std.time.millis(SAVE_WAIT_MS), .Write { pen: .Save })
+    }
+    if desk.state.search is .Some(h) && h.is_waiting {
+        // Another text is another clock, so it starts again with every letter.
+        let ask = core.state.Msg.Find { seek: .AskServer }
+        sh.every("seek${h.text}", std.time.millis(SEEK_WAIT_MS), ask)
     }
     if desk.state.undoable is .Some(draft) {
         sh.every("undo$draft", std.time.millis(1_000), .Write { pen: .CountUndo })
@@ -55,6 +62,7 @@ pub fn turn(
         if desk.state.outbox.is_empty() { break }
     }
     let before = desk.state.selected
+    let picked_before = if desk.state.search is .Some(h) { h.picked } else { 0 }
     let is_there = r.next(
         mut desk,
         { desk, mut sh => shell(desk, mut sh) },
@@ -62,6 +70,10 @@ pub fn turn(
         { mut desk, move msg, mut _cmds => core.state.update(mut desk.state, msg) },
     )
     if desk.state.selected != before { follow(desk.state, mut r) }
+    if desk.state.search is .Some(h) && h.picked != picked_before {
+        let row = app.view.search_row_id(h.picked)
+        bring(mut r, app.view.search_list_id(), row, h.picked == 0)
+    }
     if is_there {
         show_pages(mut desk, mut r)
         move_focus(mut desk, mut r)
@@ -93,6 +105,7 @@ priv fn work(
                 scroll(mut r, page, if is_down { SCROLL_STEP } else { -SCROLL_STEP })
             }
             .Focus { field, .. } => desk.focus = .Some(field)
+            .FocusSearch => desk.wants_search = true
             .Format { draft, mark } => order(draft, page.order_script(order_of(mark)))
             .MakeLink { draft, address } => order(draft, page.link_script(address))
             other => app.Outside.ask(move other)
@@ -118,24 +131,32 @@ priv fn work(
 /// Moves the list so that the selected conversation can be seen.
 priv fn follow(s: core.state.State, mut r: ui.app.Runner<ui.app.Main, core.state.Msg>) {
     let .Some(thread) = s.selected else { return }
+    let shown = s.visible()
+    let is_first = !shown.is_empty() && s.threads[shown[0]].id == thread
+    bring(mut r, app.view.list_id(), app.view.row_id(thread), is_first)
+}
+
+/// Moves `list` just so far that all of `row` can be seen.
+priv fn bring(
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    list: ui.Id,
+    row: ui.Id,
+    is_first: bool,
+) {
     let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
     let leased = r.take_slot(at)
     let .Some(slot) = move leased else { return }
-    let list = slot.session.scene.rect_of(app.view.list_id())
-    let row = slot.session.scene.rect_of(app.view.row_id(thread))
+    let whole = slot.session.scene.rect_of(list)
+    let part = slot.session.scene.rect_of(row)
     r.restore_slot(at, move slot)
-    let .Some(frame) = list else { return }
-    let shown = s.visible()
-    if !shown.is_empty() && s.threads[shown[0]].id == thread {
-        // All the way up, so that the day above the first conversation can be seen too.
-        scroll(mut r, app.view.list_id(), -LIST_HEIGHT_MAX)
-        return
-    }
-    let .Some(place) = row else { return }
+    let .Some(frame) = whole else { return }
+    // All the way up, so that the words above the first row can be seen too.
+    if is_first { return scroll(mut r, list, -LIST_HEIGHT_MAX) }
+    let .Some(place) = part else { return }
     let above = frame.y - place.y
     let below = place.y + place.h - frame.y - frame.h
-    if above > 0.0 { scroll(mut r, app.view.list_id(), -above) } else if below > 0.0 {
-        scroll(mut r, app.view.list_id(), below)
+    if above > 0.0 { scroll(mut r, list, -above) } else if below > 0.0 {
+        scroll(mut r, list, below)
     }
 }
 

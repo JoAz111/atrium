@@ -10,6 +10,7 @@ pub enum Nudge {
     /// The text of this conversation is not here yet.
     Open { thread: u64 }
     File { file: u64 }
+    Search { text: str, position: str }
     /// There is something to tell the server.
     Hurry
 }
@@ -63,6 +64,7 @@ priv fn serve(
                 .Ok(.Stop) => return .Idle
                 .Ok(.Open { thread }) => engine.open(thread)
                 .Ok(.File { file }) => engine.fetch(file)
+                .Ok(.Search { text, position }) => engine.look_for(text, position)
                 .Ok(.Hurry) => {}
                 .Err(.Timeout) => break
                 .Err(.Closed) => {

@@ -215,10 +215,35 @@ ALTER TABLE draft_files ADD COLUMN remote TEXT NOT NULL DEFAULT '';
 UPDATE draft_files SET size = length(data);
 "
 
-priv const MIGRATIONS: [sql.Migration; 3] = [
+priv const FOURTH: str = r"
+-- The words of every message, under its id. `body` is only there once somebody opened it.
+CREATE VIRTUAL TABLE words USING fts5(subject, people, preview, body, content='',
+    contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
+INSERT INTO words (rowid, subject, people, preview, body)
+    SELECT m.id, m.subject, m.sender || ' ' || m.address || ' ' || m.recipients, m.preview,
+        coalesce(b.text, '') FROM messages m LEFT JOIN bodies b ON b.message = m.id;
+CREATE TRIGGER words_added AFTER INSERT ON messages BEGIN
+    INSERT INTO words (rowid, subject, people, preview, body) VALUES (NEW.id, NEW.subject,
+        NEW.sender || ' ' || NEW.address || ' ' || NEW.recipients, NEW.preview, '');
+END;
+-- Marks and moves change no words, and only the text of a draft ever does.
+CREATE TRIGGER words_changed AFTER UPDATE ON messages WHEN OLD.subject != NEW.subject
+    OR OLD.preview != NEW.preview OR OLD.sender != NEW.sender OR OLD.address != NEW.address
+    OR OLD.recipients != NEW.recipients BEGIN
+    DELETE FROM words WHERE rowid = OLD.id;
+    INSERT INTO words (rowid, subject, people, preview, body) VALUES (NEW.id, NEW.subject,
+        NEW.sender || ' ' || NEW.address || ' ' || NEW.recipients, NEW.preview, '');
+END;
+CREATE TRIGGER words_gone AFTER DELETE ON messages BEGIN
+    DELETE FROM words WHERE rowid = OLD.id;
+END;
+"
+
+priv const MIGRATIONS: [sql.Migration; 4] = [
     sql.Migration { version: 1, name: "mail", up: FIRST },
     sql.Migration { version: 2, name: "writing", up: SECOND },
     sql.Migration { version: 3, name: "files", up: THIRD },
+    sql.Migration { version: 4, name: "search", up: FOURTH },
 ]
 
 /// The id of a row that was just added.

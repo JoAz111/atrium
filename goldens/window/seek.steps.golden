@@ -1,0 +1,106 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+press cmd+k
+type noon
+press enter
+wait Shall we say noon?
+press escape
+press cmd+k
+type from:maya
+wait Mail
+look
+    picked: row 1 of 1
+    magnifyingglass | from:maya | xmark.circle.fill
+    Mail
+    M | Maya Chen | Lunch on Friday | 11:00
+press escape
+press cmd+k
+type ticket
+wait Mail
+press enter
+wait I have them.
+look
+    selected: Lunch on Friday
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Re: Tickets
+    Ada Example | ada@example.com
+    A | 20 Dec at 8:00
+    to Ada Example
+    I have them.
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+press s
+server Re: Tickets: SENT STARRED
+look side
+
+    magnifyingglass | Search mail | ⌘K
+    Mailboxes
+    tray.fill | Inbox
+    clock | Snoozed
+    paperplane | Sent
+    star | Starred
+    archivebox | All Mail
+    pencil.circle | Drafts
+    exclamationmark.circle | Spam
+    trash | Trash
+    Labels
+    Receipts
+    A | Ada Example
+    ada@example.com
+arrive Are we still on?
+wait 1
+look
+    selected: Lunch on Friday
+    chevron.left | Inbox | star.fill | archivebox | envelope | trash | arrowshape.turn.up.left
+    Re: Tickets
+    Ada Example | ada@example.com
+    A | 20 Dec at 8:00
+    to Ada Example
+    I have them.
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward
+press escape
+look
+    selected: Lunch on Friday
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | square.and.pencil
+    Today | Sun, 20 Dec
+    M | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
+    M | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    H | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+press cmd+k
+type example
+wait Show more results
+click Show more results
+look
+    picked: row 1 of 5
+    magnifyingglass | example | xmark.circle.fill
+    Mail
+    M | Maya Chen | Are we still on? | 12:00
+    M | Maya Chen | Lunch on Friday | 11:00
+    H | Hill, Jonah | Rent | 10:00
+    S | Shop | Your order | 9:00
+    A | Ada Example | Re: Tickets | 8:00
+press escape
+offline
+press cmd+k
+type NOON
+wait The server did not answer. This is the mail on this computer.
+look
+    picked: row 1 of 1
+    magnifyingglass | NOON | xmark.circle.fill
+    The server did not answer. This is the mail on this computer.
+    Mail
+    M | Maya Chen | Lunch on Friday | 11:00
+press enter
+wait Shall we say noon?
+look
+    selected: Lunch on Friday
+    chevron.left | Inbox | star | archivebox | envelope | trash | arrowshape.turn.up.left
+    Lunch on Friday
+    Maya Chen | maya@example.com
+    M | 20 Dec at 11:00
+    to Ada Example
+    Shall we say noon?
+    arrowshape.turn.up.left | Reply | arrowshape.turn.up.left.2 | Reply All | arrowshape.turn.up.right | Forward

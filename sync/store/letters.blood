@@ -160,5 +160,6 @@ pub fn put_body(
         VALUES (${h.id}, ${body.html}, ${body.text}, ${body.mail_id}, ${body.references},
             ${body.reply_to}, ${body.to}, ${body.cc})".exec()?
     assert put == 1
+    put_words(h.id, body)?
     put_files(h.id, body.files[0..std.num.min(body.files.len(), core.mail.FILES_COUNT_MAX)])?
 }

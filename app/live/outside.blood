@@ -43,12 +43,14 @@ pub layer app.Outside.Live(
                 }
             }
             .Fetch { file, keeps } => { let _ = ways.orders.send(.Fetch { file, keeps }) }
+            .Search { text } => { let _ = ways.orders.send(.Search { text }) }
+            .SearchServer { text } => { let _ = ways.orders.send(.SearchServer { text }) }
             .Preview { path } => if !app.platform.Files.show(ways.bell.window(), path) {
                 reveal(ways, path)
             }
             .Reveal { path } => reveal(ways, path)
             // The window does these itself.
-            .Scroll { .. } | .Focus { .. } | .Format { .. } | .MakeLink { .. } => {}
+            .Scroll { .. } | .Focus { .. } | .FocusSearch | .Format { .. } | .MakeLink { .. } => {}
         }
     }
     fn collect() -> Vec<app.Parcel> {

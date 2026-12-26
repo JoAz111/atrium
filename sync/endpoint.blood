@@ -20,6 +20,7 @@ pub struct Traits {
     pub send_cost: u64
     pub find_cost: u64
     pub file_cost: u64
+    pub search_cost: u64
     pub fetch_count_max: u64
     pub apply_count_max: u64
 }
@@ -136,6 +137,14 @@ pub enum Verdict {
     Refused { why: str }
 }
 
+/// A part of what a search found.
+@derive(Eq, Show)
+pub struct Finds {
+    pub remotes: Vec<str>
+    /// Where to go on from, or empty when this is all.
+    pub position: str
+}
+
 /// How it went for a mail that was handed over.
 @derive(Copy, Eq, Show)
 pub enum Delivery {
@@ -178,4 +187,7 @@ pub service Endpoint {
     fn has_sent(mail_id: str) -> bool fails { Trouble }
     /// The bytes of a file that came with the message `remote`. `size` is what is known of it.
     fn file(remote: str, file: str, size: u64) -> Vec<u8> fails { Trouble }
+    /// The messages that `text` finds, outside the trash and the spam, the newest first. It goes on
+    /// from `position` unless that is empty.
+    fn search(text: str, position: str) -> Finds fails { Trouble }
 }
