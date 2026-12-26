@@ -1,0 +1,151 @@
+/// Designed mails, which the web engine of the system draws in its own time.
+namespace scenarios
+
+/// The web engine gets this many turns to say how tall a mail is, or to follow a click.
+priv const WAITS_COUNT_MAX: u64 = 1_000
+/// Once it has said so, the window needs a few turns to make room.
+priv const CALM_COUNT: u64 = 20
+
+priv fn wait_for_mails(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {
+    if !stage.desk.has_pages { return }
+    let calm_count: u64 = 0
+    for _ in 0..WAITS_COUNT_MAX {
+        let is_ready = !stage.desk.pages.any({ p => p.height == 0 })
+        calm_count = if is_ready { calm_count + 1 } else { 0 }
+        if calm_count == CALM_COUNT { return }
+        turn(mut stage)
+    }
+}
+
+/// Where each designed mail is, in whole points.
+priv fn mails(stage: Stage) -> str needs { page.Engine } {
+    let out = ""
+    if stage.desk.pages.is_empty() { return "    no designed mail\n" }
+    for p in stage.desk.pages {
+        let place = Vec.filled<f32>(4, 0.0)
+        page.Engine.seen(p.key.to_u64(), mut place)
+        let at = [number.to_i64() for number in place]
+        out.push("    ${p.height} tall, seen at ${at[0]}, ${at[1]}, ${at[2]} by ${at[3]}\n")
+    }
+    out
+}
+
+/// What a hand does, by the numbers of `hand.h`.
+priv const MOVE: u32 = 0
+priv const PRESS: u32 = 1
+priv const DRAG: u32 = 2
+priv const LET_GO: u32 = 3
+/// A drag gets from one place to the other in this many moves.
+priv const MOVES_COUNT: u64 = 8
+/// Two fingers on a trackpad send this many points at a time.
+priv const WHEEL_STEP: u64 = 15
+priv const COPIED_BYTES_MAX: u64 = 4_096
+
+/// Uses the first designed mail as a hand does, and says what came of it. Places are points into
+/// the part of the mail that can be seen.
+priv fn touch(mut stage: Stage, step: str) -> str needs {
+    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+} fails { Wrong } {
+    if stage.desk.pages.is_empty() { fail Wrong { why: "$step: there is no designed mail" } }
+    let seen = Vec.filled<f32>(4, 0.0)
+    page.Engine.seen(stage.desk.pages[0].key.to_u64(), mut seen)
+    wait_for_engine(mut stage)?
+    let words = step.split(" ")
+    assert words.len() >= 2
+    if words[1] == "copy" && words.len() == 2 { return copy(mut stage) }
+    if words[1] == "type" && words.len() == 3 && words[2].len() == 1 {
+        hand.Hand.key(words[2].byte(0).to_u32(), 0)
+        return ""
+    }
+    let at: Vec<f32> = []
+    for word in words[2..words.len()] { at.push((std.num.parse_u64(word) ?? 0).to_f32()) }
+    if words[1] == "click" && at.len() == 2 {
+        let (x, y) = (seen[0] + at[0], seen[1] + at[1])
+        for kind in [MOVE, PRESS, LET_GO] { move_hand(mut stage, kind, x, y)? }
+        return follow(mut stage)
+    }
+    if words[1] == "drag" && at.len() == 4 {
+        drag(mut stage, [seen[0] + at[0], seen[1] + at[1], seen[0] + at[2], seen[1] + at[3]])?
+        return ""
+    }
+    if (words[1] == "down" || words[1] == "up") && at.len() == 1 {
+        let (x, y) = (seen[0] + seen[2] / 2.0, seen[1] + seen[3] / 2.0)
+        wheel(mut stage, x, y, at[0].to_u64(), words[1] == "down")
+        return ""
+    }
+    fail Wrong { why: "no such step: $step" }
+}
+
+priv fn move_hand(mut stage: Stage, kind: u32, x: f32, y: f32) needs {
+    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+} fails { Wrong } {
+    assert kind <= LET_GO
+    hand.Hand.mouse(kind, x, y)
+    turn(mut stage)
+    wait_for_engine(mut stage)?
+}
+
+/// The web engine works beside us, so what it was told may not have happened yet.
+priv fn wait_for_engine(mut stage: Stage) needs {
+    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+} fails { Wrong } {
+    hand.Hand.ask()
+    for _ in 0..WAITS_COUNT_MAX {
+        if hand.Hand.waits() == 0 { return }
+        turn(mut stage)
+    }
+    fail Wrong { why: "the web engine did not say that it was done" }
+}
+
+/// `line` is where it starts, and then where it ends.
+priv fn drag(mut stage: Stage, line: Vec<f32>) needs {
+    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+} fails { Wrong } {
+    assert line.len() == 4
+    move_hand(mut stage, MOVE, line[0], line[1])?
+    move_hand(mut stage, PRESS, line[0], line[1])?
+    for i in 1..MOVES_COUNT + 1 {
+        let part = i.to_f32() / MOVES_COUNT.to_f32()
+        let x = line[0] + (line[2] - line[0]) * part
+        move_hand(mut stage, DRAG, x, line[1] + (line[3] - line[1]) * part)?
+    }
+    move_hand(mut stage, LET_GO, line[2], line[3])?
+}
+
+/// Two fingers on a trackpad, which let go without a swing.
+priv fn wheel(mut stage: Stage, x: f32, y: f32, distance: u64, is_down: bool) needs {
+    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+} {
+    let steps_count = distance / WHEEL_STEP
+    assert steps_count > 0
+    let by = if is_down { -WHEEL_STEP.to_i32() } else { WHEEL_STEP.to_i32() }
+    for i in 0..steps_count {
+        hand.Hand.wheel(x, y, by, if i == 0 { 1 } else { 2 })
+        turn(mut stage)
+    }
+    hand.Hand.wheel(x, y, 0, 4)
+}
+
+priv fn copy(mut stage: Stage) -> str needs {
+    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+} {
+    hand.Hand.key("c".byte(0).to_u32(), 1)
+    let bytes = Vec.filled<u8>(COPIED_BYTES_MAX, 0)
+    for _ in 0..WAITS_COUNT_MAX / 5 {
+        turn(mut stage)
+        let count = hand.Hand.copied(mut bytes)
+        assert count <= COPIED_BYTES_MAX
+        if count > 0 { return "    copies ${std.text.from_utf8_lossy(bytes[0..count])}\n" }
+    }
+    "    copies nothing\n"
+}
+
+/// Says which address the last click opened.
+priv fn follow(mut stage: Stage) -> str needs { app.Outside, page.Engine, ui.WindowHost } {
+    for _ in 0..WAITS_COUNT_MAX / 5 {
+        let opened = move std.mem.take(mut stage.opened)
+        if opened is .Some(address) { return "    opens $address\n" }
+        turn(mut stage)
+    }
+    "    opens nothing\n"
+}

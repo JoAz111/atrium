@@ -1,0 +1,114 @@
+/// What is put around a mail before a web engine gets it, the same on every system.
+namespace page
+
+/// Scripts of the mail never run, and pictures are all that it may fetch.
+priv const HEAD: str = r#"<!doctype html><meta charset=utf-8>
+<meta http-equiv=x-dns-prefetch-control content=off>
+<meta name=viewport content="width=device-width">
+<style>body { margin: 0 }
+iframe, frame, object, embed { display: none !important }</style>
+"#
+
+/// A mail as a document of its own. `ground` is the color behind it, such as `#ffffff`.
+pub fn document(mail: str, ground: str, has_remote_pictures: bool) -> str {
+    assert ground.len() == 7
+    assert ground.starts_with("#")
+    let pictures = if has_remote_pictures { "data: http: https:" } else { "data:" }
+    let rules = "default-src 'none'; img-src $pictures; style-src 'unsafe-inline'"
+    let more = "base-uri 'none'; form-action 'none'"
+    let policy = "<meta http-equiv=Content-Security-Policy content=\"$rules; $more\">"
+    "$HEAD$policy<style>html { background: $ground }</style>$mail"
+}
+
+/// Our own script, in a world that the mail cannot reach. `atriumTell` is up to each system, and
+/// takes the height of the mail in points. The height comes first, so that no color can spoil it.
+pub fn script(is_dark: bool) -> str { if is_dark { "$MEASURE$DARKEN" } else { MEASURE } }
+
+priv const MEASURE: str = r#"
+void (() => {
+    const tell = () => atriumTell(document.body.scrollHeight)
+    new ResizeObserver(tell).observe(document.body)
+    tell()
+})()
+"#
+
+/// Makes a light mail dark, and leaves its design alone: light greys turn dark, and text changes
+/// only where it could no longer be read. What stands on a picture or a gradient stays as it is.
+/// Nothing is changed before everything was looked at, so a mail is never left half dark.
+priv const DARKEN: str = r#"
+void (() => {
+    const COUNT_MAX = 5000
+    const [GROUND, RAISED, LINE] = [[28, 28, 30], [44, 44, 46], [62, 62, 66]]
+    const [STRONG, SECOND, WHITE] = [[244, 244, 245], [208, 208, 211], [255, 255, 255]]
+    const KEPT = new Set(["IMG", "PICTURE", "VIDEO", "CANVAS", "svg"])
+    const parse = text => {
+        const found = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(text)
+        return found && [+found[1], +found[2], +found[3], +(found[4] ?? 1)]
+    }
+    const mix = (from, to, part) => from.slice(0, 3).map((v, i) => v + (to[i] - v) * part)
+    const light = color => {
+        const [r, g, b] = color.map(v => ((v / 255 + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a, b) => {
+        const [x, y] = [light(a), light(b)]
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+    }
+    const isGrey = c => Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) <= 35
+    const write = c => "rgb(" + c.slice(0, 3).map(Math.round).join(",") + ")"
+    const hasText = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())
+    const readable = (color, before, after) => {
+        const was = contrast(color, before)
+        if (contrast(color, after) >= Math.min(was, 4.5)) return null
+        if (isGrey(color) && was >= 12) return STRONG
+        if (isGrey(color) && was >= 7) return SECOND
+        const steps = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
+        const part = steps.find(s => contrast(mix(color, WHITE, s), after) >= 4.5)
+        return mix(color, WHITE, part ?? 1)
+    }
+    const changes = []
+    // `before` is the ground that the sender saw below this element, and `after` is ours.
+    const open = [[document.body, WHITE, GROUND]]
+    let count = 0
+    // Ends: every element comes once, and there are no more than `COUNT_MAX`.
+    while (open.length) {
+        count += 1
+        if (count > COUNT_MAX) return
+        let [element, before, after] = open.pop()
+        if (KEPT.has(element.tagName)) continue
+        const style = getComputedStyle(element)
+        if (style.backgroundImage !== "none") {
+            if (element === document.body) return
+            continue
+        }
+        const ground = parse(style.backgroundColor)
+        if (ground && ground[3] > 0) {
+            const seen = mix(before, ground, ground[3])
+            const isPale = isGrey(ground) && light(ground) > 0.32
+            let next = mix(after, ground, ground[3])
+            if (isPale) next = light(seen) > light(before) + 0.02 ? RAISED : GROUND
+            if (isPale && Math.abs(light(seen) - light(before)) <= 0.02) next = after
+            if (isPale) changes.push([element, "background-color", write(next)])
+            before = seen
+            after = next
+        }
+        const isChanged = write(before) !== write(after)
+        const color = parse(style.color)
+        if (isChanged && color && hasText(element)) {
+            const next = readable(color, before, after)
+            if (next) changes.push([element, "color", write(next)])
+        }
+        for (const side of isChanged ? ["top", "right", "bottom", "left"] : []) {
+            const edge = parse(style.getPropertyValue("border-" + side + "-color"))
+            const width = parseFloat(style.getPropertyValue("border-" + side + "-width"))
+            if (!edge || !(width > 0) || !isGrey(edge) || light(edge) < 0.24) continue
+            changes.push([element, "border-" + side + "-color", write(LINE)])
+        }
+        for (const child of element.children) open.push([child, before, after])
+    }
+    for (const [element, name, value] of changes) {
+        element.style.setProperty(name, value, "important")
+    }
+    document.documentElement.style.setProperty("background", write(GROUND), "important")
+})()
+"#

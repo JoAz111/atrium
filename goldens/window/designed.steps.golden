@@ -1,0 +1,36 @@
+click The new shape of product work
+mails
+    1072 tall, seen at 309, 195, 842 by 604
+mail down 150
+mails
+    1072 tall, seen at 309, 45, 842 by 754
+mail up 60
+mails
+    1072 tall, seen at 309, 105, 842 by 694
+press down
+press down
+mails
+    1072 tall, seen at 309, 45, 842 by 755
+mail click 200 250
+    opens https://example.com/read
+mail click 300 180
+    opens nothing
+mail drag 142 164 400 164
+mail copy
+    copies Three routes, two thermos recipes an
+mail type s
+look
+    selected: The new shape of product work
+    chevron.left | Inbox | star.fill | archivebox | envelope | trash
+mail type j
+look
+    selected: Your Release Radar is ready
+    chevron.left | Inbox | star | archivebox | envelope | trash
+    Your Release Radar is ready
+    Spotify | no-reply@spotify.com
+    19 Dec at 14:00
+    to Me
+    Fresh music from artists you follow, selected for your Friday.
+    Spotify
+mails
+    no designed mail

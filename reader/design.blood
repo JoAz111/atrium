@@ -1,0 +1,16 @@
+/// Tells a mail that was designed, such as a newsletter, from one that was only written.
+namespace reader
+
+/// What only a designed mail has. A written one is shown as text, which is quicker and follows the
+/// colors of the window.
+priv const DESIGN_MARKS: [str; 7] = [
+    "<table", "<style", "<img", "<svg", "<font", "bgcolor", "background",
+]
+
+/// Whether a mail has to be shown the way its sender drew it.
+pub fn is_designed(html: str) -> bool {
+    for mark in DESIGN_MARKS {
+        if (std.text.find_fold_from(html, mark, 0) ?? html.len()) < html.len() { return true }
+    }
+    false
+}

@@ -17,7 +17,7 @@ priv fn look_for(o: Options) -> app.look.Palette needs { std.sys.Process } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, page.Engine } {
         let o = try { cli.parse<Options>(std.os.args())? } catch { u => return cli.report(u) }
         let box = app.demo.open_box()
         defer std.sync.Channel.release(move box)
@@ -25,12 +25,19 @@ pub fn main() -> u8 {
             state: core.state.State.start(core.day.Minute(app.demo.NOW)),
             look: look_for(o),
             has_glass: app.platform.has_glass(),
+            has_pages: app.platform.has_pages(),
         }
         let r = ui.app.Runner.open<ui.app.Main, core.state.Msg>()
         defer r.close()
         provide { app.Outside.Demo(box) } {
+            let is_warm = !desk.has_pages
             // Ends: when the window closes.
-            while app.window.turn(mut desk, mut r) {}
+            while app.window.turn(mut desk, mut r) {
+                // It takes a moment, so the list is there first.
+                if is_warm || desk.state.load != .Ready { continue }
+                is_warm = true
+                page.Engine.warm()
+            }
         }
         if r.has_open_error(ui.app.MAIN) {
             std.sys.Stdio.eprintln("atrium: the system did not open a window")

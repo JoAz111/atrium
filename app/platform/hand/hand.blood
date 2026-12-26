@@ -1,0 +1,14 @@
+/// A hand on a window that nobody sees, for the scenarios.
+namespace hand
+
+/// What it does goes through the queue of the system, as if a person did it. `hand.h` says more.
+pub extern service Hand {
+    fn hold(host: u64) -> u32 = "atrium_hand_hold"
+    fn mouse(kind: u32, x: f32, y: f32) = "atrium_hand_mouse"
+    fn wheel(x: f32, y: f32, by: i32, phase: u32) = "atrium_hand_wheel"
+    fn key(letter: u32, is_command: u32) = "atrium_hand_key"
+    /// Asks the web views to say when they are done. [[waits]] counts those that are not.
+    fn ask() = "atrium_hand_ask"
+    fn waits() -> u32 = "atrium_hand_waits"
+    fn copied(mut text: [u8]) -> u64 = "atrium_hand_copied"
+}

@@ -1,0 +1,75 @@
+/// A mail with columns, colors and drawings, as many senders make them.
+namespace app.demo
+
+priv const NEWSLETTER: str = r##"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Field Notes</title>
+<style>
+.btn{background:#1f6feb;border-radius:999px;color:#fff!important;display:inline-block;
+font-weight:600;padding:14px 28px;text-decoration:none}
+.card{background:#fff;border:1px solid #e6e3dc;border-radius:14px;box-shadow:0 6px 18px
+rgba(40,30,10,.08)}
+.tag{background:#fde9d3;border-radius:6px;color:#9a4b00;font-size:11px;letter-spacing:.08em;
+padding:4px 8px;text-transform:uppercase}
+@media only screen and
+(max-width:480px){.half{display:block!important;
+width:100%!important}.hero{font-size:30px!important}}
+</style></head>
+<body bgcolor="#f4f1ea" style="margin:0;background:#f4f1ea;font-family:Georgia,serif">
+<div style="display:none;max-height:0;overflow:hidden">Hidden preview text nobody should
+see.</div>
+<!--[if mso]><p>ONLY FOR OUTLOOK</p><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td
+align="center" style="padding:28px 12px">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0"
+style="max-width:640px;width:100%">
+<tr><td style="padding:0 6px 18px"><table width="100%"><tr>
+<td style="font:700 20px Helvetica,Arial;color:#222">Field&nbsp;Notes</td>
+<td align="right" style="font:13px Helvetica,Arial;color:#8a8377">Issue 214 &middot; 20
+December</td></tr></table></td></tr>
+<tr><td class="card" style="overflow:hidden">
+<table width="100%" cellpadding="0" cellspacing="0"><tr>
+<td style="background:linear-gradient(120deg,#0b3d2e,#1c7c54 55%,#f2c14e);padding:54px
+36px;color:#fff">
+<span class="tag">Winter issue</span>
+<h1 class="hero" style="font-size:42px;line-height:1.1;margin:18px 0 12px">The quiet art
+of<br>slow walking</h1>
+<p style="font:16px/1.6 Helvetica,Arial;margin:0 0 26px;max-width:420px;opacity:.92">Three
+routes, two thermos recipes and one very stubborn goat.</p>
+<a class="btn" href="https://example.com/read">Read the issue
+&rarr;</a></td></tr></table></td></tr>
+<tr><td height="20"></td></tr>
+<tr><td><table width="100%" cellpadding="0" cellspacing="0"><tr>
+<td class="half" width="50%" valign="top" style="padding-right:10px"><div class="card"
+style="padding:22px">
+<svg width="100%" height="90" viewBox="0 0 260 90"><rect width="260" height="90" rx="10"
+fill="#dbe9f4"/><path d="M0 90 70 25l45 40 35-28 110 53z" fill="#5b8fb9"/><circle cx="215"
+cy="24" r="12" fill="#f2c14e"/></svg>
+<h3 style="margin:16px 0 6px">Ridge at dawn</h3><p style="font:14px/1.55
+Helvetica,Arial;color:#5c564c;margin:0">9 km, gentle until the last bend. Bring
+gloves.</p></div></td>
+<td class="half" width="50%" valign="top" style="padding-left:10px"><div class="card"
+style="padding:22px">
+<svg width="100%" height="90" viewBox="0 0 260 90"><rect width="260" height="90" rx="10"
+fill="#e6f0de"/><path d="M0 62q65-34 130 0t130 0v28H0z" fill="#7aa95c"/></svg>
+<h3 style="margin:16px 0 6px">River loop</h3><p style="font:14px/1.55
+Helvetica,Arial;color:#5c564c;margin:0">5 km, flat, and a bakery at the halfway
+mark.</p></div></td></tr></table></td></tr>
+<tr><td height="20"></td></tr>
+<tr><td class="card" style="padding:26px 30px"><h3 style="margin:0 0 12px">Your year in
+steps</h3>
+<table width="100%" cellpadding="10" style="border-collapse:collapse;font:14px
+Helvetica,Arial">
+<tr style="background:#faf7f1;text-align:left"><th>Month</th><th align="right">Walks</th><th
+align="right">Distance</th></tr>
+<tr style="border-top:1px solid #eee"><td>October</td><td align="right">12</td><td
+align="right">84 km</td></tr>
+<tr style="border-top:1px solid #eee"><td>November</td><td align="right">9</td><td
+align="right">61 km</td></tr>
+<tr style="border-top:1px solid #eee"><td><b>December</b></td><td
+align="right"><b>14</b></td><td align="right"><b>102 km</b></td></tr></table></td></tr>
+<tr><td align="center" style="font:12px/1.7 Helvetica,Arial;color:#8a8377;padding:26px">You
+asked for this letter at example.com.<br><a href="https://example.com/stop"
+style="color:#8a8377">Unsubscribe</a></td></tr>
+</table></td></tr></table>
+</body></html>"##

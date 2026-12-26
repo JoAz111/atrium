@@ -1,0 +1,8 @@
+/// Pictures of mails, as the web engine of this system shows them.
+Package {
+    name: "pages"
+    version: "0.0.1"
+    entry: "pages.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "page", allow_ffi: true }]
+}

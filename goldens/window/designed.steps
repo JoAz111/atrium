@@ -1,0 +1,19 @@
+real
+click The new shape of product work
+mails
+mail down 150
+mails
+mail up 60
+mails
+press down
+press down
+mails
+mail click 200 250
+mail click 300 180
+mail drag 142 164 400 164
+mail copy
+mail type s
+look
+mail type j
+look
+mails

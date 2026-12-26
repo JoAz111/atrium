@@ -1,12 +1,19 @@
 /// Plays one script. Each line is a step:
 ///
 ///     dark            the first line may say this
+///     real            or this, for a window of the system that stays hidden, with web views
 ///     press cmd+s     a key, as a keyboard sends it
 ///     click 2 Star    the second thing from the top that says so
 ///     hover Stripe
 ///     look            writes down what can be seen beside the sidebar
 ///     look side       writes down the sidebar
 ///     picture NAME    compares the window with `NAME.png`
+///     mails           writes down where the designed mails are, as the system has them
+///     mail click X Y  this many points into what can be seen of the first designed mail
+///     mail drag X Y X Y   from one place to another, which selects text
+///     mail copy       cmd+c, and writes down what was copied
+///     mail down 150   two fingers on a trackpad, over that mail. Or `up`
+///     mail type j     a key, while that mail has the keyboard
 namespace scenarios
 
 /// A script that asks for something that is not there, or a picture that changed.
@@ -19,20 +26,28 @@ priv const TURNS_COUNT: u64 = 5
 priv struct Stage {
     desk: app.view.Desk
     runner: ui.app.Runner<ui.app.Main, core.state.Msg>
+    /// The address that was opened last, until a step asks for it.
+    opened: Option<str> = .None
 }
 
 priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str needs {
-    std.sys.Env, std.sys.Fs, ui.WindowHost
+    page.Engine, hand.Hand, std.sys.Env, std.sys.Fs, ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
     let is_dark = script.starts_with("dark\n")
+    let is_real = script.starts_with("real\n")
+    if is_real && !app.platform.has_pages() { return "" }
     let box = app.demo.open_box()
     defer std.sync.Channel.release(move box)
     let stage = Stage {
         desk: app.view.Desk {
             state: core.state.State.start(core.day.Minute(app.demo.NOW)),
             look: if is_dark { app.look.DARK } else { app.look.LIGHT },
+            has_pages: is_real,
+            is_hidden: true,
         },
-        runner: ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x),
+        runner: if is_real { ui.app.Runner.open<ui.app.Main, core.state.Msg>() } else {
+            ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x)
+        },
     }
     defer stage.runner.close()
     stage.runner.set_idle_wait_ms(1)
@@ -40,14 +55,19 @@ priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str ne
     provide { app.Outside.Demo(box) } {
         settle(mut stage)
         if !stage.runner.is_open(ui.app.MAIN) { fail Wrong { why: "no window opened off screen" } }
+        if is_real && hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN)) == 0 {
+            fail Wrong { why: "$path: no hand for this window" }
+        }
         for line in script.lines() {
             let step = line.trim()
-            if step.is_empty() || step == "dark" { continue }
+            if step.is_empty() || step == "dark" || step == "real" { continue }
             out.push("$step\n")
             if step == "look" { out.push(look(mut stage, false)) } else if step == "look side" {
                 out.push(look(mut stage, true))
             } else if step.starts_with("picture ") {
                 if has_pictures { picture(mut stage, step[8..step.len()].clone(), update)? }
+            } else if step == "mails" { out.push(mails(stage)) } else if step.starts_with("mail ") {
+                out.push(touch(mut stage, step)?)
             } else { act(mut stage, path, step)? }
             settle(mut stage)
         }
@@ -55,10 +75,19 @@ priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str ne
     out
 }
 
-priv fn settle(mut stage: Stage) needs { app.Outside, ui.WindowHost } {
+priv fn settle(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {
     for _ in 0..TURNS_COUNT {
         stage.runner.wake_now()
-        let _ = app.window.turn(mut stage.desk, mut stage.runner)
+        turn(mut stage)
+    }
+    wait_for_mails(mut stage)
+}
+
+/// One turn of the window. What it asks for is gone after the next one, so it is noted here.
+priv fn turn(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {
+    let _ = app.window.turn(mut stage.desk, mut stage.runner)
+    for effect in stage.desk.state.outbox {
+        if effect is .OpenAddress { address } { stage.opened = .Some(address.clone()) }
     }
 }
 

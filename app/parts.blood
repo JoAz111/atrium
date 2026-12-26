@@ -10,6 +10,11 @@ pub struct Desk {
     pub look: app.look.Palette
     /// Whether the desktop shines through the sidebar.
     pub has_glass: bool = false
+    /// Whether this window can hold a web view.
+    pub has_pages: bool = false
+    pub pages: Vec<Page> = []
+    /// Scenarios have a window that never comes onto the screen.
+    pub is_hidden: bool = false
     portraits: Vec<Portrait> = []
 }
 

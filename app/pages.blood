@@ -1,0 +1,115 @@
+/// Designed mails. The view leaves a place for each, and the web engine of the system fills it.
+namespace app.view
+
+/// A designed mail that is in the window now.
+@derive(Copy, Eq)
+pub struct Page {
+    pub key: u32
+    /// In points, and 0 while the web engine has not said.
+    pub height: u32 = 0
+}
+
+/// Until its height is known, a mail takes up this much.
+priv const PAGE_HEIGHT_FIRST: f32 = 360.0
+
+/// Names a message of one visit, so that a mail of the last visit is never taken for this one.
+pub fn page_key(visit: u64, message: u64) -> u32 {
+    assert message < core.mail.MESSAGES_COUNT_MAX
+    ((visit * core.mail.MESSAGES_COUNT_MAX + message) % std.u32.MAX.to_u64()).to_u32()
+}
+
+priv fn design(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    message: u64,
+    width: f32,
+) {
+    let key = page_key(desk.state.visit, message)
+    let known = desk.pages.find { p => p.key == key && p.height > 0 }
+    let height = if known is .Some(p) { p.height.to_f32() } else { PAGE_HEIGHT_FIRST }
+    v.surface("design", key, .Fixed(width), .Fixed(height))
+}
+
+namespace app.window
+
+/// Longer addresses are not followed.
+priv const ADDRESS_BYTES_MAX: u64 = 8_192
+
+/// Puts the web views where the window has just left room for them, and takes in what they say.
+priv fn show_pages(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) needs { page.Engine } {
+    if !desk.has_pages { return }
+    let places = places_of(mut r)
+    let host = r.window_handle(ui.app.MAIN)
+    for old in desk.pages {
+        if !places.any({ p => p.slot_id == old.key }) { page.Engine.close(old.key.to_u64()) }
+    }
+    let kept: Vec<app.view.Page> = []
+    let has_changed = false
+    for p in places {
+        let key = p.slot_id.to_u64()
+        let known = desk.pages.find { old => old.key == p.slot_id }
+        if known.is_none() && !open_page(desk, host, p.slot_id) { continue }
+        let seen = if !p.visible { ui.Rect.zero() } else if ui.engine.is_no_clip(p.clip) {
+            p.rect
+        } else { p.clip }
+        let at = p.rect
+        page.Engine.place(key, [at.x, at.y, at.w, at.h, seen.x, seen.y, seen.w, seen.h])
+        let height = page.Engine.height(key)
+        let height_before: u32 = if known is .Some(old) { old.height } else { 0 }
+        if height != height_before { has_changed = true }
+        kept.push(app.view.Page { key: p.slot_id, height })
+    }
+    desk.pages = kept
+    follow_links(mut desk, mut r)
+    if has_changed { r.invalidate(ui.app.MAIN) }
+}
+
+priv fn places_of(
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) -> Vec<ui.engine.SurfacePlacement> {
+    let out: Vec<ui.engine.SurfacePlacement> = []
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return out }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return out }
+    for p in slot.session.scene.surfaces() { out.push(p) }
+    r.restore_slot(at, move slot)
+    out
+}
+
+/// Returns whether the mail that `key` names is still open, and now in the window.
+priv fn open_page(
+    desk: app.view.Desk,
+    host: u64,
+    key: u32,
+) -> bool needs { page.Engine } {
+    let .Some(reading) = desk.state.reading else { return false }
+    for i in 0..reading.messages.len() {
+        if app.view.page_key(desk.state.visit, i) != key { continue }
+        let .Some(html) = reading.messages[i].design else { return false }
+        // Remote pictures load by default, as in SwiftMail.
+        let is_dark = desk.look.is_dark
+        // The ground is white even in a dark window until the script has made the mail dark. One
+        // that it cannot make dark then stays as light as its sender made it.
+        let mail = std.bytes.of_str(page.document(html, "#ffffff", true))
+        let ours = std.bytes.of_str(page.script(is_dark))
+        let dark: u32 = if is_dark { 1 } else { 0 }
+        return page.Engine.open(host, key.to_u64(), mail, ours, dark) == 1
+    }
+    false
+}
+
+priv fn follow_links(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) needs { page.Engine } {
+    let bytes = Vec.filled<u8>(ADDRESS_BYTES_MAX, 0)
+    let count = page.Engine.link(mut bytes)
+    assert count <= ADDRESS_BYTES_MAX
+    if count == 0 { return }
+    let address = std.text.from_utf8_lossy(bytes[0..count])
+    core.state.open_link(mut desk.state, address)
+    r.wake_now()
+}

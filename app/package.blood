@@ -6,6 +6,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "core", caps: [] }
+        Dep { name: "page", caps: [], allow_ffi: true }
         Dep { name: "reader", caps: [] }
         Dep {
             name: "ui"

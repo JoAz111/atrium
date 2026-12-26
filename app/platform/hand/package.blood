@@ -1,0 +1,18 @@
+/// Plays the part of a person in the scenarios. A package of its own, so that the app never has it:
+/// it uses one function of macOS that is not documented.
+Package {
+    name: "hand"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_hand_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["hand_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["AppKit", "WebKit"]
+        }
+        linux: Link { c_sources: ["hand_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["hand_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

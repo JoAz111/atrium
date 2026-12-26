@@ -22,6 +22,7 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
             initial_size: ui.app.Size { w: WIDTH, h: HEIGHT },
             min: .Some(ui.app.Size { w: WIDTH_MIN, h: HEIGHT_MIN }),
             toolbar: .Unified { sidebar_w: glass },
+            visible: !desk.is_hidden,
         }
         theme: if desk.look.is_dark { .Dark } else { .Light }
         capacity: 4_096
@@ -34,7 +35,7 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
 pub fn turn(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
-) -> bool needs { app.Outside, ui.WindowHost } {
+) -> bool needs { app.Outside, page.Engine, ui.WindowHost } {
     for _ in 0..ROUNDS_COUNT_MAX {
         // Pictures go to the window, so nothing can be answered before it is there.
         if !r.is_open(ui.app.MAIN) { break }
@@ -49,6 +50,7 @@ pub fn turn(
         { mut desk, move msg, mut _cmds => core.state.update(mut desk.state, msg) },
     )
     if desk.state.selected != before { follow(desk.state, mut r) }
+    if is_there { show_pages(mut desk, mut r) }
     is_there
 }
 

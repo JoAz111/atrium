@@ -66,7 +66,9 @@ status: passing</code></pre>"#,
 priv fn conversation(seed: Seed) -> Vec<core.mail.Message> {
     if seed.messages_count == LAUNCH_COUNT { return launch(seed.minute) }
     let first = if seed.sender.is_empty() { "there" } else { seed.sender.split(" ")[0].clone() }
-    let html = "<p>${seed.preview}</p><p>$first</p>"
+    let html = if seed.sender == "Studio Newsletter" { NEWSLETTER } else {
+        "<p>${seed.preview}</p><p>$first</p>"
+    }
     [
         core.mail.Message {
             sender: seed.sender.clone(),
@@ -74,6 +76,7 @@ priv fn conversation(seed: Seed) -> Vec<core.mail.Message> {
             recipients: "Me",
             minute: core.day.Minute(seed.minute - (seed.messages_count - 1 - i) * MINUTES_APART),
             document: reader.from_html(html),
+            design: if reader.is_designed(html) { .Some(html.clone()) } else { .None },
         }
         for i in 0..seed.messages_count
     ]
@@ -93,6 +96,7 @@ priv fn launch(minute: u64) -> Vec<core.mail.Message> {
             recipients: "${others[0]}, ${others[1]} & ${others[2]}",
             minute: core.day.Minute(minute - (LAUNCH_COUNT - 1 - i) * MINUTES_APART),
             document: reader.from_html(html),
+            design: if reader.is_designed(html) { .Some(html.clone()) } else { .None },
         })
     }
     out

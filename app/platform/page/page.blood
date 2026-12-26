@@ -1,0 +1,35 @@
+/// Mail as its sender designed it, drawn by the web engine of the system.
+namespace page
+
+/// The web engine of this system. A system without one says so, and the simple document is shown.
+pub extern service Engine {
+    /// Writes how a mail looks to a picture. Returns its height in points, or 0 without one.
+    /// `html` and `script` are what [[document]] and [[script]] make.
+    fn picture(
+        html: [u8],
+        script: [u8],
+        is_dark: u32,
+        width: u32,
+        wait_ms_max: u32,
+        path: [u8],
+    ) -> u32 = "atrium_page_picture"
+    /// Starts the web engine ahead of time, since the first mail would have to wait for it.
+    fn warm() = "atrium_page_warm"
+    /// Puts a mail into a window of Blood, hidden until it is placed. Returns 0 without an engine.
+    fn open(
+        host: u64,
+        key: u64,
+        html: [u8],
+        script: [u8],
+        is_dark: u32,
+    ) -> u32 = "atrium_page_open"
+    /// Moves it. First x, y, width and height, and then the same of the part that can be seen.
+    fn place(key: u64, place: [f32]) = "atrium_page_place"
+    /// In points, or 0 while it is not known.
+    fn height(key: u64) -> u32 = "atrium_page_height"
+    fn close(key: u64) = "atrium_page_close"
+    /// The next link that was clicked. Returns the length of its address, or 0 without one.
+    fn link(mut address: [u8]) -> u64 = "atrium_page_link"
+    /// For the scenarios: x, y, width and height of what can be seen of it, as the system has it.
+    fn seen(key: u64, mut place: [f32]) = "atrium_page_seen"
+}

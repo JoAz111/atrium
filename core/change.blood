@@ -73,6 +73,9 @@ priv fn open(mut s: State, thread: u64) {
     s.reading = .Some(Reading { thread })
     send(mut s, .LoadThread { thread, visit: s.visit })
     assert s.reading.is_some()
+    assert s.selected == .Some(thread)
+    // An answer to visit 0 would be taken for one that nobody asked for.
+    assert s.visit > 0
 }
 
 /// Whether `thread` is open, and did not fail to load.
@@ -119,8 +122,10 @@ priv fn move_to(mut s: State, at: u64, place: core.mail.Place) {
     let thread = s.threads[at].id
     let was_at = place_of_selected(s, s.visible())
     let was_selected = s.selected == .Some(thread)
+    assert s.threads[at].place != .Trash || place is .Trash
     s.threads[at].place = place
     if s.reading is .Some(r) && r.thread == thread { s.reading = .None }
+    if s.reading is .Some(r) { assert r.thread != thread }
     if !was_selected || s.shows(s.threads[at]) { return }
     let shown = s.visible()
     s.selected = if shown.is_empty() { .None } else {
@@ -184,6 +189,13 @@ priv fn follow(mut s: State, message: u64, link: u64) {
     // Checked when the mail was read, and again here, before it leaves.
     assert reader.is_safe_link(address)
     send(mut s, .OpenAddress { address })
+    assert !s.outbox.is_empty()
+}
+
+/// Opens a link of a designed mail. It comes from the web engine, so nobody has checked it yet.
+pub fn open_link(mut s: State, address: str) {
+    if !reader.is_safe_link(address) { return }
+    send(mut s, .OpenAddress { address: address.clone() })
     assert !s.outbox.is_empty()
 }
 

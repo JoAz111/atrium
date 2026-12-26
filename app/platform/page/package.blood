@@ -1,0 +1,18 @@
+/// Shows a mail as its sender designed it, with the web engine of the system. A package of its own,
+/// so that the rest of the app has no foreign code.
+Package {
+    name: "page"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_page_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["page_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["AppKit", "WebKit"]
+        }
+        linux: Link { c_sources: ["page_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["page_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

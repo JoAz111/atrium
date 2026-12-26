@@ -14,6 +14,8 @@ Package {
             allow_callbacks: ["blood_ui_live_relayout_cb"]
         }
         Dep { name: "goldens", caps: [.Fs, .Stdio, .Env, .Process] }
+        Dep { name: "page", caps: [], allow_ffi: true }
+        Dep { name: "hand", caps: [], allow_ffi: true }
         Dep { name: "image", source: .Blood }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]

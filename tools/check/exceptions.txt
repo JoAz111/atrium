@@ -1,0 +1,1 @@
+crowded_line app/demo/newsletter.blood It is a mail in HTML, whose styles are full of semicolons.

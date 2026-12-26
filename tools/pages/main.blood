@@ -1,0 +1,46 @@
+/// Writes a picture of a mail: `pages --mail mail.html --picture picture.png`.
+namespace pages
+
+priv const WAIT_MS_MAX: u32 = 10_000
+
+@derive(cli.Command)
+@cli.Command(name: "pages")
+priv struct Options {
+    @cli.Command(help: "The mail, as HTML")
+    mail: str,
+    @cli.Command(help: "Where the picture goes")
+    picture: str,
+    @cli.Command(help: "How wide the mail is, in points")
+    width: u32 = 760,
+    @cli.Command(help: "Leave out pictures from the internet")
+    no_remote: bool,
+    @cli.Command(help: "As in a dark window")
+    dark: bool,
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, page.Engine } {
+        let o = try { cli.parse<Options>(std.os.args())? } catch { u => return cli.report(u) }
+        let html = try { std.sys.Fs.read_text(o.mail)? } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("pages: cannot read ${o.mail}")
+                return 2
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("pages: ${o.mail} is not UTF-8 text")
+                return 2
+            }
+        }
+        let mail = std.bytes.of_str(page.document(html, "#ffffff", !o.no_remote))
+        let ours = std.bytes.of_str(page.script(o.dark))
+        let path = std.bytes.of_str(o.picture)
+        let is_dark: u32 = if o.dark { 1 } else { 0 }
+        let height = page.Engine.picture(mail, ours, is_dark, o.width, WAIT_MS_MAX, path)
+        if height == 0 {
+            std.sys.Stdio.eprintln("pages: no picture of ${o.mail}. Is there a web engine here?")
+            return 1
+        }
+        std.sys.Stdio.eprintln("${o.width} x $height")
+        0
+    }
+}

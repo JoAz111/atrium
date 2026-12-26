@@ -124,7 +124,12 @@ priv fn messages(
             if reading.unfolded[i] {
                 message_head(mut v, desk, message, i, i + 1 == count, width)
                 v.spacer("gap", .Fill, .Fixed(16.0))
-                document(mut v, desk.look, message.document, i, reading.blocks_shown_count, width)
+                if desk.has_pages && message.design.is_some() {
+                    design(mut v, desk, i, width)
+                } else {
+                    let count = reading.blocks_shown_count
+                    document(mut v, desk.look, message.document, i, count, width)
+                }
                 v.spacer("gap2", .Fill, .Fixed(28.0))
             } else { folded(mut v, desk, message, i, width) }
             // The line for the hidden ones stands in for the one below the first.
