@@ -7,6 +7,8 @@ pub struct Page {
     pub key: u32
     /// In points, and 0 while the web engine has not said.
     pub height: u32 = 0
+    /// How long its HTML is, which changes when its pictures arrive.
+    pub size: u64 = 0
 }
 
 /// Until its height is known, a mail takes up this much.
@@ -50,22 +52,37 @@ priv fn show_pages(
     let has_changed = false
     for p in places {
         let key = p.slot_id.to_u64()
+        let size = design_size(desk.state, p.slot_id)
         let known = desk.pages.find { old => old.key == p.slot_id }
-        if known.is_none() && !open_view(desk, host, p.slot_id) { continue }
+        let is_old = if known is .Some(old) { old.size != size } else { false }
+        if is_old { page.Engine.close(key) }
+        if (known.is_none() || is_old) && !open_view(desk, host, p.slot_id) { continue }
         let seen = if !p.visible { ui.Rect.zero() } else if ui.engine.is_no_clip(p.clip) {
             p.rect
         } else { p.clip }
         let at = p.rect
         page.Engine.place(key, [at.x, at.y, at.w, at.h, seen.x, seen.y, seen.w, seen.h])
-        let height = page.Engine.height(key)
         let height_before: u32 = if known is .Some(old) { old.height } else { 0 }
+        // Until it was measured again, it is as tall as it was.
+        let measured = page.Engine.height(key)
+        let height = if measured == 0 { height_before } else { measured }
         if height != height_before { has_changed = true }
-        kept.push(app.view.Page { key: p.slot_id, height })
+        kept.push(app.view.Page { key: p.slot_id, height, size })
     }
     desk.pages = kept
     follow_links(mut desk, mut r)
     if hear_editor(mut desk) { has_changed = true }
     if has_changed { r.invalidate(ui.app.MAIN) }
+}
+
+/// The length of the HTML that `key` shows. An editor changes its own by itself.
+priv fn design_size(s: core.state.State, key: u32) -> u64 {
+    let .Some(reading) = s.reading else { return 0 }
+    for m in reading.messages {
+        if app.view.page_key(m.id) != key { continue }
+        return if m.design is .Some(html) { html.len() } else { 0 }
+    }
+    0
 }
 
 priv fn places_of(

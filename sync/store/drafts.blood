@@ -41,8 +41,6 @@ priv struct DraftRow {
     refs: str
 }
 @derive(Copy, sql.Row) priv struct DueRow { due_ms: u64 }
-@derive(sql.Row) priv struct FileRow { id: u64, name: str, kind: str, size: u64 }
-@derive(sql.Row) priv struct FileData { name: str, kind: str, data: Vec<u8> }
 @derive(sql.Row) priv struct OutgoingRow { id: u64, stage: str, asked_count: u64 }
 @derive(sql.Row) priv struct Address { sender: str, mail_id: str, remote_thread: str }
 
@@ -103,17 +101,6 @@ pub fn draft(id: u64) -> Option<core.draft.Draft> needs { sql.Db } fails { sql.E
     })
 }
 
-pub fn draft_files(id: u64) -> Vec<core.draft.File> needs { sql.Db } fails { sql.Error } {
-    assert id > 0
-    let rows = sql"SELECT id, name, kind, length(data) AS size FROM draft_files
-        WHERE draft = $id ORDER BY id".query_as<FileRow>()?
-    assert rows.len() <= core.draft.FILES_COUNT_MAX
-    [
-        core.draft.File { id: f.id, name: f.name.clone(), kind: f.kind.clone(), size: f.size }
-        for f in rows
-    ]
-}
-
 /// The draft that was left last: the answer in `thread`, or a new mail when that is nothing.
 pub fn left_draft(
     account: u64,
@@ -146,24 +133,6 @@ pub fn drop_draft(id: u64) needs { sql.Db } fails { sql.Error } {
     assert dropped <= 1
 }
 
-pub fn add_file(
-    draft: u64,
-    name: str,
-    kind: str,
-    data: Vec<u8>,
-) needs { sql.Db } fails { sql.Error } {
-    assert draft > 0
-    assert !name.is_empty()
-    let _ = sql"INSERT INTO draft_files (draft, name, kind, data)
-        VALUES ($draft, $name, $kind, $data)".exec()?
-}
-
-pub fn drop_file(draft: u64, file: u64) needs { sql.Db } fails { sql.Error } {
-    assert file > 0
-    let dropped = sql"DELETE FROM draft_files WHERE id = $file AND draft = $draft".exec()?
-    assert dropped <= 1
-}
-
 /// Puts a mail among those that go out at `send_ms`. `mail_id` names it for good, so that it can be
 /// looked for later. Returns whether it was there to send.
 pub fn send_draft(
@@ -190,7 +159,7 @@ pub fn unsend(id: u64) -> bool needs { sql.Db } fails { sql.Error } {
     taken == 1
 }
 
-/// The mail that is due first, if any is at `now_ms`.
+/// The mail that is due first, if any is at `now_ms`. One whose files are on their way has to wait.
 pub fn next_outgoing(
     account: u64,
     now_ms: u64,
@@ -198,6 +167,7 @@ pub fn next_outgoing(
     assert account > 0
     let found = sql"SELECT id, stage, asked_count FROM drafts WHERE account = $account
         AND stage IN ('waiting', 'sending', 'unclear') AND due_ms <= $now_ms
+        AND NOT EXISTS (SELECT 1 FROM draft_files f WHERE f.draft = drafts.id AND f.state = 'away')
         ORDER BY due_ms, id LIMIT 1".query_opt<OutgoingRow>()?
     let .Some(row) = found else { return .None }
     let .Some(stage) = Stage.named(row.stage) else { fail sql.Error.Decode }
@@ -272,11 +242,7 @@ pub fn pack(
     let to = sql"SELECT d.sender, d.mail_id, coalesce(t.remote, '') AS remote_thread
         FROM drafts d LEFT JOIN threads t ON t.id = d.thread WHERE d.id = $id"
         .query_one<Address>()?
-    let rows = sql"SELECT name, kind, data FROM draft_files WHERE draft = $id ORDER BY id"
-        .query_as<FileData>()?
-    let files = [
-        mime.File { name: f.name.clone(), kind: f.kind.clone(), data: f.data.clone() } for f in rows
-    ]
+    let files = packed_files(id)?
     let sender = mime.people(to.sender)
     assert sender.len() == 1
     assert !to.mail_id.is_empty()

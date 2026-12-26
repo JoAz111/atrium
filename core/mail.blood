@@ -78,6 +78,16 @@ pub struct Thread {
     pub has_files: bool = false
 }
 
+/// A file that came with a mail. It stays on the server until somebody wants it.
+@derive(Eq, Show)
+pub struct File {
+    pub id: u64
+    pub name: str
+    /// Such as `application/pdf`.
+    pub kind: str
+    pub size: u64
+}
+
 @derive(Eq, Show)
 pub struct Message {
     pub id: u64
@@ -88,6 +98,8 @@ pub struct Message {
     pub document: reader.Document
     /// The mail itself, when it has to be shown the way it was designed.
     pub design: Option<str> = .None
+    /// Without the pictures that its text shows.
+    pub files: Vec<File> = []
 }
 
 pub fn Mailbox.title(mailbox: Mailbox) -> str {

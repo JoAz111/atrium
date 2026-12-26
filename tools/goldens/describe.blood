@@ -53,3 +53,13 @@ priv fn describe_names(text: str) -> str {
     }
     out
 }
+
+/// One name a line: the name it is stored under, its second copy, and what the system knows it by.
+priv fn describe_files(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        let name = core.file.safe_name(line)
+        out.push("[$name] [${core.file.numbered(name, 2)}] [${core.file.ending(name)}]\n")
+    }
+    out
+}

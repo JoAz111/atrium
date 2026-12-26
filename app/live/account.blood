@@ -51,6 +51,9 @@ priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.pla
     let _ = ways.nudges.send(.Stop)
     desk.engine = .None
     desk.waiting = []
+    desk.viewed = .None
+    desk.pictures = []
+    desk.asked = []
     desk.people = []
     desk.shown = .None
     desk.is_stale = false
@@ -66,6 +69,8 @@ priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.pla
 priv fn sign_out(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
     let .Some(grant) = ways.book.with({ mut b => b.grant.clone() }) else { return }
     app.platform.Vault.clear()
-    leave(mut desk, ways, grant.client, "")
+    let folder = ways.folders.cache
+    let why = if forget_all(folder) { "" } else { "Files of your mail are still in $folder" }
+    leave(mut desk, ways, grant.client, why)
     sync.store.close_account(grant.address)?
 }

@@ -1,0 +1,43 @@
+/// Files that came with mail: how the system shows them, and what it is told about them. A service,
+/// so that a scenario can look on.
+namespace app.platform
+
+pub shareable service Files {
+    /// Shows a file above `window` without another app. Returns whether this system can.
+    fn show(window: u64, path: str) -> bool
+    /// Tells the system that a stranger sent it. Returns whether that went well.
+    fn mark(path: str) -> bool
+}
+
+/// Windows keeps where a file came from in a second stream beside it. 3 is the internet.
+priv const ZONE: str = "[ZoneTransfer]\r\nZoneId=3\r\n"
+
+pub layer Files.System: Files needs { preview.Panel, std.sys.Fs } {
+    fn show(window: u64, path: str) -> bool {
+        if window == 0 || path.is_empty() { return false }
+        preview.Panel.show(window, std.bytes.of_str(path)) == 1
+    }
+    fn mark(path: str) -> bool {
+        match std.os.target() {
+            .MacOs => preview.Panel.mark(std.bytes.of_str(path)) == 1
+            .Windows => (try std.sys.write_text("$path:Zone.Identifier", ZONE)).is_ok()
+            // Linux has no such mark, and never runs a file that is only opened.
+            _ => true
+        }
+    }
+}
+
+/// The folder where people look for what they saved, or nothing when the system does not say.
+pub fn downloads() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    match std.os.target() {
+        .MacOs => .Some("${std.sys.home_dir()?}/Downloads")
+        .Windows => .Some("${std.sys.Env.var_non_empty("USERPROFILE")?}\\Downloads")
+        .Linux => {
+            let told = tell(command("xdg-user-dir", ["DOWNLOAD"]), "") ?? ""
+            let chosen = told.trim().clone()
+            if !chosen.is_empty() { return .Some(chosen) }
+            .Some("${std.sys.home_dir()?}/Downloads")
+        }
+        _ => .None
+    }
+}

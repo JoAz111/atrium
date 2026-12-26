@@ -7,6 +7,8 @@ namespace sync
 pub const PASS_EVERY_MS: u64 = 30_000
 
 priv const OPENING_COUNT_MAX: u64 = 8
+/// A conversation can show many pictures at once.
+priv const FILES_COUNT_MAX: u64 = 256
 
 /// Going through every stream once.
 @derive(Eq, Show)
@@ -27,6 +29,8 @@ pub struct Engine {
     priv is_fetch_turn: bool = false
     /// Conversations that the reader of the mail waits for, the latest one last.
     priv opening: Vec<u64> = []
+    /// Files that are wanted, the latest one last.
+    priv files: Vec<u64> = []
     pub needs_sign_in: bool = false
 }
 
@@ -53,6 +57,11 @@ pub enum Notice {
     Sent { draft: u64 }
     /// The server did not take a mail. It is still here, with the reason.
     Unsent { draft: u64 }
+    /// A file that somebody asked for. It is not kept here.
+    File { file: u64, data: Vec<u8> }
+    FileFailed { file: u64, why: str }
+    /// The server no longer has a file that this draft was to take along.
+    Lost { draft: u64 }
     /// Something else went wrong. The engine tries again by itself.
     Failed { trouble: Trouble }
 }
@@ -68,6 +77,9 @@ priv enum Job {
     Open { thread: u64 }
     Send(sync.store.Outgoing)
     Act(sync.store.Due)
+    File { file: u64 }
+    /// Fetches a file for a draft.
+    Run(sync.store.Errand)
     /// Learns which boxes there are, which starts a pass.
     StartPass
     Pull { stream: u64 }
@@ -97,6 +109,16 @@ pub fn Engine.open(mut e: Engine, thread: u64) {
     let extra_count = e.opening.len().saturating_sub(OPENING_COUNT_MAX)
     e.opening = [e.opening[i] for i in extra_count..e.opening.len()]
     assert e.opening.len() <= OPENING_COUNT_MAX
+}
+
+/// Somebody wants a file that came with a mail.
+pub fn Engine.fetch(mut e: Engine, file: u64) {
+    assert file > 0
+    e.files.retain { f => f != file }
+    e.files.push(file)
+    let extra_count = e.files.len().saturating_sub(FILES_COUNT_MAX)
+    e.files = [e.files[i] for i in extra_count..e.files.len()]
+    assert e.files.len() <= FILES_COUNT_MAX
 }
 
 /// Asks what is new without waiting, such as when the window comes to the front.
@@ -171,8 +193,8 @@ priv fn attempt(
     cope(mut e, job, trouble, now_ms)?
 }
 
-/// More mails than this do not go out while the app ends. They do after the next start.
-priv const FINISH_COUNT_MAX: u64 = 20
+/// More mails and files than this do not go out while the app ends. They do after the next start.
+priv const FINISH_COUNT_MAX: u64 = 40
 
 /// Sends what still waited to be taken back. For the end of the app, so it tries each mail once.
 pub fn finish(
@@ -182,9 +204,13 @@ pub fn finish(
     if e.needs_sign_in { return }
     sync.store.hasten(e.account, now_ms)?
     for _ in 0..FINISH_COUNT_MAX {
-        let .Some(o) = sync.store.next_outgoing(e.account, now_ms)? else { return }
+        let job = if sync.store.next_outgoing(e.account, now_ms)? is .Some(o) { Job.Send(o) } else {
+            let .Some(errand) = sync.store.next_errand(e.account)? else { return }
+            if !errand.is_waiting { return }
+            Job.Run(errand)
+        }
         // Whoever would read its notices is gone, and finds the same in the database.
-        let _ = attempt(mut e, .Send(o), 0, now_ms)?
+        let _ = attempt(mut e, job, 0, now_ms)?
         if e.needs_sign_in || e.pace.paused_until_ms > now_ms { return }
     }
     assert e.account > 0
@@ -200,6 +226,8 @@ priv fn choose(
     if sync.store.next_action(e.account, e.traits.apply_count_max)? is .Some(due) {
         return .Some(.Act(due))
     }
+    if !e.files.is_empty() { return .Some(.File { file: e.files[e.files.len() - 1] }) }
+    if sync.store.next_errand(e.account)? is .Some(errand) { return .Some(.Run(errand)) }
     let is_due = now_ms >= e.next_pass_ms || e.next_pass_ms > now_ms + PASS_EVERY_MS
     if e.pass.is_none() && is_due { return .Some(.StartPass) }
     let wanted = sync.store.wanted_now(e.account, now_ms, e.traits.fetch_count_max)?
@@ -220,6 +248,7 @@ priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
         .Open { .. } => (t.conversation_cost, .Reader)
         .Send(o) => (if o.stage is .Waiting { t.send_cost } else { t.find_cost }, .Reader)
         .Act(due) => (t.apply_cost * due.targets.len(), .Reader)
+        .File { .. } | .Run(_) => (t.file_cost, .Reader)
         .StartPass => (t.boxes_cost, .Background)
         .Pull { .. } => (t.pull_cost, .Background)
         .Fetch { wanted } => (t.fetch_cost * wanted.len(), .Background)
@@ -248,6 +277,15 @@ priv fn run(
             let done = sync.jobs.act(e.account, e.shelf()?, due, now_ms)?
             if done.has_more { e.pace.back_off(0, now_ms) }
             done.notices
+        }
+        .File { file } => {
+            let notice = sync.jobs.fetch_file(file)?
+            e.files.retain { f => f != file }
+            [notice]
+        }
+        .Run(errand) => {
+            sync.jobs.run_errand(errand)?
+            []
         }
         .StartPass => {
             let streams = sync.jobs.learn_boxes(e.account, e.traits.layout, now_ms)?
@@ -299,6 +337,15 @@ priv fn cope(
         notices.push(.OpenFailed { thread })
     }
     if job is .Send(o) { notices.append_move(sync.outgoing.cope(o, trouble, now_ms)?) }
+    if job is .File { file } {
+        e.files.retain { f => f != file }
+        let why = "the server did not answer"
+        if trouble is .Refused { why: said } { why = said.clone() }
+        notices.push(.FileFailed { file, why })
+    }
+    if job is .Run(errand) && trouble is .Refused { why } {
+        return sync.outgoing.lose(errand, now_ms, why)?
+    }
     match trouble {
         .Unreachable => e.pace.back_off(0, now_ms)
         .SlowDown { wait_ms } => e.pace.back_off(wait_ms, now_ms)
@@ -309,7 +356,7 @@ priv fn cope(
         } else { e.pace.back_off(0, now_ms) }
         .Refused { why } => if job is .Act(due) {
             return sync.jobs.refuse(e.shelf()?, due, why)?
-        } else if job is .Send(_) && !notices.is_empty() {
+        } else if job is .Send(_) | .File { .. } && !notices.is_empty() {
             return notices
         } else { e.pace.back_off(0, now_ms) }
     }

@@ -17,6 +17,7 @@ priv fn gmail_traits() -> sync.Traits {
         apply_cost: 5,
         send_cost: 100,
         find_cost: 5,
+        file_cost: 80,
         fetch_count_max: 20,
         apply_count_max: 100,
     }
@@ -107,5 +108,8 @@ pub layer sync.Endpoint.Gmail(world: Mutex<World>): sync.Endpoint {
     }
     fn has_sent(mail_id: str) -> bool fails { sync.Trouble } {
         world.with { mut w => w.has_sent(mail_id, gmail_traits().find_cost)? }
+    }
+    fn file(remote: str, file: str, _size: u64) -> Vec<u8> fails { sync.Trouble } {
+        world.with { mut w => w.file(remote, file, gmail_traits().file_cost)? }
     }
 }

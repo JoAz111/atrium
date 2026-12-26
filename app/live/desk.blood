@@ -16,6 +16,7 @@ pub enum Order {
     SignInFailed { client: str, why: str }
     SignOut
     Write(Paper)
+    Fetch { file: u64, keeps: bool }
     Heard(Vec<sync.Notice>)
     /// The database failed.
     Broken { why: str }
@@ -44,6 +45,10 @@ priv struct Desk {
     /// The list that the window has.
     shown: Option<core.state.Mail> = .None
     waiting: Vec<Waiting> = []
+    /// The conversation that was shown last, and the pictures in it that are on their way.
+    viewed: Option<Waiting> = .None
+    pictures: Vec<u64> = []
+    asked: Vec<Asked> = []
     /// Everyone who can be suggested while an address is typed.
     people: Vec<mime.Person> = []
     status: str = ""
@@ -56,15 +61,17 @@ pub struct Ways {
     pub box: std.sync.Channel<app.Parcel>
     pub bell: Bell
     pub book: Mutex<Book>
+    pub folders: Folders
 }
 
-pub fn Ways.open() -> Ways {
+pub fn Ways.open(move folders: Folders) -> Ways {
     Ways {
         orders: std.sync.Channel.new<Order>(ORDERS_COUNT_MAX),
         nudges: std.sync.Channel.new<Nudge>(NUDGES_COUNT_MAX),
         box: std.sync.Channel.new<app.Parcel>(PARCELS_COUNT_MAX),
         bell: Bell.new(),
         book: Mutex.new(Book {}),
+        folders,
     }
 }
 
@@ -79,7 +86,7 @@ pub fn Ways.shut_pump(ways: Ways) { ways.nudges.close() }
 
 /// Call it once the threads are gone.
 pub fn Ways.close(move ways: Ways) {
-    let Ways { orders, nudges, box, bell, book } = move ways
+    let Ways { orders, nudges, box, bell, book, .. } = move ways
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move nudges)
     std.sync.Channel.release(move box)
@@ -89,6 +96,7 @@ pub fn Ways.close(move ways: Ways) {
 
 /// What the desk works with.
 pub bundle Room = {
+    app.platform.Files,
     app.platform.Rope,
     app.platform.Vault,
     gmail.Keys,
@@ -108,6 +116,7 @@ priv fn tell(ways: Ways, move news: core.state.News) needs { app.platform.Rope }
 /// Runs until its channel is closed. `client` is used when nobody signed in before.
 pub fn attend(ways: Ways, client: str) needs { Room } {
     let desk = Desk {}
+    tidy_files(ways)
     let kept = app.platform.Vault.load() ?? ""
     let grant = (try std.json.decode<Grant>(kept)).ok()
     if grant is .Some(g) { enter(mut desk, ways, g, Pass {}) } else {
@@ -159,6 +168,7 @@ priv fn obey(
         .SignInFailed { client, why } => leave(mut desk, ways, client, why)
         .SignOut => sign_out(mut desk, ways)?
         .Write(paper) => write(mut desk, ways, paper)?
+        .Fetch { file, keeps } => want_file(mut desk, ways, file, keeps)?
         .Heard(notices) => for notice in notices { hear(mut desk, ways, notice)? }
         .Broken { why } => complain(mut desk, ways, "The mail cannot be stored: $why")
     }
@@ -183,13 +193,16 @@ priv fn hear(
             complain(mut desk, ways, "")
         }
         .Opened { thread } => for w in stop_waiting(mut desk, thread) {
-            tell(ways, .Thread { visit: w.visit, messages: messages(thread)? })
+            tell_thread(mut desk, ways, w)?
         }
         .OpenFailed { thread } => for w in stop_waiting(mut desk, thread) {
             tell(ways, .ThreadFailed { visit: w.visit })
         }
         // The mail itself comes back with the next look at what is new.
         .Sent { .. } => desk.is_stale = true
+        .File { file, data } => take_file(mut desk, ways, file, data, "")?
+        .FileFailed { file, why } => take_file(mut desk, ways, file, [], why)?
+        .Lost { draft } => tell(ways, .Files { draft, files: sync.store.draft_files(draft)? })
         .Unsent { .. } => if desk.engine is .Some(e) { tell_unsent(ways, e.account)? }
         .Undone { why, .. } => {
             desk.is_stale = true
@@ -267,7 +280,7 @@ priv fn show_thread(
 ) needs { Room } fails { sql.Error } {
     let pages = sync.store.pages(thread)?
     let is_here = !pages.is_empty() && pages.all({ p => p.html.is_some() })
-    if is_here { return tell(ways, .Thread { visit, messages: messages(thread)? }) }
+    if is_here { return tell_thread(mut desk, ways, Waiting { thread, visit })? }
     if desk.waiting.len() == WAITING_COUNT_MAX {
         let first = desk.waiting[0]
         desk.waiting = [desk.waiting[i] for i in 1..desk.waiting.len()]
@@ -277,13 +290,21 @@ priv fn show_thread(
     let _ = ways.nudges.send(.Open { thread })
 }
 
+/// What a conversation says, and the pictures in it that are not here yet.
 priv fn messages(
+    ways: Ways,
     thread: u64,
-) -> Vec<core.mail.Message> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+) -> (Vec<core.mail.Message>, Vec<u64>) needs {
+    sql.Db, std.sys.Clock, std.sys.Fs
+} fails { sql.Error } {
     let out: Vec<core.mail.Message> = []
+    let missing: Vec<u64> = []
+    let room = PICTURES_BYTES_MAX
     for page in sync.store.pages(thread)? {
         let html = page.html ?? ""
         let text = page.text ?? ""
+        let unpacked = unpack(ways, page.id, html, mut room)?
+        missing.append_move(unpacked.missing.clone())
         out.push(core.mail.Message {
             id: page.id,
             sender: page.sender.clone(),
@@ -291,9 +312,10 @@ priv fn messages(
             recipients: page.recipients.clone(),
             minute: minute_of(page.sent_ms),
             document: if html.is_empty() { reader.from_text(text) } else { reader.from_html(html) },
-            design: if reader.is_designed(html) { .Some(html.clone()) } else { .None },
+            design: if reader.is_designed(html) { .Some(unpacked.html.clone()) } else { .None },
+            files: unpacked.files.clone(),
         })
     }
     assert out.len() <= core.mail.MESSAGES_COUNT_MAX
-    out
+    (out, missing)
 }

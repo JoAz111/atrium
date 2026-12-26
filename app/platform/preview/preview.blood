@@ -1,0 +1,11 @@
+/// A look at a file. `preview.h` says more.
+namespace preview
+
+pub shareable extern service Panel {
+    /// Shows the file at `path` above a window of Blood. Returns 0 where that cannot be done. Only
+    /// on the thread of the window.
+    fn show(host: u64, path: [u8]) -> u32 = "atrium_preview_show"
+    /// Tells the system that a stranger sent this file, so that it warns before it runs it.
+    /// Returns 0 where that cannot be done.
+    fn mark(path: [u8]) -> u32 = "atrium_preview_mark"
+}

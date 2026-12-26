@@ -107,6 +107,11 @@ priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<cor
             [.Suggestions { text: text.clone(), people }]
         }
         .Attach { .. } | .DropFile { .. } => []
+        .Fetch { file, .. } => [
+            .FileFailed { file },
+            .Status { text: "This mail is invented, and so are its files" },
+        ]
+        .Preview { .. } | .Reveal { .. } => []
         .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
     }
 }

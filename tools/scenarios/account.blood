@@ -8,6 +8,10 @@
 ///     sent                writes down what the server was given to send
 ///     lose                the server takes the next mail, but its answer gets lost
 ///     revoke              Google ends the sign-in
+///     parcel SUBJECT      somebody sends a mail with files and a picture
+///     choose NAME TEXT    makes a file, for the next time that files are asked for
+///     files               writes down which files were shown, and which are in the downloads
+///     pictures            writes down which pictures the open conversation has
 ///     restart             closes the app, and opens it again with the same files
 namespace scenarios
 
@@ -57,8 +61,20 @@ priv layer app.platform.Asking.Willing(
     }
 }
 
+/// What the system would show, written down.
+priv layer app.platform.Files.Noted(notes: Mutex<Vec<str>>): app.platform.Files {
+    fn show(_window: u64, path: str) -> bool {
+        notes.with { mut n => n.push(path.clone()) }
+        true
+    }
+    fn mark(_path: str) -> bool { true }
+}
+
 /// What outlives a restart.
 priv struct Kept {
+    /// The files that were shown.
+    notes: Mutex<Vec<str>>
+    folder: str
     google: Mutex<pretend.Google>
     vault: Mutex<Option<str>>
     path: str
@@ -138,14 +154,18 @@ priv fn play_account(
     let kept = Kept {
         google: Mutex.new(first_mail()),
         vault: Mutex.new(.None),
+        notes: Mutex.new([]),
+        folder: std.r#test.TempDir.path(folder).clone(),
         path: std.path.join(std.r#test.TempDir.path(folder), "mail.db"),
         pictures,
     }
     defer {
-        let Kept { google, vault, .. } = move kept
+        let Kept { google, vault, notes, .. } = move kept
+        let _ = Mutex.into_inner(move notes)
         let _ = Mutex.into_inner(move google)
         let _ = Mutex.into_inner(move vault)
     }
+    std.sys.Fs.create_dir(std.path.join(kept.folder, "downloads"))?
     let start = std.sys.Clock.wall()
     let out = ""
     provide { std.sys.Clock.FromNoon(start) } {
@@ -170,7 +190,10 @@ priv fn open_app(
 ) -> str needs { Theatre } fails { sql.Error, Wrong } {
     provide { sql.sqlite.Open(kept.path, readers: 2, busy_ms: 10_000) } {
         sync.store.prepare()?
-        let ways = app.live.Ways.open()
+        let ways = app.live.Ways.open(app.live.Folders {
+            cache: std.path.join(kept.folder, "files"),
+            downloads: std.path.join(kept.folder, "downloads"),
+        })
         defer ways.close()
         let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
         defer { let _ = Mutex.into_inner(move attempt) }
@@ -189,6 +212,7 @@ priv fn beside(
     answer: Mutex<str>,
 ) -> str needs { Theatre, sql.Db } fails { Wrong } {
     provide {
+        app.platform.Files.Noted(kept.notes),
         app.platform.Vault.Pocket(kept.vault),
         app.platform.Asking.Willing(kept.google, answer),
         gmail.Web.Pretended(kept.google),
@@ -216,7 +240,7 @@ priv fn perform(
     path: str,
     script: str,
     kept: Kept,
-) -> str needs { Theatre, app.Outside } fails { Wrong } {
+) -> str needs { Theatre, app.Outside, ui.desktop.MemoryDesktopCtrl } fails { Wrong } {
     let stage = Stage {
         desk: app.view.Desk {
             state: core.state.State.start(app.Outside.minute()),
@@ -243,7 +267,10 @@ priv fn perform(
                     Wrong { why } => fail Wrong { why }
                 }
             }
-        } else if step == "sent" {
+        } else if step == "files" {
+            let _ = wait(mut stage, { mut s => s.desk.state.fetching.is_none() })
+            out.push(shown_files(kept))
+        } else if step == "pictures" { out.push(shown_pictures(stage)) } else if step == "sent" {
             out.push(kept.google.with { mut g => g.describe_sent() })
         } else if !steer(mut stage, path, step, kept)? { act(mut stage, path, step)? }
         settle(mut stage)
@@ -257,10 +284,13 @@ priv fn steer(
     path: str,
     step: str,
     kept: Kept,
-) -> bool needs { Theatre, app.Outside } fails { Wrong } {
+) -> bool needs {
+    Theatre, app.Outside, ui.desktop.MemoryDesktopCtrl
+} fails { Wrong } {
     let at = step.find(" ") ?? step.len()
     let rest = step[at..step.len()].trim().clone()
     match step[0..at] {
+        "choose" => choose(kept, rest)?
         "type" => write(mut stage, rest)
         "wait" => {
             let is_there = wait(mut stage, { mut s => find(seen(mut s), rest, 1).is_some() })
@@ -281,6 +311,7 @@ priv fn steer(
             let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
             g.deliver(note(SEEDS.len() + 1, seed, NOON_MS))
         }
+        "parcel" => kept.google.with { mut g => g.deliver(parcel(rest)) }
         "offline" => kept.google.with { mut g => g.is_offline = true }
         "online" => kept.google.with { mut g => g.is_offline = false }
         "lose" => kept.google.with { mut g => g.loses_answer = true }

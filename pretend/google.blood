@@ -17,7 +17,7 @@ pub struct Note {
     /// With the angle brackets around them, as they travel.
     pub mail_id: str = ""
     pub answers: str = ""
-    pub files_count: u64 = 0
+    pub files: Vec<mime.File> = []
     history: u64 = 0
 }
 
@@ -35,6 +35,8 @@ pub struct Google {
     pub now_ms: u64 = 0
     /// The number of the pass that is good now. Older ones are refused.
     pub pass: u64 = 0
+    /// Files have another number in every answer, and only the last ones are good.
+    files_number: u64 = 0
     history: u64 = 1_000
     changed: Vec<(u64, str)> = []
 }
@@ -60,92 +62,9 @@ pub fn Google.describe(g: Google) -> str {
     out
 }
 
-priv fn Google.find(g: Google, id: str) -> Option<u64> {
+pub fn Google.find(g: Google, id: str) -> Option<u64> {
     for i in 0..g.notes.len() { if g.notes[i].id == id { return .Some(i) } }
     .None
-}
-
-@derive(std.Json) priv struct Header { name: str, value: str }
-@derive(std.Json) priv struct Data { size: u64, data: str }
-@derive(std.Json)
-priv struct Leaf {
-    @std.Json(rename: "partId")
-    id: str
-    @std.Json(rename: "mimeType")
-    kind: str
-    filename: str
-    headers: Vec<Header>
-    body: Data
-}
-@derive(std.Json)
-priv struct Payload {
-    @std.Json(rename: "mimeType")
-    kind: str
-    headers: Vec<Header>
-    parts: Vec<Leaf>
-}
-@derive(std.Json)
-priv struct Told {
-    id: str
-    @std.Json(rename: "threadId")
-    thread: str
-    @std.Json(rename: "labelIds")
-    labels: Vec<str>
-    snippet: str
-    @std.Json(rename: "historyId")
-    history: str
-    @std.Json(rename: "internalDate")
-    sent: str
-    @std.Json(rename: "sizeEstimate")
-    size: u64
-    payload: Payload
-}
-
-priv fn leaf(id: str, kind: str, text: str) -> Leaf {
-    assert !text.is_empty()
-    Leaf {
-        id: id.clone(),
-        kind: kind.clone(),
-        filename: "",
-        headers: [Header { name: "Content-Type", value: "$kind; charset=\"UTF-8\"" }],
-        body: Data { size: text.len(), data: std.enc.base64_str(text, .Url) },
-    }
-}
-
-priv fn Note.told(note: Note, is_full: bool) -> Told {
-    let plain = "This mail needs a program that shows HTML."
-    assert !note.html.is_empty()
-    assert !note.id.is_empty()
-    let headers: Vec<Header> = [
-        Header { name: "From", value: note.from.clone() },
-        Header { name: "To", value: note.to.clone() },
-        Header { name: "Subject", value: note.subject.clone() },
-        Header { name: "Content-Type", value: "multipart/alternative; boundary=\"b\"" },
-    ]
-    let others: [(str, str); 3] = [
-        ("Cc", note.cc.clone()),
-        ("Message-ID", note.mail_id.clone()),
-        ("In-Reply-To", note.answers.clone()),
-    ]
-    for (name, value) in others {
-        if !value.is_empty() { headers.push(Header { name: name.clone(), value: value.clone() }) }
-    }
-    Told {
-        id: note.id.clone(),
-        thread: note.thread.clone(),
-        labels: note.labels.clone(),
-        snippet: "It&#39;s about ${note.subject}",
-        history: "${note.history}",
-        sent: "${note.sent_ms}",
-        size: note.html.len(),
-        payload: Payload {
-            kind: "multipart/alternative",
-            headers,
-            parts: if is_full {
-                [leaf("0", "text/plain", plain), leaf("1", "text/html", note.html)]
-            } else { [] },
-        },
-    }
 }
 
 priv fn failure(status: u64, reason: str) -> gmail.Answer {
@@ -245,15 +164,19 @@ priv fn Google.changes(g: Google, query: str) -> gmail.Answer {
     fine("{$some\"historyId\":\"${g.history}\"}")
 }
 
-priv fn Google.one(g: Google, path: str, query: str) -> gmail.Answer {
+priv fn Google.one(mut g: Google, path: str, query: str) -> gmail.Answer {
     let is_full = query.contains("format=full")
-    let parts = std.text.splitn(path, "/", 2)
+    let parts = path.split("/")
+    if parts.len() == 4 && parts[2] == "attachments" { return g.file(parts[1], parts[3]) }
     if parts.len() != 2 { return failure(404, "notFound") }
+    if is_full { g.files_number += 1 }
     if parts[0] == "messages" {
         let .Some(at) = g.find(parts[1]) else { return failure(404, "notFound") }
-        return fine(std.json.encode(g.notes[at].told(is_full)))
+        return fine(std.json.encode(g.notes[at].told(is_full, g.files_number)))
     }
-    let told = [std.json.encode(n.told(is_full)) for n in g.notes if n.thread == parts[1]]
+    let told = [
+        std.json.encode(n.told(is_full, g.files_number)) for n in g.notes if n.thread == parts[1]
+    ]
     if parts[0] != "threads" || told.is_empty() { return failure(404, "notFound") }
     assert told.len() <= g.notes.len()
     fine("{\"id\":\"${parts[1]}\",\"messages\":[${std.text.join(told, ",")}]}")

@@ -40,8 +40,10 @@ pub fn update(mut s: State, move msg: Msg) {
         .ToggleLeaving => s.is_leaving = !s.is_leaving
         .SignOut => if s.access is .SignedIn && s.is_leaving { send(mut s, .SignOut) }
         .Write { pen } => write(mut s, pen)
+        .Fetch { file, keeps } => fetch(mut s, file, keeps)
     }
     settle_draft(mut s)
+    settle_fetching(mut s)
     assert s.is_sound()
 }
 
@@ -53,36 +55,6 @@ priv fn show_older(mut s: State) {
     s.load = .Waiting
     ask_mail(mut s)
     assert s.count_max <= core.mail.THREADS_COUNT_MAX
-}
-
-/// The end of every number that Google gives to an app.
-priv const CLIENT_END: str = ".apps.googleusercontent.com"
-priv const CLIENT_BYTES_MAX: u64 = 255
-
-/// Whether this can be the number of an app at Google.
-pub fn is_client(text: str) -> bool {
-    if text.len() <= CLIENT_END.len() || text.len() > CLIENT_BYTES_MAX { return false }
-    if !text.ends_with(CLIENT_END) { return false }
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        let is_letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
-        if !is_letter && !(b >= '0' && b <= '9') && b != '-' && b != '.' && b != '_' {
-            return false
-        }
-    }
-    true
-}
-
-priv fn sign_in(mut s: State) {
-    if !(s.access is .SignedOut) { return }
-    if !is_client(s.client) {
-        s.status = "That is no client ID. It ends in $CLIENT_END"
-        return
-    }
-    s.status = ""
-    s.access = .SigningIn
-    send(mut s, .SignIn { client: s.client.clone() })
-    assert s.access is .SigningIn
 }
 
 /// Tells the outside what was decided, once it shows here.
@@ -317,32 +289,12 @@ pub fn receive(mut s: State, move news: News) {
         }
         .Suggestions { text, people } => take_suggestions(mut s, text, people)
         .Unsent { mails } => s.unsent = mails
+        .File { file, path } => take_file(mut s, file, path)
+        .FileFailed { file } => if s.fetching is .Some(f) && f.file == file { s.fetching = .None }
     }
     settle_draft(mut s)
+    settle_fetching(mut s)
     assert s.is_sound()
-}
-
-/// Nothing of the last account stays.
-priv fn sign_out(mut s: State, client: str, why: str) {
-    s.access = .SignedOut
-    s.is_opening = false
-    if !client.is_empty() { s.client = client.clone() }
-    s.status = why.clone()
-    s.owner = Owner {}
-    s.is_leaving = false
-    s.writing = .None
-    s.undoable = .None
-    s.unsent = []
-    s.reading = .None
-    s.selected = .None
-    s.threads = []
-    s.labels = []
-    s.unread_count = 0
-    s.source = .Mailbox { mailbox: .Inbox }
-    s.category = .Priority
-    s.load = .Waiting
-    assert s.is_sound()
-    assert s.visible().is_empty()
 }
 
 /// More than the limits comes in only by mistake, and the rest is left out.

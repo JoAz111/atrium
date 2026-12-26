@@ -4,6 +4,8 @@ namespace simulation
 /// The time to undo, as in the window.
 priv const UNDO_MS: u64 = 10_000
 
+@derive(sql.Row) priv struct Known { id: u64, remote: str }
+
 /// Somebody writes a mail and sends it, and sometimes takes it back.
 pub fn Day.write_one(mut d: Day) needs { sql.Db } fails { sql.Error } {
     let name = d.name("written")
@@ -12,6 +14,14 @@ pub fn Day.write_one(mut d: Day) needs { sql.Db } fails { sql.Error } {
     let id = sync.store.open_draft(d.engine.account, core.draft.Draft {
         id: 0, thread, to: "maya@northstar.example", subject: name.clone(), html: "<p>Hi</p>",
     })?
+    let files = sql"SELECT f.id, m.remote FROM files f JOIN messages m ON m.id = f.message
+        ORDER BY f.id".query_as<Known>()?
+    if !files.is_empty() && d.dice.pick(2) == 0 {
+        let known = files[d.dice.pick(files.len())].clone()
+        sync.store.carry_file(id, known.id, false)?
+        d.carried.push((name.clone(), pretend.contents(known.remote, "part")))
+        d.note("$name takes along the file of ${known.remote}")
+    }
     let sender = mime.Person { name: "You", address: "you@example.com" }
     let is_queued = sync.store.send_draft(id, sender, "$name@simulation", d.now_ms + UNDO_MS)?
     assert is_queued
@@ -38,6 +48,16 @@ pub fn Day.check_written(
         assert stages.len() <= 1
         let is_right = if stages.is_empty() { sent_count == 1 } else {
             sent_count == 0 && (stages[0] == "refused" || stages[0] == "writing")
+        }
+        for (whose, what) in d.carried {
+            if whose != name || sent_count == 0 { continue }
+            let bytes = std.enc.base64_str(what, .Standard)
+            let is_along = world.with { mut w =>
+                w.mails.any { m =>
+                    m.body.mail_id == "$name@simulation" && m.body.text.contains(bytes)
+                }
+            }
+            if !is_along { fail Broken { why: "$name went out without its file" } }
         }
         if !is_right { fail Broken { why: "$name was sent $sent_count times, and is $stages" } }
     }

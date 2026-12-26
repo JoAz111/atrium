@@ -17,6 +17,7 @@ priv fn outlook_traits() -> sync.Traits {
         apply_cost: 1,
         send_cost: 2,
         find_cost: 1,
+        file_cost: 1,
         fetch_count_max: 20,
         apply_count_max: 20,
     }
@@ -125,5 +126,8 @@ pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
     }
     fn has_sent(mail_id: str) -> bool fails { sync.Trouble } {
         world.with { mut w => w.has_sent(mail_id, outlook_traits().find_cost)? }
+    }
+    fn file(remote: str, file: str, _size: u64) -> Vec<u8> fails { sync.Trouble } {
+        world.with { mut w => w.file(remote, file, outlook_traits().file_cost)? }
     }
 }

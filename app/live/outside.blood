@@ -6,7 +6,9 @@ namespace app.live
 pub layer app.Outside.Live(
     ways: Ways,
     attempt: Mutex<Option<Try>>,
-): app.Outside needs { app.platform.Asking, std.sys.Clock, std.sys.Random, ui.desktop.Host } {
+): app.Outside needs {
+    app.platform.Asking, app.platform.Files, std.sys.Clock, std.sys.Random, ui.desktop.Host
+} {
     fn ask(move effect: core.state.Effect) {
         match move effect {
             .LoadMail { source, category, count_max, .. } => {
@@ -40,6 +42,11 @@ pub layer app.Outside.Live(
                     let _ = ways.box.try_send(.News(.Status { text }))
                 }
             }
+            .Fetch { file, keeps } => { let _ = ways.orders.send(.Fetch { file, keeps }) }
+            .Preview { path } => if !app.platform.Files.show(ways.bell.window(), path) {
+                reveal(ways, path)
+            }
+            .Reveal { path } => reveal(ways, path)
             // The window does these itself.
             .Scroll { .. } | .Focus { .. } | .Format { .. } | .MakeLink { .. } => {}
         }
@@ -60,6 +67,11 @@ pub layer app.Outside.Live(
     }
     fn minute() -> core.day.Minute { minute_of(now_ms()) }
     fn hang_bell(window: u64) { ways.bell.hang(window) }
+}
+
+priv fn reveal(ways: Ways, path: str) needs { ui.desktop.Host } {
+    if (try ui.desktop.reveal_file(path)).is_ok() { return }
+    let _ = ways.box.try_send(.News(.Status { text: "The file is at $path" }))
 }
 
 priv fn hand(ways: Ways, move paper: Paper) { let _ = ways.orders.send(.Write(paper)) }

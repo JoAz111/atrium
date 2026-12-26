@@ -8,9 +8,9 @@ priv fn extras(
     w: core.state.Writing,
     width: f32,
 ) {
-    if w.draft.files.is_empty() && w.link.is_none() { return }
+    let files = [f.clone() for f in w.draft.files if !(f.origin is .Inside)]
+    if files.is_empty() && w.link.is_none() { return }
     v.col("extras", ui.Box { pad: ui.Insets.xy(FIELD_SIDE, 0.0) }) { mut v =>
-        let files = w.draft.files
         if !files.is_empty() { chips(mut v, look, files, width - 2.0 * FIELD_SIDE) }
         if w.link is .Some(address) { link_field(mut v, look, address) }
     }
@@ -52,8 +52,10 @@ priv fn chip(mut v: ui.View<core.state.Msg>, look: app.look.Palette, file: core.
         pad: spread(8.0, 0.0, 2.0, 0.0),
         style: ground,
     }) { mut v =>
-        symbol(mut v, "clip", "paperclip", 14.0, 11.0, look.text_muted)
-        let size = core.draft.size_text(file.size)
+        let mark = if file.is_lost { "exclamationmark.triangle" } else { "paperclip" }
+        let color = if file.is_lost { look.error } else { look.text_muted }
+        symbol(mut v, "clip", mark, 14.0, 11.0, color)
+        let size = if file.is_lost { "gone" } else { core.draft.size_text(file.size) }
         let size_width = v.measure_text(size, font(11.0))
         let left = CHIP_WIDTH_MAX - 14.0 - 22.0 - size_width - 4.0 * 6.0 - 10.0
         line(mut v, "name", file.name, left, font(11.5), look.text)

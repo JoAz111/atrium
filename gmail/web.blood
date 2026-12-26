@@ -13,6 +13,8 @@ pub struct Request {
     /// JSON, or the fields of a form when there is no pass.
     pub body: str = ""
     pub kind: str = "application/json"
+    /// About how many bytes the answer has, when it may be many. They take time.
+    pub size: u64 = 0
 }
 
 @derive(Eq)

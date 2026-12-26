@@ -1,0 +1,112 @@
+/// The files of a mail, below its text. A click looks at one, and the arrow keeps it.
+namespace app.view
+
+priv const FILE_WIDTH_MAX: f32 = 320.0
+priv const FILE_HEIGHT: f32 = 50.0
+priv const FILE_GAP: f32 = 6.0
+priv const KEEP_WIDTH: f32 = 36.0
+priv const FILE_ICON_SIDE: f32 = 22.0
+/// What stands beside the name: the space at both ends, the icon, and the button that keeps it.
+priv const FILE_BESIDE: f32 = 12.0 + FILE_ICON_SIDE + 9.0 + 14.0 + KEEP_WIDTH + 1.0
+/// The system knows no such ending, and shows a plain sheet of paper.
+priv const ENDING_UNKNOWN: str = "atrium-unknown"
+
+priv fn file_width(mut v: ui.View<core.state.Msg>, file: core.mail.File, width: f32) -> f32 {
+    let name = v.measure_text(file.name, font(12.0))
+    let size = v.measure_text(core.draft.size_text(file.size), font(11.0))
+    let wanted = std.num.max(name, std.num.max(size, 50.0)) + 1.0 + FILE_BESIDE
+    std.num.min(wanted, std.num.min(FILE_WIDTH_MAX, width))
+}
+
+/// As many in a line as there is room for.
+priv fn files(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    all: Vec<core.mail.File>,
+    width: f32,
+) {
+    if all.is_empty() { return }
+    let lines: Vec<Vec<(u64, f32)>> = []
+    let room: f32 = 0.0
+    for i in 0..all.len() {
+        let wide = file_width(mut v, all[i], width)
+        if wide > room {
+            lines.push([])
+            room = width
+        }
+        lines[lines.len() - 1].push((i, wide))
+        room -= wide + FILE_GAP
+    }
+    v.col("files", ui.Box { gap: FILE_GAP, pad: spread(0.0, 10.0, 0.0, 0.0) }) { mut v =>
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { h: .Fixed(FILE_HEIGHT), gap: FILE_GAP }) { mut v =>
+                for (at, wide) in lines[i] { file_button(mut v, desk, all[at], wide) }
+            }
+        }
+    }
+}
+
+priv fn file_button(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    file: core.mail.File,
+    width: f32,
+) {
+    let look = desk.look
+    let ground = look.ground.under(app.look.Ink { rgb: 0x7f7f7f, alpha: 0.055 })
+    let frame = v.style(ui.Style {
+        radius: 7.0,
+        clip_children: true,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        bg: .Some(ground.color()),
+    })
+    let hit = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(ground.under(look.hover).color()),
+        pressed_bg: .Some(ground.under(look.active).color()),
+    })
+    let is_coming = desk.state.fetching is .Some(f) && f.file == file.id
+    v.row("file${file.id}", ui.Box { w: .Fixed(width), h: .Fill, style: frame }) { mut v =>
+        let left = width - KEEP_WIDTH - 1.0
+        v.stack("look", ui.Box { w: .Fixed(left), h: .Fill }) { mut v =>
+            let label = "Open ${file.name}"
+            v.button_box("hit", label, .Fill, .Fill, hit, .Fetch { file: file.id, keeps: false })
+            file_face(mut v, look, file, is_coming, width - FILE_BESIDE)
+        }
+        let line = v.style(ui.Style { bg: .Some(look.line.color()) })
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+        v.stack("keep", ui.Box { w: .Fixed(KEEP_WIDTH), h: .Fill }) { mut v =>
+            let label = "Save ${file.name}"
+            v.button_box("hit", label, .Fill, .Fill, hit, .Fetch { file: file.id, keeps: true })
+            v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                symbol(mut v, "symbol", "arrow.down.to.line", 20.0, 12.0, look.text_second)
+            }
+        }
+    }
+}
+
+priv fn file_face(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    file: core.mail.File,
+    is_coming: bool,
+    width: f32,
+) {
+    let inside = ui.Box { h: .Fill, align: .Center, gap: 9.0, pad: ui.Insets.xy(12.0, 0.0) }
+    v.row("face", inside) { mut v =>
+        v.decorative()
+        let known = core.file.ending(file.name)
+        let ending = if known.is_empty() { ENDING_UNKNOWN } else { known }
+        let size = ui.Size { w: FILE_ICON_SIDE, h: FILE_ICON_SIDE }
+        v.icon("kind", ending, size, ui.IconSpec { kind: .File, tint: .Native {} })
+        v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+            line(mut v, "name", file.name, width + SLACK, font(12.0), look.text)
+            let below = if is_coming { "Fetching…" } else { core.draft.size_text(file.size) }
+            let quiet = ink(mut v, font(11.0), look.text_muted)
+            v.text("size", below, quiet)
+        }
+    }
+}

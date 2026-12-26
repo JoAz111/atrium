@@ -4,6 +4,7 @@ namespace app
 /// What the app uses of this computer.
 priv bundle Computer = {
     app.platform.Rope,
+    preview.Panel,
     consent.Browser,
     page.Engine,
     std.sys.Clock,
@@ -38,7 +39,9 @@ priv fn live(o: Options) -> u8 needs { Computer } {
             // What was decided has to survive a power cut, and not only a crash.
             sql.sqlite.Sqlite.pragma_exec("synchronous = FULL")?
             sync.store.prepare()?
-            together(o)
+            let downloads = app.platform.downloads() ?? folder
+            let cache = std.path.join(folder, "files")
+            together(o, app.live.Folders { cache, downloads })
         }
     } catch {
         e => {
@@ -48,8 +51,11 @@ priv fn live(o: Options) -> u8 needs { Computer } {
     }
 }
 
-priv fn together(o: Options) -> u8 needs { Computer, sql.Db } {
-    let ways = app.live.Ways.open()
+priv fn together(
+    o: Options,
+    move folders: app.live.Folders,
+) -> u8 needs { Computer, sql.Db } {
+    let ways = app.live.Ways.open(folders)
     defer ways.close()
     let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
     defer { let _ = Mutex.into_inner(move attempt) }
@@ -65,6 +71,7 @@ priv fn beside(
     let client = std.sys.Env.var_non_empty("ATRIUM_CLIENT_ID") ?? ""
     provide {
         app.platform.Asking.System,
+        app.platform.Files.System,
         app.platform.Vault.System,
         gmail.Web.Curl,
         gmail.Keys.Google(ways.book),

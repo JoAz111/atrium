@@ -104,3 +104,21 @@ pub fn cope(
     if trouble is .Refused { why } { return note(outgoing, .No, now_ms, why)? }
     note(outgoing, .Down, now_ms, "")?
 }
+
+/// The server does not have a file that a draft takes along. Its writer has to decide, also when
+/// it was sent already.
+pub fn lose(
+    errand: sync.store.Errand,
+    now_ms: u64,
+    why: str,
+) -> Vec<sync.Notice> needs { sql.Db } fails { sql.Error } {
+    assert errand.draft > 0
+    sync.store.end_errand(errand, .None)?
+    let notices: Vec<sync.Notice> = [.Lost { draft: errand.draft }]
+    if errand.is_waiting {
+        let o = sync.store.Outgoing { draft: errand.draft, stage: .Waiting, asked_count: 0 }
+        notices.append_move(note(o, .No, now_ms, "A file could not be taken along: $why")?)
+    }
+    assert !notices.is_empty()
+    notices
+}

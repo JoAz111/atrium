@@ -1,0 +1,43 @@
+/// Files that came with a mail: they are fetched when somebody wants them, one at a time.
+namespace core.state
+
+/// A file that was asked for and is not here yet.
+@derive(Copy, Eq, Show)
+pub struct Fetching {
+    pub file: u64
+    /// Whether it goes to the downloads, and is not only looked at.
+    pub keeps: bool
+}
+
+/// The last one that was asked for is the one that is wanted.
+priv fn fetch(mut s: State, file: u64, keeps: bool) {
+    let .Some(r) = s.reading else { return }
+    if !r.messages.any({ m => m.files.any({ f => f.id == file }) }) { return }
+    let next = Fetching { file, keeps }
+    if s.fetching == .Some(next) { return }
+    s.fetching = .Some(next)
+    send(mut s, .Fetch { file, keeps })
+    assert file > 0
+    assert s.fetching.is_some()
+}
+
+priv fn take_file(mut s: State, file: u64, path: str) {
+    assert file > 0
+    assert !path.is_empty()
+    let .Some(f) = s.fetching else { return }
+    if f.file != file { return }
+    s.fetching = .None
+    let place = path.clone()
+    send(mut s, if f.keeps { .Reveal { path: place } } else { .Preview { path: place } })
+}
+
+/// Nothing opens by itself once its conversation is closed.
+priv fn settle_fetching(mut s: State) {
+    let .Some(f) = s.fetching else { return }
+    let is_here = if s.reading is .Some(r) {
+        r.messages.any({ m => m.files.any({ each => each.id == f.file }) })
+    } else { false }
+    if !is_here { s.fetching = .None }
+    assert f.file > 0
+    assert is_here == s.fetching.is_some()
+}

@@ -1,0 +1,22 @@
+plan.pdf
+Größe 100%.xlsx
+../../etc/passwd
+C:\Windows\system.ini
+‮fdp.exe
+a​b.txt
+.hidden
+trailing. . .
+
+...
+con
+CON.txt
+com1.pdf
+com10.pdf
+lpt9
+what?*<>|.png
+no ending
+archive.tar.gz
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.pdf
+éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé.docx
+name.yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+tab	here.txt

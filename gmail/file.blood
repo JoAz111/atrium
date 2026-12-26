@@ -1,0 +1,45 @@
+/// Files that came with mail. See `users.messages.attachments` of the Gmail API.
+namespace gmail
+
+@derive(std.Json) priv struct FileContent { data: str = "" }
+
+/// Google gives a file another number each time it is asked, so the mail is looked at first, and
+/// the file is found by its place in there.
+priv fn read_file(
+    mail: str,
+    place: str,
+    size: u64,
+) -> Vec<u8> needs { Keys, Web } fails { sync.Trouble } {
+    assert !mail.is_empty()
+    let raw = get<Raw>("messages/$mail?format=full")?
+    let .Some(part) = find_part(raw.payload, place) else {
+        fail sync.Trouble.Refused { why: "it is no longer in its mail" }
+    }
+    // A small one is in there already.
+    if !part.body.data.is_empty() { return bytes_of(part.body.data)? }
+    if part.body.file.is_empty() { return [] }
+    let url = "$SERVER/messages/$mail/attachments/${part.body.file}"
+    // It comes as letters, which are a third more.
+    let answers = ask([Request { url, size: std.num.max(size, part.body.size) / 3 * 4 }])?
+    assert answers.len() == 1
+    bytes_of(read<FileContent>(answers[0])?.data)?
+}
+
+priv fn find_part(whole: Part, place: str) -> Option<Part> {
+    let open: Vec<Part> = [whole.clone()]
+    for _ in 0..PARTS_COUNT_MAX {
+        let .Some(part) = (try open.pop()).ok() else { return .None }
+        if part.id == place && !part.filename.is_empty() { return .Some(part) }
+        for inner in part.parts { open.push(inner.clone()) }
+    }
+    assert !whole.kind.is_empty() || whole.parts.is_empty()
+    .None
+}
+
+priv fn bytes_of(data: str) -> Vec<u8> fails { sync.Trouble } {
+    let letters = data.replace("=", "")
+    assert letters.len() <= data.len()
+    try { std.enc.base64_decode_vec(std.bytes.of_str(letters), .UrlNoPad)? } catch {
+        std.Malformed { .. } => fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
+    }
+}

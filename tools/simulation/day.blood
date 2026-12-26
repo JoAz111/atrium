@@ -31,6 +31,8 @@ pub struct Day {
     priv named_count: u64 = 0
     /// The names of the mails that were written here.
     priv written: Vec<str> = []
+    /// Of those, the ones that take a file along, and what is in it.
+    priv carried: Vec<(str, str)> = []
 }
 
 /// The roles that every account starts with, and two boxes of its own.
@@ -91,7 +93,13 @@ priv fn arrive(mut w: pretend.World, mut dice: std.rand.Rng, name: str) {
         is_unread: dice.below(2) == 0,
         is_starred: dice.below(8) == 0,
         boxes,
-    }, sync.Body { html: "<p>$name</p>", text: "" })
+    }, sync.Body {
+        html: "<p>$name</p>",
+        text: "",
+        files: [sync.RemoteFile {
+            remote: "part", name: "$name.pdf", kind: "application/pdf", size: 9,
+        }],
+    })
 }
 
 pub fn start(

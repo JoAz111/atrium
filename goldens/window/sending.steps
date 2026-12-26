@@ -48,6 +48,7 @@ wait Rent
 online
 server Re: Rent: SENT
 sent
+wait Jonah, me
 click Rent
 wait Done.
 look

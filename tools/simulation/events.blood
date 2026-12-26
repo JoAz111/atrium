@@ -95,6 +95,9 @@ priv fn Day.open_one(mut d: Day) needs { sql.Db } fails { sql.Error } {
     assert thread > 0
     d.note("opens: $thread")
     d.engine.open(thread)
+    let files = sql.column<u64>(sql"SELECT f.id FROM files f JOIN messages m ON m.id = f.message
+        WHERE m.thread = $thread")?
+    if !files.is_empty() { d.engine.fetch(files[0]) }
 }
 
 /// Someone changes a message elsewhere, which counts for more than what was decided here before.

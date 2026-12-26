@@ -88,9 +88,28 @@ priv fn start_draft(
     } else if sync.store.count_drafts(account)? < sync.store.DRAFTS_COUNT_MAX {
         let id = sync.store.open_draft(account, fresh)?
         assert id > 0
-        tell(ways, .Draft { draft: core.draft.Draft { id, ..fresh } })
+        if thread is .Some(t) { carry_files(id, t, fresh)? }
+        let files = sync.store.draft_files(id)?
+        // The engine starts to fetch them.
+        if !files.is_empty() { let _ = ways.nudges.send(.Hurry) }
+        tell(ways, .Draft { draft: core.draft.Draft { id, files, ..fresh } })
     } else { complain(mut desk, ways, "There are too many drafts. Discard one first.") }
     desk.people = sync.store.people(account)?
+}
+
+/// A mail that is passed on takes its files along, and every answer the pictures that it quotes.
+priv fn carry_files(
+    draft: u64,
+    thread: u64,
+    d: core.draft.Draft,
+) needs { sql.Db } fails { sql.Error } {
+    let pages = sync.store.pages(thread)?
+    if pages.is_empty() { return }
+    for f in sync.store.files(pages[pages.len() - 1].id)? {
+        let is_inside = reader.shows_picture(d.quote, f.content_id)
+        if d.kind is .Forward || is_inside { sync.store.carry_file(draft, f.id, is_inside)? }
+    }
+    assert draft > 0
 }
 
 /// The newest mail of a conversation, for an answer to it.
@@ -132,6 +151,9 @@ priv fn send_draft(
 ) needs { Room } fails { sql.Error } {
     assert draft.id > 0
     let _ = sync.store.save_draft(draft)?
+    // The window may not have heard yet that a file was lost.
+    let .Some(kept) = sync.store.draft(draft.id)? else { return }
+    if kept.obstacle() is .Some(why) { return complain(mut desk, ways, why) }
     let owner = owner_of(ways)
     let is_queued = if (try std.sys.Random.bytes(16)).ok() is .Some(luck) {
         let at = owner.address.find("@") ?? 0

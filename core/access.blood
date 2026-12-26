@@ -1,0 +1,56 @@
+/// Coming in and going out.
+namespace core.state
+
+/// The end of every number that Google gives to an app.
+priv const CLIENT_END: str = ".apps.googleusercontent.com"
+priv const CLIENT_BYTES_MAX: u64 = 255
+
+/// Whether this can be the number of an app at Google.
+pub fn is_client(text: str) -> bool {
+    if text.len() <= CLIENT_END.len() || text.len() > CLIENT_BYTES_MAX { return false }
+    if !text.ends_with(CLIENT_END) { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let is_letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !is_letter && !(b >= '0' && b <= '9') && b != '-' && b != '.' && b != '_' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn sign_in(mut s: State) {
+    if !(s.access is .SignedOut) { return }
+    if !is_client(s.client) {
+        s.status = "That is no client ID. It ends in $CLIENT_END"
+        return
+    }
+    s.status = ""
+    s.access = .SigningIn
+    send(mut s, .SignIn { client: s.client.clone() })
+    assert s.access is .SigningIn
+}
+
+/// Nothing of the last account stays.
+priv fn sign_out(mut s: State, client: str, why: str) {
+    s.access = .SignedOut
+    s.is_opening = false
+    if !client.is_empty() { s.client = client.clone() }
+    s.status = why.clone()
+    s.owner = Owner {}
+    s.is_leaving = false
+    s.writing = .None
+    s.undoable = .None
+    s.fetching = .None
+    s.unsent = []
+    s.reading = .None
+    s.selected = .None
+    s.threads = []
+    s.labels = []
+    s.unread_count = 0
+    s.source = .Mailbox { mailbox: .Inbox }
+    s.category = .Priority
+    s.load = .Waiting
+    assert s.is_sound()
+    assert s.visible().is_empty()
+}

@@ -1,0 +1,74 @@
+/// The files that come with mail. Their names come from strangers, so none is used as it is.
+namespace core.file
+
+/// The longest that every system takes, with room for a number behind it.
+pub const NAME_BYTES_MAX: u64 = 200
+priv const ENDING_BYTES_MAX: u64 = 20
+
+/// What a name can hold to do harm: parts of a path, and what Windows keeps for itself.
+priv const FORBIDDEN: str = "/\\:*?\"<>|"
+/// Windows opens a device for these, whatever comes after a dot.
+priv const DEVICES: [str; 7] = ["con", "prn", "aux", "nul", "conin$", "conout$", "clock$"]
+
+/// Whether a letter shows nothing, or turns around what stands beside it, so that `exe.pdf` could
+/// be read where `fdp.exe` is written.
+priv fn is_hidden(c: std.text.Char) -> bool {
+    let at = c
+    at < 0x20 || (at >= 0x7f && at < 0xa0) || (at >= 0x200b && at <= 0x200f)
+        || (at >= 0x202a && at <= 0x202e) || (at >= 0x2060 && at <= 0x206f) || at == 0xfeff
+}
+
+/// The name under which a file can lie on every system. It says the same, as far as it can.
+pub fn safe_name(name: str) -> str {
+    let kept = ""
+    for c in name.chars() {
+        if is_hidden(c) { continue }
+        let letter = std.text.from_scalar(c)
+        kept.push(if FORBIDDEN.contains(letter) { "_" } else { letter })
+    }
+    // A dot in front hides it, and Windows drops one at the end.
+    let plain = std.text.trim_matches(kept, ". ")
+    if plain.is_empty() { return "file" }
+    let (stem, ending) = halves(plain)
+    let room = NAME_BYTES_MAX - ending.len()
+    let short = stem[0..stem.floor_char_boundary(std.num.min(stem.len(), room))]
+    let out = if is_device(stem) { "_$short$ending" } else { "$short$ending" }
+    assert out.len() <= NAME_BYTES_MAX + 1
+    assert !out.contains("/")
+    out
+}
+
+/// `COM1` to `LPT9` are devices too.
+priv fn is_device(stem: str) -> bool {
+    let name = std.text.ascii_lower_str(stem.split(".")[0])
+    if DEVICES.any({ device => device == name }) { return true }
+    name.len() == 4 && (name.starts_with("com") || name.starts_with("lpt"))
+        && name.byte(3) >= '0' && name.byte(3) <= '9'
+}
+
+/// A name without its ending, and the ending with its dot.
+priv fn halves(name: str) -> (str, str) {
+    let at = (try name.rfind(".")).ok() ?? return (name.clone(), "")
+    assert at < name.len()
+    if at == 0 || name.len() - at > ENDING_BYTES_MAX { return (name.clone(), "") }
+    let (stem, ending) = (name[0..at].clone(), name[at..name.len()].clone())
+    assert stem.len() + ending.len() == name.len()
+    (stem, ending)
+}
+
+/// The name for the copy number `count` of a file: `plan.pdf`, `plan 2.pdf`, `plan 3.pdf`.
+pub fn numbered(name: str, count: u64) -> str {
+    assert count > 0
+    assert !name.contains("/")
+    if count == 1 { return name.clone() }
+    let (stem, ending) = halves(name)
+    "$stem $count$ending"
+}
+
+/// What the system knows its kind by, without the dot. Empty when the name does not say.
+pub fn ending(name: str) -> str {
+    let (stem, ending) = halves(name)
+    assert stem.len() <= name.len()
+    assert ending.is_empty() || ending.starts_with(".")
+    std.text.ascii_lower_str(ending).replace(".", "")
+}

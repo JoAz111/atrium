@@ -1,0 +1,133 @@
+/// Mail in the JSON of the Gmail API.
+namespace pretend
+
+@derive(std.Json) priv struct Header { name: str, value: str }
+@derive(std.Json)
+priv struct Data {
+    size: u64
+    data: str
+    @std.Json(rename: "attachmentId")
+    file: str = ""
+}
+@derive(std.Json)
+priv struct Leaf {
+    @std.Json(rename: "partId")
+    id: str
+    @std.Json(rename: "mimeType")
+    kind: str
+    filename: str
+    headers: Vec<Header>
+    body: Data
+}
+@derive(std.Json)
+priv struct Payload {
+    @std.Json(rename: "mimeType")
+    kind: str
+    headers: Vec<Header>
+    parts: Vec<Leaf>
+}
+@derive(std.Json)
+pub struct Told {
+    id: str
+    @std.Json(rename: "threadId")
+    thread: str
+    @std.Json(rename: "labelIds")
+    labels: Vec<str>
+    snippet: str
+    @std.Json(rename: "historyId")
+    history: str
+    @std.Json(rename: "internalDate")
+    sent: str
+    @std.Json(rename: "sizeEstimate")
+    size: u64
+    payload: Payload
+}
+
+priv fn leaf(id: str, kind: str, text: str) -> Leaf {
+    assert !text.is_empty()
+    Leaf {
+        id: id.clone(),
+        kind: kind.clone(),
+        filename: "",
+        headers: [Header { name: "Content-Type", value: "$kind; charset=\"UTF-8\"" }],
+        body: Data { size: text.len(), data: std.enc.base64_str(text, .Url) },
+    }
+}
+
+/// The part for a file. Its bytes are asked for by themselves, under a number that soon changes.
+priv fn file_leaf(place: u64, number: u64, file: mime.File) -> Leaf {
+    assert !file.name.is_empty()
+    let headers: Vec<Header> = [Header {
+        name: "Content-Disposition",
+        value: if file.content_id.is_empty() { "attachment" } else { "inline" },
+    }]
+    if !file.content_id.is_empty() {
+        headers.push(Header { name: "Content-ID", value: "<${file.content_id}>" })
+    }
+    Leaf {
+        id: "$place",
+        kind: file.kind.clone(),
+        filename: file.name.clone(),
+        headers,
+        body: Data { size: file.data.len(), data: "", file: "file$number-$place" },
+    }
+}
+
+/// Answers with the bytes of a file.
+pub fn Google.file(g: Google, mail: str, name: str) -> gmail.Answer {
+    let .Some(at) = g.find(mail) else { return failure(404, "notFound") }
+    let start = "file${g.files_number}-"
+    if !name.starts_with(start) { return failure(400, "invalidArgument") }
+    let place = std.num.parse_u64(name[start.len()..name.len()]) ?? 0
+    let files = g.notes[at].files
+    if place < FILES_FROM || place - FILES_FROM >= files.len() { return failure(404, "notFound") }
+    let data = files[place - FILES_FROM].data
+    fine("{\"size\":${data.len()},\"data\":\"${std.enc.base64_str(data, .Url)}\"}")
+}
+
+/// The first parts are the text, plain and as HTML.
+priv const FILES_FROM: u64 = 2
+
+pub fn Note.told(note: Note, is_full: bool, number: u64) -> Told {
+    let plain = "This mail needs a program that shows HTML."
+    assert !note.html.is_empty()
+    assert !note.id.is_empty()
+    let has_files = note.files.any { f => f.content_id.is_empty() }
+    let mixture = if has_files { "mixed" } else { "alternative" }
+    let parts: Vec<Leaf> = []
+    if is_full {
+        parts.push(leaf("0", "text/plain", plain))
+        parts.push(leaf("1", "text/html", note.html))
+        for i in 0..note.files.len() {
+            parts.push(file_leaf(FILES_FROM + i, number, note.files[i]))
+        }
+    }
+    let headers: Vec<Header> = [
+        Header { name: "From", value: note.from.clone() },
+        Header { name: "To", value: note.to.clone() },
+        Header { name: "Subject", value: note.subject.clone() },
+        Header { name: "Content-Type", value: "multipart/$mixture; boundary=\"b\"" },
+    ]
+    let others: [(str, str); 3] = [
+        ("Cc", note.cc.clone()),
+        ("Message-ID", note.mail_id.clone()),
+        ("In-Reply-To", note.answers.clone()),
+    ]
+    for (name, value) in others {
+        if !value.is_empty() { headers.push(Header { name: name.clone(), value: value.clone() }) }
+    }
+    Told {
+        id: note.id.clone(),
+        thread: note.thread.clone(),
+        labels: note.labels.clone(),
+        snippet: "It&#39;s about ${note.subject}",
+        history: "${note.history}",
+        sent: "${note.sent_ms}",
+        size: note.html.len(),
+        payload: Payload {
+            kind: "multipart/$mixture",
+            headers,
+            parts,
+        },
+    }
+}

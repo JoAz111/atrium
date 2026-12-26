@@ -1,0 +1,180 @@
+/// Files: those that came with a mail, which stay on the server, and those that go out with one.
+namespace sync.store
+
+/// Whether the bytes of a file in a draft are there.
+@derive(Copy, Eq, Show, std.Name)
+pub enum Presence {
+    Here
+    /// They still have to be fetched from the mail that is passed on.
+    Away
+    /// The server does not have them any more.
+    Lost
+}
+
+@derive(sql.Row)
+priv struct FileRow {
+    id: u64
+    name: str
+    kind: str
+    size: u64
+    content_id: str
+    mail: str
+    state: str
+}
+@derive(sql.Row) priv struct FileData { name: str, kind: str, content_id: str, data: Vec<u8> }
+
+/// What a server calls a file, and the mail that it came with.
+@derive(Eq, Show, sql.Row)
+pub struct Source {
+    pub mail: str
+    pub remote: str
+    pub name: str
+    pub kind: str
+    pub size: u64
+}
+
+/// A file that a draft still needs from the server.
+@derive(Eq, Show, sql.Row)
+pub struct Errand {
+    pub file: u64
+    pub draft: u64
+    pub mail: str
+    pub remote: str
+    pub size: u64
+    /// Whether its mail was sent already, and only waits for this.
+    pub is_waiting: bool
+}
+
+/// Writes down what a mail carries, each under a name that can do no harm anywhere. One that is
+/// known keeps its id, as somebody may just be asking for it.
+priv fn put_files(message: u64, files: [sync.RemoteFile]) needs { sql.Db } fails { sql.Error } {
+    assert message > 0
+    assert files.len() <= core.mail.FILES_COUNT_MAX
+    let names = [f.remote.clone() for f in files]
+    if names.is_empty() {
+        let _ = sql"DELETE FROM files WHERE message = $message".exec()?
+        return
+    }
+    let _ = sql"DELETE FROM files
+        WHERE message = $message AND remote NOT IN ${sql.list(names)}".exec()?
+    for f in files {
+        let _ = sql"INSERT INTO files (message, remote, name, kind, size, content_id)
+            VALUES ($message, ${f.remote}, ${core.file.safe_name(f.name)}, ${f.kind}, ${f.size},
+                ${f.content_id})
+            ON CONFLICT (message, remote) DO UPDATE SET name = excluded.name, kind = excluded.kind,
+                size = excluded.size, content_id = excluded.content_id".exec()?
+    }
+}
+
+/// Where the server has a file, or nothing when its mail is gone.
+pub fn source(file: u64) -> Option<Source> needs { sql.Db } fails { sql.Error } {
+    assert file > 0
+    let found = sql"SELECT m.remote AS mail, f.remote, f.name, f.kind, f.size
+        FROM files f JOIN messages m ON m.id = f.message WHERE f.id = $file".query_opt<Source>()?
+    if found is .Some(s) { assert !s.mail.is_empty() }
+    found
+}
+
+pub fn draft_files(id: u64) -> Vec<core.draft.File> needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let rows = sql"SELECT id, name, kind, size, content_id, mail, state FROM draft_files
+        WHERE draft = $id ORDER BY id".query_as<FileRow>()?
+    assert rows.len() <= core.draft.FILES_COUNT_MAX
+    let lost = Presence.Lost
+    [
+        core.draft.File {
+            id: f.id,
+            name: f.name.clone(),
+            kind: f.kind.clone(),
+            size: f.size,
+            origin: if !f.content_id.is_empty() { .Inside } else if f.mail.is_empty() {
+                .Added
+            } else { .Carried },
+            is_lost: f.state == lost.name(),
+        }
+        for f in rows
+    ]
+}
+
+pub fn add_file(
+    draft: u64,
+    name: str,
+    kind: str,
+    data: Vec<u8>,
+) needs { sql.Db } fails { sql.Error } {
+    assert draft > 0
+    assert !name.is_empty()
+    let _ = sql"INSERT INTO draft_files (draft, name, kind, size, data)
+        VALUES ($draft, $name, $kind, ${data.len()}, $data)".exec()?
+}
+
+/// Lets a draft take a file along from the mail that it passes on or answers. The engine fetches
+/// it. `is_inside` when the quoted text shows it.
+pub fn carry_file(
+    draft: u64,
+    file: u64,
+    is_inside: bool,
+) needs { sql.Db } fails { sql.Error } {
+    assert draft > 0
+    assert file > 0
+    let nothing: Vec<u8> = []
+    let away = Presence.Away
+    let _ = sql"INSERT INTO draft_files
+            (draft, name, kind, size, data, state, mail, remote, content_id)
+        SELECT $draft, f.name, f.kind, f.size, $nothing, ${away.name()}, m.remote, f.remote,
+            CASE WHEN $is_inside THEN f.content_id ELSE '' END
+        FROM files f JOIN messages m ON m.id = f.message WHERE f.id = $file".exec()?
+}
+
+pub fn drop_file(draft: u64, file: u64) needs { sql.Db } fails { sql.Error } {
+    assert file > 0
+    let dropped = sql"DELETE FROM draft_files WHERE id = $file AND draft = $draft".exec()?
+    assert dropped <= 1
+}
+
+/// The next file to fetch for a draft. Those of a mail that waits for them come first.
+pub fn next_errand(account: u64) -> Option<Errand> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let away = Presence.Away
+    let found = sql"SELECT f.id AS file, f.draft, f.mail, f.remote, f.size,
+            d.stage = 'waiting' AS is_waiting
+        FROM draft_files f JOIN drafts d ON d.id = f.draft
+        WHERE d.account = $account AND f.state = ${away.name()}
+            AND d.stage IN ('writing', 'waiting')
+        ORDER BY is_waiting DESC, f.id LIMIT 1".query_opt<Errand>()?
+    if found is .Some(e) { assert !e.remote.is_empty() }
+    found
+}
+
+/// Ends an errand with the bytes, or without them when the server does not have them.
+pub fn end_errand(
+    errand: Errand,
+    data: Option<Vec<u8>>,
+) needs { sql.Db } fails { sql.Error } {
+    assert errand.file > 0
+    let presence = if data.is_some() { Presence.Here } else { Presence.Lost }
+    let bytes: Vec<u8> = if data is .Some(d) { d.clone() } else { [] }
+    let size = if data.is_some() { bytes.len() } else { errand.size }
+    let away = Presence.Away
+    // It may have been taken out of the draft in the meantime.
+    let ended = sql"UPDATE draft_files SET data = $bytes, size = $size, state = ${presence.name()}
+        WHERE id = ${errand.file} AND state = ${away.name()}".exec()?
+    assert ended <= 1
+}
+
+/// The files of a mail that goes out now.
+priv fn packed_files(id: u64) -> Vec<mime.File> needs { sql.Db } fails { sql.Error } {
+    let here = Presence.Here
+    let rows = sql"SELECT name, kind, content_id, data FROM draft_files
+        WHERE draft = $id AND state = ${here.name()} ORDER BY id".query_as<FileData>()?
+    assert rows.len() <= core.draft.FILES_COUNT_MAX
+    [
+        mime.File {
+            name: f.name.clone(),
+            kind: f.kind.clone(),
+            data: f.data.clone(),
+            content_id: f.content_id.clone(),
+        }
+        for f in rows
+    ]
+}

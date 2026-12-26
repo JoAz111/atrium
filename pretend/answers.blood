@@ -101,3 +101,22 @@ pub fn World.apply(
     assert verdicts.len() == remotes.len()
     verdicts
 }
+
+/// What is in a file, which only depends on where it is.
+pub fn contents(remote: str, file: str) -> str { "$file of $remote" }
+
+pub fn World.file(
+    mut w: World,
+    remote: str,
+    file: str,
+    cost: u64,
+) -> Vec<u8> fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    let horizon = w.horizon()
+    let is_there = if w.find(remote) is .Some(i) && w.mails[i].state(horizon) is .Some(state) {
+        !state.is_gone && w.mails[i].body.files.any({ f => f.remote == file })
+    } else { false }
+    w.weather.reply()?
+    if !is_there { fail sync.Trouble.Refused { why: "there is no such file" } }
+    [b for b in std.bytes.of_str(contents(remote, file))]
+}

@@ -35,24 +35,50 @@ priv fn edge_of(kind: str) -> str {
     if halves.len() < 2 { "" } else { halves[1].replace("\"", "").trim().clone() }
 }
 
-/// The HTML of a mail, however deep it is. Our own mails have two levels at most.
-priv fn html_of(kind: str, body: str) -> str {
-    let edge = edge_of(kind)
-    if edge.is_empty() { return "" }
-    for part in parts_of(body, edge) {
-        let (head, text) = halves(part)
-        let part_kind = header(head, "Content-Type")
-        if part_kind.starts_with("text/html") { return unquoted(text) }
-        let inner = edge_of(part_kind)
-        if inner.is_empty() { continue }
-        for leaf in parts_of(text, inner) {
-            let (leaf_head, leaf_text) = halves(leaf)
-            if header(leaf_head, "Content-Type").starts_with("text/html") {
-                return unquoted(leaf_text)
-            }
+/// The parts of a mail that hold no others, with the head of each.
+priv fn leaves(kind: str, body: str) -> Vec<(str, str)> {
+    let open: Vec<(str, str)> = [("Content-Type: $kind", body.clone())]
+    let out: Vec<(str, str)> = []
+    for _ in 0..PARTS_COUNT_MAX {
+        let .Some((head, text)) = (try open.pop()).ok() else { break }
+        let edge = edge_of(header(head, "Content-Type"))
+        if edge.is_empty() {
+            out.push((head, text))
+            continue
         }
+        let parts = parts_of(text, edge)
+        // The last in is the first out.
+        for i in 0..parts.len() { open.push(halves(parts[parts.len() - 1 - i])) }
+    }
+    assert out.len() <= PARTS_COUNT_MAX
+    out
+}
+
+priv const PARTS_COUNT_MAX: u64 = 500
+
+priv fn html_of(all: Vec<(str, str)>) -> str {
+    for (head, text) in all {
+        if header(head, "Content-Type").starts_with("text/html") { return unquoted(text) }
     }
     ""
+}
+
+/// The files of a mail, as any other program would read them.
+priv fn files_of(all: Vec<(str, str)>) -> Vec<mime.File> {
+    let out: Vec<mime.File> = []
+    for (head, text) in all {
+        let place = header(head, "Content-Disposition")
+        if place.is_empty() { continue }
+        let coded = std.text.splitn(place, "filename*=utf-8''", 2)
+        assert coded.len() == 2
+        let name = (try std.url.query_param("n=${coded[1]}", "n")).ok() ?? ""
+        let letters = std.bytes.of_str(text.replace("\r\n", ""))
+        let data = (try std.enc.base64_decode_vec(letters, .Standard)).ok() ?? []
+        let id = header(head, "Content-ID").replace("<", "").replace(">", "")
+        out.push(mime.File { name, kind: header(head, "Content-Type"), data, content_id: id })
+    }
+    assert out.len() <= all.len()
+    out
 }
 
 /// Undoes quoted-printable. See RFC 2045, section 6.7. Our own mails never end within a letter.
@@ -99,6 +125,7 @@ pub fn Google.send(mut g: Google, r: gmail.Request) -> gmail.Answer {
     if !place.thread.is_empty() && !is_known { return failure(404, "notFound") }
     let count = g.notes.len()
     let id = "sent$count"
+    let all = leaves(header(head, "Content-Type"), body)
     g.deliver(Note {
         id: id.clone(),
         thread: if is_known { place.thread.clone() } else { id.clone() },
@@ -108,11 +135,11 @@ pub fn Google.send(mut g: Google, r: gmail.Request) -> gmail.Answer {
         cc: header(head, "Cc"),
         bcc: header(head, "Bcc"),
         subject: mime.decoded(header(head, "Subject")),
-        html: html_of(header(head, "Content-Type"), body),
+        html: html_of(all),
         sent_ms: g.now_ms,
         mail_id: header(head, "Message-ID"),
         answers: header(head, "In-Reply-To"),
-        files_count: body.split("Content-Disposition: attachment").len() - 1,
+        files: files_of(all),
     })
     assert g.notes.len() == count + 1
     // The mail is on its way, but whoever sent it never hears of that.
@@ -146,7 +173,11 @@ pub fn Google.describe_sent(g: Google) -> str {
             let what = if answered is .Some(n) { n.html.clone() } else { "nothing that is here" }
             out.push("    answers: ${what[0..what.floor_char_boundary(40)]}\n")
         }
-        if note.files_count > 0 { out.push("    files: ${note.files_count}\n") }
+        for f in note.files {
+            let what = if f.content_id.is_empty() { "file" } else { "picture ${f.content_id}" }
+            let text = std.text.from_utf8(f.data) ?? "${f.data.len()} bytes"
+            out.push("    $what: ${f.name}: $text\n")
+        }
         out.push("    in: ${note.thread}\n    ${note.html.replace("\r\n", "\n    ")}\n")
     }
     assert !out.contains("\r")

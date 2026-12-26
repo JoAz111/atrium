@@ -1,5 +1,6 @@
 /// Samples of mail to write: lines like `to: Ada <ada@example.com>`, then an empty line, and then
-/// its HTML. A `file:` has a name, a kind, and its text, with a bar between them.
+/// its HTML. A `file:` has a name, a kind, and its text, with a bar between them, and for
+/// a picture inside the mail also how the HTML names it.
 namespace goldens
 
 priv const SENT_S: u64 = 1_797_768_000
@@ -35,7 +36,9 @@ priv fn take(mut mail: mime.Outgoing, name: str, value: str) {
         "file" => {
             let parts = value.split("|")
             let data = [b for b in std.bytes.of_str(parts[2])]
-            mail.files.push(mime.File { name: parts[0].clone(), kind: parts[1].clone(), data })
+            let content_id = if parts.len() > 3 { parts[3].clone() } else { "" }
+            let (title, kind) = (parts[0].clone(), parts[1].clone())
+            mail.files.push(mime.File { name: title, kind, data, content_id })
         }
         _ => {}
     }

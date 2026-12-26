@@ -31,7 +31,7 @@ priv fn settings(requests: Vec<gmail.Request>) -> str {
     for r in requests {
         assert r.url.starts_with("https://")
         if !out.is_empty() { out.push("next\n") }
-        let wait_s = WAIT_S_MAX + r.body.len() / BYTES_PER_S_MIN
+        let wait_s = WAIT_S_MAX + (r.body.len() + r.size) / BYTES_PER_S_MIN
         out.push("silent\ncompressed\ngloboff\nproto = \"=https\"\nmax-time = $wait_s\n")
         out.push("url = ${quoted(r.url)}\n")
         if !r.pass.is_empty() {

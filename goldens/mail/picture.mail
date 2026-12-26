@@ -1,0 +1,6 @@
+from: Ada Example <ada@example.com>
+to: maya@example.com
+subject: A picture
+file: dot.png|image/png|not really|dot@example.com
+
+<p>Look:</p><img src="cid:dot@example.com">

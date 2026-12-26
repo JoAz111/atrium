@@ -203,9 +203,22 @@ CREATE TABLE draft_files (
 CREATE INDEX draft_files_draft ON draft_files (draft, id);
 "
 
-priv const MIGRATIONS: [sql.Migration; 2] = [
+priv const THIRD: str = r"
+-- A mail that is passed on takes its files along. They are fetched before it goes out.
+ALTER TABLE draft_files ADD COLUMN state TEXT NOT NULL DEFAULT 'here';
+ALTER TABLE draft_files ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+-- How the HTML names a picture inside the mail, or an empty text.
+ALTER TABLE draft_files ADD COLUMN content_id TEXT NOT NULL DEFAULT '';
+-- Where the server has it, or empty texts when it came from this computer.
+ALTER TABLE draft_files ADD COLUMN mail TEXT NOT NULL DEFAULT '';
+ALTER TABLE draft_files ADD COLUMN remote TEXT NOT NULL DEFAULT '';
+UPDATE draft_files SET size = length(data);
+"
+
+priv const MIGRATIONS: [sql.Migration; 3] = [
     sql.Migration { version: 1, name: "mail", up: FIRST },
     sql.Migration { version: 2, name: "writing", up: SECOND },
+    sql.Migration { version: 3, name: "files", up: THIRD },
 ]
 
 /// The id of a row that was just added.

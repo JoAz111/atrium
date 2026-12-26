@@ -40,7 +40,7 @@ pub fn World.send(
         is_unread: false,
         is_starred: false,
         boxes: [sent],
-    }, sync.Body { html: "<p>sent</p>", text: "", mail_id: id })
+    }, sync.Body { html: "<p>sent</p>", text: mail.clone(), mail_id: id })
     if w.weather.strikes(w.weather.odds.is_unanswered) { .Unclear } else { .Done }
 }
 

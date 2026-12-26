@@ -19,6 +19,7 @@ pub struct Traits {
     pub apply_cost: u64
     pub send_cost: u64
     pub find_cost: u64
+    pub file_cost: u64
     pub fetch_count_max: u64
     pub apply_count_max: u64
 }
@@ -175,4 +176,6 @@ pub service Endpoint {
     fn send(mail: str, thread: str) -> Delivery fails { Trouble }
     /// Whether a mail with this `Message-ID` was sent.
     fn has_sent(mail_id: str) -> bool fails { Trouble }
+    /// The bytes of a file that came with the message `remote`. `size` is what is known of it.
+    fn file(remote: str, file: str, size: u64) -> Vec<u8> fails { Trouble }
 }

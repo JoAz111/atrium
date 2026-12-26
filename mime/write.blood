@@ -7,6 +7,8 @@ pub struct File {
     /// Such as `application/pdf`.
     pub kind: str
     pub data: Vec<u8>
+    /// How the HTML names it when it is a picture inside the mail, or empty.
+    pub content_id: str = ""
 }
 
 @derive(Eq)
@@ -44,20 +46,40 @@ pub fn write(mail: Outgoing) -> str {
     assert !mail.id.is_empty()
     assert mail.to.len() + mail.cc.len() + mail.bcc.len() > 0
     let out = headers(mail)
-    if mail.files.is_empty() {
-        put_text(mut out, mail)
-        return out
+    let files = [f.clone() for f in mail.files if f.content_id.is_empty()]
+    let inner = content(mail)
+    if files.is_empty() { out.push(inner) } else {
+        put_group(mut out, "mixed", mail.id, inner, files)
     }
-    let edge = "mixed-${token(mail.id)}"
-    out.push("Content-Type: multipart/mixed; boundary=\"$edge\"$END$END--$edge$END")
-    put_text(mut out, mail)
-    for file in mail.files {
+    assert out.ends_with(END)
+    out
+}
+
+/// The text, together with the pictures that it shows.
+priv fn content(mail: Outgoing) -> str {
+    let pictures = [f.clone() for f in mail.files if !f.content_id.is_empty()]
+    assert pictures.len() <= mail.files.len()
+    let text = ""
+    put_text(mut text, mail)
+    if pictures.is_empty() { return text }
+    let out = ""
+    put_group(mut out, "related", mail.id, text, pictures)
+    assert out.len() > text.len()
+    out
+}
+
+/// `related` is the text with its pictures, and `mixed` all of that with the other files. `inner`
+/// is the part that comes before the files, with its own headers.
+priv fn put_group(mut out: str, kind: str, id: str, inner: str, files: Vec<File>) {
+    assert !files.is_empty()
+    let edge = "$kind-${token(id)}"
+    out.push("Content-Type: multipart/$kind; boundary=\"$edge\"$END$END--$edge$END")
+    out.push(inner)
+    for file in files {
         out.push("--$edge$END")
         put_file(mut out, file)
     }
     out.push("--$edge--$END")
-    assert out.ends_with(END)
-    out
 }
 
 priv fn headers(mail: Outgoing) -> str {
@@ -198,7 +220,11 @@ priv fn put_file(mut out: str, file: File) {
     let coded = ""
     std.url.encode_component(mut coded, name)
     let simple = if name.is_ascii() { "; filename=\"$name\"" } else { "" }
-    out.push("Content-Disposition: attachment$simple;$END filename*=utf-8''$coded$END$END")
+    let place = if file.content_id.is_empty() { "attachment" } else {
+        out.push("Content-ID: <${plain(file.content_id).replace("<", "").replace(">", "")}>$END")
+        "inline"
+    }
+    out.push("Content-Disposition: $place$simple;$END filename*=utf-8''$coded$END$END")
     for i in 0..file.data.len() / LINE_DATA_BYTES + 1 {
         let from = i * LINE_DATA_BYTES
         let to = std.num.min(from + LINE_DATA_BYTES, file.data.len())

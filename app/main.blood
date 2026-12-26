@@ -53,6 +53,7 @@ pub fn main() -> u8 {
         app.platform.Rope,
         consent.Browser,
         page.Engine,
+        preview.Panel,
         std.sys.Host,
         std.tasks.PoolTasks,
         ui.WindowHost,

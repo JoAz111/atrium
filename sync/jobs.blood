@@ -218,6 +218,26 @@ pub fn open(
     } }?
 }
 
+/// Fetches a file for somebody who wants to see it.
+pub fn fetch_file(
+    file: u64,
+) -> sync.Notice needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    let .Some(source) = sync.store.source(file)? else {
+        return .FileFailed { file, why: "its mail is gone" }
+    }
+    assert file > 0
+    .File { file, data: sync.Endpoint.file(source.mail, source.remote, source.size)? }
+}
+
+/// Fetches a file that a draft takes along.
+pub fn run_errand(
+    errand: sync.store.Errand,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    assert errand.draft > 0
+    let data = sync.Endpoint.file(errand.mail, errand.remote, errand.size)?
+    sync.store.end_errand(errand, .Some(data))?
+}
+
 /// Tells the server what the reader of the mail did.
 pub fn act(
     account: u64,

@@ -303,6 +303,8 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
             apply_cost: 5,
             send_cost: 100,
             find_cost: 5,
+            // The mail, and then its file.
+            file_cost: 80,
             fetch_count_max: 25,
             apply_count_max: 100,
         }
@@ -324,4 +326,7 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
         send_mail(mail, thread)?
     }
     fn has_sent(mail_id: str) -> bool fails { sync.Trouble } { knows_sent(mail_id)? }
+    fn file(remote: str, file: str, size: u64) -> Vec<u8> fails { sync.Trouble } {
+        read_file(remote, file, size)?
+    }
 }

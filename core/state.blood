@@ -46,6 +46,8 @@ pub enum Msg {
     ToggleLeaving
     SignOut
     Write { pen: Pen }
+    /// Looks at a file that came with a mail, or keeps it among the downloads.
+    Fetch { file: u64, keeps: bool }
 }
 
 /// What the outside is asked to do.
@@ -80,6 +82,11 @@ pub enum Effect {
     /// Asks which files to add.
     Attach { draft: u64 }
     DropFile { draft: u64, file: u64 }
+    /// Brings [[News.File]], with a copy among the downloads when it `keeps` it.
+    Fetch { file: u64, keeps: bool }
+    /// Shows a file above the window, or where it is in its folder.
+    Preview { path: str }
+    Reveal { path: str }
     /// These three are for the window itself.
     Focus { draft: u64, field: Field }
     Format { draft: u64, mark: Mark }
@@ -131,6 +138,9 @@ pub enum News {
     Suggestions { text: str, people: Vec<mime.Person> }
     /// All that did not go out.
     Unsent { mails: Vec<Unsent> }
+    /// Where a file is that was asked for.
+    File { file: u64, path: str }
+    FileFailed { file: u64 }
 }
 
 @derive(Copy, Eq, Show) pub enum Load { Waiting, Ready, Failed }
@@ -195,6 +205,7 @@ pub struct State {
     /// Seconds left to do so.
     pub undo_s: u64 = 0
     pub unsent: Vec<Unsent> = []
+    pub fetching: Option<Fetching> = .None
     pub has_sidebar: bool = true
     pub outbox: Vec<Effect> = []
 }

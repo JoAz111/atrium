@@ -86,8 +86,31 @@ priv fn conversation(thread: u64, seed: Seed) -> Vec<core.mail.Message> {
             minute: core.day.Minute(seed.minute - (seed.messages_count - 1 - i) * MINUTES_APART),
             document: reader.from_html(html),
             design: if reader.is_designed(html) { .Some(html.clone()) } else { .None },
+            files: if seed.has_files && i + 1 == seed.messages_count {
+                invented(thread * IDS_COUNT + i, [FILES[thread % FILES.len()]])
+            } else { [] },
         }
         for i in 0..seed.messages_count
+    ]
+}
+
+/// A name, a kind, and a size.
+priv const FILES: [(str, str, u64); 4] = [
+    ("Launch plan.pdf", "application/pdf", 284_112),
+    ("Signups by hour.xlsx", "application/vnd.ms-excel", 48_920),
+    ("Final screenshots for the press, all sizes.zip", "application/zip", 12_408_331),
+    ("notes", "application/octet-stream", 512),
+]
+
+priv fn invented(message: u64, files: [(str, str, u64)]) -> Vec<core.mail.File> {
+    [
+        core.mail.File {
+            id: message * 10 + i,
+            name: files[i].0.clone(),
+            kind: files[i].1.clone(),
+            size: files[i].2,
+        }
+        for i in 0..files.len()
     ]
 }
 
@@ -107,6 +130,7 @@ priv fn launch(thread: u64, minute: u64) -> Vec<core.mail.Message> {
             minute: core.day.Minute(minute - (LAUNCH_COUNT - 1 - i) * MINUTES_APART),
             document: reader.from_html(html),
             design: if reader.is_designed(html) { .Some(html.clone()) } else { .None },
+            files: if is_last { invented(thread * IDS_COUNT + i, FILES) } else { [] },
         })
     }
     out

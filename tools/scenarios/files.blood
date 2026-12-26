@@ -1,0 +1,78 @@
+/// Files in the scenarios: a mail that brings some, a system that shows them, and a person who
+/// chooses some to send.
+namespace scenarios
+
+/// One red dot.
+priv const DOT_START: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA"
+priv const DOT_END: str = "DUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+
+priv fn text_file(name: str, kind: str, text: str) -> mime.File {
+    mime.File {
+        name: name.clone(), kind: kind.clone(), data: [b for b in std.bytes.of_str(text)],
+    }
+}
+
+/// A plan, a picture that the text shows, and a name that wants to be somewhere else.
+priv fn parcel(subject: str) -> pretend.Note {
+    let letters = "$DOT_START$DOT_END"
+    let dot = (try std.enc.base64_decode_vec(std.bytes.of_str(letters), .Standard)).ok() ?? []
+    assert !dot.is_empty()
+    let text = "<p>Here is the plan.</p><img src=\"cid:dot@example.com\" width=40 height=40>"
+    let seed = Seed { subject: subject.clone(), html: text, ..SEEDS[0].clone() }
+    pretend.Note {
+        files: [
+            text_file("plan.pdf", "application/pdf", "the plan"),
+            mime.File {
+                name: "dot.png", kind: "image/png", data: dot, content_id: "dot@example.com",
+            },
+            text_file("../../\u{202e}fdp.exe", "application/pdf", "not a plan"),
+        ],
+        ..note(SEEDS.len() + 2, seed, NOON_MS)
+    }
+}
+
+/// `line` is a name and a text. The next dialog for files answers with it.
+priv fn choose(kept: Kept, line: str) needs {
+    std.sys.Fs, ui.desktop.MemoryDesktopCtrl
+} fails { Wrong } {
+    let halves = std.text.splitn(line, " ", 2)
+    if halves.len() < 2 { fail Wrong { why: "choose needs a name and a text: $line" } }
+    let path = std.path.join(kept.folder, halves[0])
+    if (try std.sys.write_text(path, halves[1])).is_err() {
+        fail Wrong { why: "cannot write $path" }
+    }
+    ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some([path]))
+}
+
+/// What the system was given to show, and what is in the downloads.
+priv fn shown_files(kept: Kept) -> str needs { std.sys.Fs } {
+    let out = ""
+    for path in kept.notes.with({ mut n => std.mem.replace(mut n, []) }) {
+        out.push("    shows ${describe_file(path)}\n")
+    }
+    let folder = std.path.join(kept.folder, "downloads")
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? []
+    let names = [e.name.clone() for e in entries]
+    names.sort()
+    for name in names { out.push("    saved ${describe_file(std.path.join(folder, name))}\n") }
+    let cache = (try std.sys.Fs.list(std.path.join(kept.folder, "files"))).ok() ?? []
+    out.push("    keeps ${cache.len()} here\n")
+    out
+}
+
+priv fn describe_file(path: str) -> str needs { std.sys.Fs } {
+    let text = (try std.sys.Fs.read_text(path)).ok() ?? "nothing that can be read"
+    "${std.path.file_name(path) ?? "?"}: $text"
+}
+
+/// Which pictures the open conversation shows, and which it still waits for.
+priv fn shown_pictures(stage: Stage) -> str {
+    let .Some(reading) = stage.desk.state.reading else { return "    nothing is open\n" }
+    let out = ""
+    for m in reading.messages {
+        let html = m.design ?? ""
+        let (here, all) = (html.split("data:image/png").len() - 1, html.split("<img").len() - 1)
+        out.push("    $here of $all pictures\n")
+    }
+    out
+}
