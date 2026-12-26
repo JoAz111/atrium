@@ -71,6 +71,15 @@ priv fn unread(mut c: ui.canvas.Ctx, p: Pen) {
     flap(mut c, p, false)
 }
 
+/// The two lower folds give Mail the visual weight of the binding on Calendar beside it.
+priv fn mail(mut c: ui.canvas.Ctx, p: Pen) {
+    frame(mut c, p, 2.3, 4.6, 21.7, 19.4, 3.0)
+    flap(mut c, p, false)
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 3.3, 18.5, 9.6, 11.4)
+    }
+}
+
 /// The lifted flap changes the silhouette, even when the tint stays the same.
 priv fn read(mut c: ui.canvas.Ctx, p: Pen) {
     for side in [p, Pen { mirror: true, ..p }] {

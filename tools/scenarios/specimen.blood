@@ -43,7 +43,7 @@ priv fn specimens(update: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env }
     std.sys.IoError, Wrong
 } {
     let icons = Sheet {
-        name: "icons", sizes: [13, 15, 18, 20, 40], columns: 3, height: 52.0,
+        name: "icons", sizes: [11, 12, 13, 14, 15, 18, 20, 40], columns: 3, height: 52.0,
         samples: [Sample.Icon(icon) for icon in app.icons.Icon.values()],
     }
     let files = Sheet {

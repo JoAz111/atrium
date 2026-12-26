@@ -22,8 +22,8 @@ priv fn inbox(mut c: ui.canvas.Ctx, p: Pen, selected: bool) {
     if selected { line(mut c, Pen { weight: 4.9, ..p }, 5.5, 17.4, 18.5, 17.4) }
 }
 
-/// The hands point to different lengths of empty space inside the dial.
-priv fn snoozed(mut c: ui.canvas.Ctx, p: Pen) {
+/// Snoozed mail and a change waiting for the server share a dial, with different spoken labels.
+priv fn dial(mut c: ui.canvas.Ctx, p: Pen) {
     ring(mut c, p, 12.0, 12.0, 9.4)
     line(mut c, p, 12.0, 6.5, 12.0, 12.0)
     line(mut c, p, 12.0, 12.0, 15.7, 14.2)

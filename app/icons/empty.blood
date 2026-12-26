@@ -1,9 +1,11 @@
-/// Small scenes for places with no mail to read. The window supplies its own words below them.
+/// Small scenes for empty places. The window supplies its own words below them.
 namespace app.icons
 
-/// Search has a drawing ready for the window that offers it.
+/// An empty agenda and an event search with no matches use the same blank page.
 @derive(Copy, std.Name, std.Variants)
-pub enum Illustration { AllDone, EmptyMailbox, EmptyTrash, NoResults, Unreachable, ThreadFailed }
+pub enum Illustration {
+    AllDone, EmptyMailbox, EmptyTrash, NoEvents, NoResults, Unreachable, ThreadFailed,
+}
 
 /// One weight, two depths of paper and a little of the logo's violet on either ground.
 priv struct Wash { edge: Pen, paper: Pen, shade: Pen, accent: Pen, ground: Pen }
@@ -29,6 +31,7 @@ pub fn illustration(
             .AllDone => finished(mut c, wash)
             .EmptyMailbox => mailbox(mut c, wash)
             .EmptyTrash => empty_bin(mut c, wash)
+            .NoEvents => empty_dates(mut c, wash)
             .NoResults => missing(mut c, wash)
             .Unreachable => unplugged(mut c, wash)
             .ThreadFailed => interrupted(mut c, wash)
@@ -147,6 +150,45 @@ priv fn empty_bin(mut c: ui.canvas.Ctx, w: Wash) {
     line(mut c, p, 12.8, 3.9, 13.1, 5.2)
     glint(mut c, w.accent, 20.0, 6.7, 1.0)
     glint(mut c, w.accent, 4.0, 13.2, 0.7)
+}
+
+/// A calendar with no marked day. One leaf turns up to show the colour of its underside.
+priv fn empty_dates(mut c: ui.canvas.Ctx, w: Wash) {
+    let p = w.edge
+    baseline(mut c, w)
+    solid(mut c, w.paper, [
+        (4.1, 7.4), (4.7, 5.75), (6.4, 5.2), (17.6, 5.2), (19.3, 5.75),
+        (19.9, 7.4), (19.9, 15.8), (15.4, 20.3), (6.4, 20.3), (4.7, 19.7), (4.1, 18.0),
+    ])
+    solid(mut c, w.shade, [
+        (4.1, 9.1), (4.1, 7.4), (4.7, 5.75), (6.4, 5.2), (17.6, 5.2),
+        (19.3, 5.75), (19.9, 7.4), (19.9, 9.1),
+    ])
+    line(mut c, p, 6.4, 5.2, 17.6, 5.2)
+    line(mut c, p, 4.1, 9.1, 19.9, 9.1)
+    for side in [p, Pen { mirror: true, ..p }] {
+        bend(mut c, side, 4.1, 7.4, 4.1, 5.2, 6.4, 5.2)
+        let post = Pen { ink: w.accent.ink, weight: 0.95, ..side }
+        line(mut c, post, 8.1, 3.3, 8.1, 6.7)
+    }
+    line(mut c, p, 4.1, 7.4, 4.1, 18.0)
+    bend(mut c, p, 4.1, 18.0, 4.1, 20.3, 6.4, 20.3)
+    line(mut c, p, 6.4, 20.3, 15.4, 20.3)
+    line(mut c, p, 19.9, 7.4, 19.9, 15.8)
+    solid(mut c, w.shade, [
+        (15.4, 20.3), (15.4, 17.4), (15.8, 16.2), (17.0, 15.8), (19.9, 15.8),
+    ])
+    line(mut c, p, 15.4, 20.3, 15.4, 17.4)
+    bend(mut c, p, 15.4, 17.4, 15.4, 15.8, 17.0, 15.8)
+    line(mut c, p, 17.0, 15.8, 19.9, 15.8)
+    line(mut c, p, 19.9, 15.8, 15.4, 20.3)
+    let day = Pen { weight: 1.45, ..w.shade }
+    for x in [6.8f32, 10.1, 13.4, 16.7] {
+        line(mut c, day, x - 0.2, 12.5, x + 0.2, 12.5)
+        if x < 15.4 { line(mut c, day, x - 0.2, 16.2, x + 0.2, 16.2) }
+    }
+    glint(mut c, w.accent, 20.8, 3.8, 1.0)
+    dot(mut c, w.shade, 3.3, 4.2, 0.85)
 }
 
 /// A trail of dots crosses the lens, growing as it passes under the glass.

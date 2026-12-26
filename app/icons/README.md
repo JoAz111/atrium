@@ -11,6 +11,9 @@ The soft dip of the flap and the round dot come from the logo.
 
 Fill inside the same outline so a selection never jumps. Leave holes transparent. Check a change
 first at 13 and 15 points beside the other icons, on both grounds, then at 18, 20 and 40.
+The calendar also needs `Lock` at 11 points, `Repeat` at 12 and the `Mail` and `Calendar` pair
+at 14. `Clock` shares the dial of `Snoozed` but names a change waiting for the server.
+Use `Notes` for event text and `VideoCamera` for a video call.
 
 Use `symbol` for a window mark, or `Face` for a button with a spoken label. Each drawing gets one
 static canvas, including in a scrolling row. Blood clips its strokes to the row's ancestors and
@@ -51,6 +54,7 @@ initials and drawings at least 4.5:1 contrast in both appearances.
 Use `illustration` at 96 points with the existing sentence below it. Work on the full grid,
 with a half-unit outline, two soft planes of paper and a small violet accent. Keep the common
 baseline at 20.3 and leave the sides clear. The sheets also show the drawings at 180 points.
-Add a case to `Illustration` and draw it in `illustration`. `NoResults` is for search. The
-sign-in window keeps the original logo. The disconnected plugs appear only when the list is
-empty, so a network error leaves cached mail visible.
+Add a case to `Illustration` and draw it in `illustration`. Use `NoResults` for mail search
+and `NoEvents` for an empty agenda or an event search with no matches. The sign-in window keeps
+the original logo. The disconnected plugs appear only when the list is empty, so a network
+error leaves cached mail visible.

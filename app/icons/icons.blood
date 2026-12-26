@@ -7,7 +7,8 @@ pub enum Icon {
     Search, Compose, Attachment, Reply, ReplyAll, Forward, Unread, Read, MarkUnread, Save,
     Left, Right, Down, Up, Close, Clear, Check, More, Plus, Enlarge, Shrink,
     Bold, Italic, Underline, Link, Bullets, Numbers, Undo, Refresh, ExternalLink, SignOut,
-    Calendar, Bell, BellOff, Gear, Tag, Person, People, Filter, Folder, Shield, Sidebar, Moon,
+    Mail, Calendar, Repeat, Lock, Clock, Notes,
+    Bell, BellOff, Gear, Tag, Person, People, Filter, Folder, Shield, Sidebar, Moon,
     Sun, VideoCamera, MapPin, Image, File, Eye, EyeOff,
 }
 
@@ -37,7 +38,7 @@ priv fn paint(mut c: ui.canvas.Ctx, p: Pen, icon: Icon) {
     match icon {
         .Inbox => inbox(mut c, p, false)
         .InboxSelected => inbox(mut c, p, true)
-        .Snoozed => snoozed(mut c, p)
+        .Snoozed | .Clock => dial(mut c, p)
         .Sent => sent(mut c, p)
         .Star => star(mut c, p, false)
         .Starred => star(mut c, p, true)
@@ -77,7 +78,11 @@ priv fn paint(mut c: ui.canvas.Ctx, p: Pen, icon: Icon) {
         .Refresh => refresh(mut c, p)
         .ExternalLink => external_link(mut c, p)
         .SignOut => sign_out(mut c, p)
+        .Mail => mail(mut c, p)
         .Calendar => calendar(mut c, p)
+        .Repeat => repeat(mut c, p)
+        .Lock => lock(mut c, p)
+        .Notes => notes(mut c, p)
         .Bell => bell(mut c, p, false)
         .BellOff => bell(mut c, p, true)
         .Gear => gear(mut c, p)

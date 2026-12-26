@@ -10,6 +10,37 @@ priv fn calendar(mut c: ui.canvas.Ctx, p: Pen) {
     dot(mut c, p, 8.2, 15.0, 3.0)
 }
 
+/// A half turn exchanges the two arrows. Leave air between each head and the returning tail.
+priv fn repeat(mut c: ui.canvas.Ctx, pen: Pen) {
+    for direction in [1.0f32, -1.0] {
+        let p = Pen { weight: 1.95, mirror: direction < 0.0, ..pen }
+        let y = 12.0 - 5.7 * direction
+        bend(mut c, p, 3.1, 12.0, 3.1, y, 8.8, y)
+        line(mut c, p, 8.8, y, 20.9, y)
+        line(mut c, p, 16.8, y - 4.0, 20.9, y)
+        line(mut c, p, 16.8, y + 4.0, 20.9, y)
+    }
+}
+
+/// Give the padlock a little extra weight to hold the short keyway at 11 points.
+priv fn lock(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 1.9, ..pen }
+    arc(mut c, p, 12.0, 7.2, 4.6, 180.0, 360.0)
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 7.4, 7.2, 7.4, 9.6)
+    }
+    frame(mut c, p, 4.2, 9.6, 19.8, 21.7, 2.7)
+    line(mut c, Pen { weight: 2.5, ..p }, 12.0, 14.3, 12.0, 17.0)
+}
+
+/// Three lines with a common left edge and a short last line read as a paragraph.
+priv fn notes(mut c: ui.canvas.Ctx, pen: Pen) {
+    let p = Pen { weight: 2.05, ..pen }
+    line(mut c, p, 3.0, 5.5, 21.0, 5.5)
+    line(mut c, p, 3.0, 12.0, 21.0, 12.0)
+    line(mut c, p, 3.0, 18.5, 13.5, 18.5)
+}
+
 /// A flared bell with a swinging clapper. A gap above the slash keeps the muted version open.
 priv fn bell(mut c: ui.canvas.Ctx, p: Pen, off: bool) {
     if off {
