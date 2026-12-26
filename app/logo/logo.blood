@@ -1,0 +1,21 @@
+/// The logo of the app.
+namespace app.logo
+
+pub const SIDE: u64 = 152
+
+/// Its pixels, for a light or a dark window.
+pub fn pixels(is_dark: bool) -> Option<Vec<u8>> {
+    let text = if is_dark { DARK } else { LIGHT }
+    try {
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text.replace("\n", "")), .Standard)?
+        let drawn = image.decode(bytes, image.Caps { max_pixels: SIDE * SIDE })?
+        assert drawn.w.to_u64() == SIDE
+        assert drawn.h.to_u64() == SIDE
+        .Some(drawn.pixels)
+    } catch {
+        std.Malformed { .. } => .None
+        image.Error.Malformed => .None
+        image.Error.Unsupported => .None
+        image.Error.PixelLimit { .. } => .None
+    }
+}

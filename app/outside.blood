@@ -1,5 +1,5 @@
-/// Everything outside the window, as one service. [[Outside.Demo]] in `demo/` is invented.
-/// The window cannot tell which one it has.
+/// Everything outside the window, as one service. [[Outside.Live]] in `live/` is a real account,
+/// and [[Outside.Demo]] in `demo/` is invented. The window cannot tell which one it has.
 namespace app
 
 /// What comes back from outside.
@@ -14,4 +14,8 @@ pub service Outside {
     fn ask(move effect: core.state.Effect)
     /// Everything that came back since the last call.
     fn collect() -> Vec<Parcel>
+    /// What the clock on the wall says.
+    fn minute() -> core.day.Minute
+    /// The window to wake when something came back.
+    fn hang_bell(window: u64)
 }

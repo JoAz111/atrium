@@ -1,0 +1,42 @@
+/// Wakes the window from another thread. It costs nothing while nobody rings.
+namespace app.live
+
+/// Threads may share it, as every field of it can be shared.
+pub struct Bell {
+    /// 0 while there is no window. The window knows by itself when a handle is old.
+    priv window: std.sync.Atomic<u64>
+    /// Rung and not yet answered: more rings would add nothing.
+    priv is_rung: std.sync.Atomic<bool>
+}
+
+/// Above every event that a window sends to itself, so that it only wakes.
+priv const RING: u64 = 0x4154
+
+pub fn Bell.new() -> Bell {
+    Bell { window: std.sync.Atomic.new(0), is_rung: std.sync.Atomic.new(false) }
+}
+
+/// Read what came back after this: nobody rang for what is there already.
+pub fn Bell.hang(b: Bell, window: u64) { b.window.store(window, .SeqCst) }
+
+/// The window that it wakes, or 0.
+pub fn Bell.window(b: Bell) -> u64 { b.window.load(.SeqCst) }
+
+/// Call it after leaving something, from any thread.
+pub fn Bell.ring(b: Bell) needs { app.platform.Rope } {
+    let window = b.window.load(.SeqCst)
+    if window == 0 { return }
+    let (_, is_first) = b.is_rung.compare_exchange(false, true, .SeqCst, .SeqCst)
+    if !is_first { return }
+    // A ring that fails is not lost: the next one tries again.
+    if app.platform.Rope.post_event(window, RING, 0, 0, 0) == 0 { b.is_rung.store(false, .SeqCst) }
+}
+
+/// Call it before reading, so that whatever is left meanwhile rings again.
+pub fn Bell.answer(b: Bell) { b.is_rung.store(false, .SeqCst) }
+
+pub fn Bell.close(move b: Bell) {
+    let Bell { window, is_rung } = move b
+    let _ = std.sync.Atomic.into_inner(move window)
+    let _ = std.sync.Atomic.into_inner(move is_rung)
+}

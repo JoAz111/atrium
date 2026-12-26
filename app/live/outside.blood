@@ -1,0 +1,78 @@
+/// The real outside: joins the window to the two threads, and runs the sign-in, which has to
+/// happen on the thread of the window.
+namespace app.live
+
+/// `attempt` is the sign-in that is going on.
+pub layer app.Outside.Live(
+    ways: Ways,
+    attempt: Mutex<Option<Try>>,
+): app.Outside needs { app.platform.Asking, std.sys.Clock, std.sys.Random, ui.desktop.Host } {
+    fn ask(move effect: core.state.Effect) {
+        match move effect {
+            .LoadMail { source, category, count_max, .. } => {
+                let _ = ways.orders.send(.List { source, category, count_max })
+            }
+            .Do { thread, deed, number } => {
+                let _ = ways.orders.send(.Do { thread, deed, number })
+            }
+            .LoadThread { thread, visit } => {
+                let _ = ways.orders.send(.Thread { thread, visit })
+            }
+            .SignOut => { let _ = ways.orders.send(.SignOut) }
+            .SignIn { client } => {
+                let made = start_sign_in(ways, client)
+                attempt.with { mut a => a = made.clone() }
+            }
+            .OpenAddress { address } => if (try ui.desktop.open_url(address)).is_err() {
+                let _ = ways.box.try_send(.News(.Status { text: "The browser did not open" }))
+            }
+            // The window does this one itself.
+            .Scroll { .. } => {}
+        }
+    }
+    fn collect() -> Vec<app.Parcel> {
+        ways.bell.answer()
+        if attempt.with({ mut a => a.clone() }) is .Some(t) {
+            if end_sign_in(ways, t) { attempt.with { mut a => a = .None } }
+        }
+        let out: Vec<app.Parcel> = []
+        for _ in 0..PARCELS_COUNT_MAX {
+            match ways.box.try_recv() {
+                .Ok(parcel) => out.push(parcel)
+                .Err(_) => break
+            }
+        }
+        out
+    }
+    fn minute() -> core.day.Minute { minute_of(now_ms()) }
+    fn hang_bell(window: u64) { ways.bell.hang(window) }
+}
+
+pub const PARCELS_COUNT_MAX: u64 = 256
+
+/// Opens the page of Google above the window.
+priv fn start_sign_in(
+    ways: Ways,
+    client: str,
+) -> Option<Try> needs { app.platform.Asking, std.sys.Random } {
+    let made = (try Try.start(client)).ok()
+    let window = ways.bell.window()
+    if made is .Some(t) && app.platform.Asking.open(window, t.page(), t.scheme()) { return made }
+    let why = "This system cannot show Google's sign-in yet"
+    let _ = ways.orders.send(.SignInFailed { client: client.clone(), why })
+    .None
+}
+
+/// Looks whether the page led somewhere. Returns whether the sign-in is over.
+priv fn end_sign_in(ways: Ways, attempt: Try) -> bool needs { app.platform.Asking } {
+    let client = attempt.client.clone()
+    let _ = match app.platform.Asking.answer() {
+        .NotYet => return false
+        .Closed => ways.orders.send(.SignInFailed { client, why: "The sign-in was closed" })
+        .Address { text } => match attempt.code(text) {
+            .Some(code) => ways.orders.send(.SignIn { attempt: attempt.clone(), code })
+            .None => ways.orders.send(.SignInFailed { client, why: "Google did not allow it" })
+        }
+    }
+    true
+}

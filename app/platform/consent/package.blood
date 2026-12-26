@@ -1,0 +1,18 @@
+/// Lets someone sign in at Google, in the browser of the system, and brings back the answer. The
+/// app never sees a password.
+Package {
+    name: "consent"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_consent_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["consent_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["AppKit", "AuthenticationServices"]
+        }
+        linux: Link { c_sources: ["consent_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["consent_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

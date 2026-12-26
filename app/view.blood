@@ -3,6 +3,7 @@ namespace app.view
 
 pub fn draw(desk: Desk, mut v: ui.View<core.state.Msg>) {
     let s = desk.state
+    if s.access is .SignedOut | .SigningIn { return welcome(mut v, desk) }
     let ground = v.style(ui.Style { bg: .Some(desk.look.ground.color()) })
     let side = if s.has_sidebar { app.look.SIDEBAR_WIDTH + 1.0 } else { 0.0 }
     let width = v.width() - side

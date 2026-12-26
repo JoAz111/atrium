@@ -1,0 +1,302 @@
+/// Plays a script against the real outside: its two threads, its database in a file, its sign-in,
+/// and a Google that exists only here. On top of the other steps, it knows these:
+///
+///     type TEXT           into the field that has the keyboard
+///     wait TEXT           until the window says so
+///     server MAIL: LABELS until the server has it like this
+///     arrive SUBJECT      somebody sends a mail
+///     offline, online     the network
+///     revoke              Google ends the sign-in
+///     restart             closes the app, and opens it again with the same files
+namespace scenarios
+
+/// Noon on Sunday, 20 December 2026, and then it goes on like any other clock.
+priv const NOON_MS: u64 = 1_797_768_000_000
+priv const HOUR_MS: u64 = 3_600_000
+/// The engine asks for new mail every 30 seconds, and a busy computer takes a while longer.
+priv const WAIT_MS_MAX: u64 = 60_000
+
+priv layer std.sys.Clock.FromNoon(start: std.time.Timestamp): std.sys.Clock needs {
+    std.sys.Clock
+} {
+    fn now() -> u64 { std.sys.Clock.now() }
+    fn wall() -> std.time.Timestamp {
+        let passed_ns = std.sys.Clock.wall().ns - start.ns
+        std.time.Timestamp { ns: NOON_MS.to_i64() * 1_000_000 + passed_ns }
+    }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) { std.sys.Clock.sleep(d) }
+}
+
+/// What a password store and a browser do, without either.
+priv layer app.platform.Vault.Pocket(kept: Mutex<Option<str>>): app.platform.Vault {
+    fn load() -> Option<str> { kept.with { mut k => k.clone() } }
+    fn save(secret: str) -> bool {
+        kept.with { mut k => k = .Some(secret.clone()) }
+        true
+    }
+    fn clear() { kept.with { mut k => k = .None } }
+}
+
+/// Someone who says yes at once. `answer` is the address that Google leads back to.
+priv layer app.platform.Asking.Willing(
+    google: Mutex<pretend.Google>,
+    answer: Mutex<str>,
+): app.platform.Asking {
+    fn open(_window: u64, page: str, scheme: str) -> bool {
+        let query = std.text.splitn(page, "?", 2)[1].clone()
+        let state = (try std.url.query_param(query, "state")).ok() ?? ""
+        google.with { mut g => g.code = "code1" }
+        answer.with { mut a => a = "$scheme:/oauth2redirect?state=$state&code=code1&scope=email" }
+        true
+    }
+    fn answer() -> app.platform.Consent {
+        let text = answer.with { mut a => std.mem.replace(mut a, "") }
+        if text.is_empty() { .NotYet } else { .Address { text } }
+    }
+}
+
+/// What outlives a restart.
+priv struct Kept {
+    google: Mutex<pretend.Google>
+    vault: Mutex<Option<str>>
+    path: str
+    /// Whether to write pictures anew, or nothing when they cannot be compared here.
+    pictures: Option<bool>
+}
+
+/// A mail in short: the subject, who sent it, its labels, and what it says.
+priv struct Seed { subject: str, from: str, labels: str, html: str }
+
+priv const SEEDS: [Seed; 5] = [
+    Seed {
+        subject: "Lunch on Friday",
+        from: "Maya Chen <maya@example.com>",
+        labels: "INBOX UNREAD",
+        html: "<p>Shall we say noon?</p>",
+    },
+    Seed {
+        subject: "Rent",
+        from: "\"Hill, Jonah\" <jonah@example.com>",
+        labels: "INBOX Label_1",
+        html: "<p>Please pay by the first.</p>",
+    },
+    Seed {
+        subject: "Your order",
+        from: "Shop <shop@example.com>",
+        labels: "INBOX CATEGORY_UPDATES",
+        html: "<p>On its way.</p>",
+    },
+    Seed {
+        subject: "Re: Tickets",
+        from: "Ada Example <ada@example.com>",
+        labels: "SENT",
+        html: "<p>I have them.</p>",
+    },
+    Seed {
+        subject: "You won",
+        from: "Luck <luck@example.com>",
+        labels: "SPAM",
+        html: "<p>Click here.</p>",
+    },
+]
+
+priv fn first_mail() -> pretend.Google {
+    let g = pretend.Google { address: "ada@example.com" }
+    for i in 0..SEEDS.len() { g.deliver(note(i + 1, SEEDS[i], NOON_MS - (i + 1) * HOUR_MS)) }
+    g
+}
+
+priv fn note(id: u64, seed: Seed, ms: u64) -> pretend.Note {
+    pretend.Note {
+        id: "mail$id",
+        thread: "talk$id",
+        labels: seed.labels.split(" "),
+        from: seed.from.clone(),
+        to: "Ada Example <ada@example.com>",
+        subject: seed.subject.clone(),
+        html: seed.html.clone(),
+        sent_ms: ms,
+    }
+}
+
+priv bundle Theatre = {
+    app.platform.Rope,
+    hand.Hand, page.Engine, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random,
+    std.tasks.Tasks, ui.WindowHost,
+}
+
+priv fn play_account(
+    path: str,
+    script: str,
+    pictures: Option<bool>,
+) -> str needs { Theatre } fails { std.sys.IoError, Wrong } {
+    let folder = std.r#test.TempDir.with_prefix("atrium")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let kept = Kept {
+        google: Mutex.new(first_mail()),
+        vault: Mutex.new(.None),
+        path: std.path.join(std.r#test.TempDir.path(folder), "mail.db"),
+        pictures,
+    }
+    defer {
+        let Kept { google, vault, .. } = move kept
+        let _ = Mutex.into_inner(move google)
+        let _ = Mutex.into_inner(move vault)
+    }
+    let start = std.sys.Clock.wall()
+    let out = ""
+    provide { std.sys.Clock.FromNoon(start) } {
+        for act in script.split("restart\n") {
+            if !out.is_empty() { out.push("restart\n") }
+            let said: str = try { open_app(path, act, kept)? } catch {
+                sql.Error.Busy => fail Wrong { why: "$path: the database is busy" }
+                Wrong { why } => fail Wrong { why }
+                e => fail Wrong { why: "$path: the database failed: $e" }
+            }
+            out.push(said)
+        }
+    }
+    out
+}
+
+/// The app from its start to its end.
+priv fn open_app(
+    path: str,
+    script: str,
+    kept: Kept,
+) -> str needs { Theatre } fails { sql.Error, Wrong } {
+    provide { sql.sqlite.Open(kept.path, readers: 2, busy_ms: 10_000) } {
+        sync.store.prepare()?
+        let ways = app.live.Ways.open()
+        defer ways.close()
+        let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
+        defer { let _ = Mutex.into_inner(move attempt) }
+        let answer = Mutex.new("")
+        defer { let _ = Mutex.into_inner(move answer) }
+        beside(path, script, kept, ways, attempt, answer)?
+    }
+}
+
+priv fn beside(
+    path: str,
+    script: str,
+    kept: Kept,
+    ways: app.live.Ways,
+    attempt: Mutex<Option<app.live.Try>>,
+    answer: Mutex<str>,
+) -> str needs { Theatre, sql.Db } fails { Wrong } {
+    provide {
+        app.platform.Vault.Pocket(kept.vault),
+        app.platform.Asking.Willing(kept.google, answer),
+        gmail.Web.Pretended(kept.google),
+        gmail.Keys.Google(ways.book),
+        ui.desktop.Host.Memory,
+    } {
+        scope {
+            let desk = fork { provide { sync.Endpoint.Google } { app.live.attend(ways, "") } }
+            let pump = fork {
+                provide { sync.Endpoint.Google } { app.live.pump(ways.nudges, ways.orders) }
+            }
+            let said = provide { app.Outside.Live(ways, attempt) } {
+                try perform(path, script, kept)
+            }
+            ways.shut()
+            desk.join_ok()
+            pump.join_ok()
+            said?
+        }
+    }
+}
+
+priv fn perform(
+    path: str,
+    script: str,
+    kept: Kept,
+) -> str needs { Theatre, app.Outside } fails { Wrong } {
+    let stage = Stage {
+        desk: app.view.Desk {
+            state: core.state.State.start(app.Outside.minute()),
+            look: app.look.LIGHT,
+            is_hidden: true,
+        },
+        runner: ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x),
+    }
+    defer stage.runner.close()
+    stage.runner.set_idle_wait_ms(1)
+    let out = ""
+    settle(mut stage)
+    for line in script.lines() {
+        let step = line.trim()
+        if step.is_empty() || step == "account" { continue }
+        out.push("$step\n")
+        if step == "look" || step == "look side" {
+            out.push(look(mut stage, step == "look side"))
+        } else if step.starts_with("picture ") {
+            let name = step[8..step.len()].clone()
+            if kept.pictures is .Some(update) {
+                try { picture(mut stage, name, update)? } catch {
+                    std.sys.IoError { path: at, .. } => fail Wrong { why: "cannot use $at" }
+                    Wrong { why } => fail Wrong { why }
+                }
+            }
+        } else if !steer(mut stage, path, step, kept)? { act(mut stage, path, step)? }
+        settle(mut stage)
+    }
+    out
+}
+
+/// The steps that only an account has. Returns whether `step` was one.
+priv fn steer(
+    mut stage: Stage,
+    path: str,
+    step: str,
+    kept: Kept,
+) -> bool needs { Theatre, app.Outside } fails { Wrong } {
+    let at = step.find(" ") ?? step.len()
+    let rest = step[at..step.len()].trim().clone()
+    match step[0..at] {
+        "type" => for i in 0..rest.len() {
+            post(mut stage, ui.engine.EV_TEXT, 0, 0, rest.byte(i).to_i32())
+            settle(mut stage)
+        }
+        "wait" => {
+            let is_there = wait(mut stage, { mut s => find(seen(mut s), rest, 1).is_some() })
+            if !is_there {
+                fail Wrong { why: "$path: waited for: $rest\n${look(mut stage, false)}" }
+            }
+        }
+        "server" => {
+            let is_so = wait(mut stage, { mut _s =>
+                kept.google.with { mut g => g.describe().contains("    $rest\n") }
+            })
+            if !is_so {
+                let has = kept.google.with { mut g => g.describe() }
+                fail Wrong { why: "$path: the server should have: $rest\n$has" }
+            }
+        }
+        "arrive" => kept.google.with { mut g =>
+            let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
+            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS))
+        }
+        "offline" => kept.google.with { mut g => g.is_offline = true }
+        "online" => kept.google.with { mut g => g.is_offline = false }
+        "revoke" => kept.google.with { mut g => g.is_revoked = true }
+        _ => return false
+    }
+    true
+}
+
+priv fn wait(
+    mut stage: Stage,
+    is_done: |mut Stage| -> bool,
+) -> bool needs { app.Outside, page.Engine, std.sys.Clock, ui.WindowHost } {
+    let start_ns = std.sys.Clock.now()
+    // Ends: with the time that a step may take.
+    while std.sys.Clock.now() - start_ns < WAIT_MS_MAX * 1_000_000 {
+        if is_done(mut stage) { return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+        settle(mut stage)
+    }
+    false
+}

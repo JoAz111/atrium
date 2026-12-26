@@ -1,0 +1,213 @@
+/// What the window shows: lists of conversations, labels, and the text of one conversation.
+namespace sync.store
+
+/// A conversation in a list. When it was is left to the window, which knows the time zone.
+@derive(sql.Row)
+pub struct Listed {
+    pub id: u64
+    pub sent_ms: u64
+    pub sender: str
+    pub address: str
+    pub subject: str
+    pub preview: str
+    pub category: str
+    pub messages_count: u64
+    pub is_unread: bool
+    pub is_starred: bool
+    pub has_files: bool
+}
+
+@derive(sql.Row) priv struct Home { thread: u64, box: u64, role: str }
+@derive(sql.Row) priv struct LabelRow { id: u64, name: str, color: u32, unread_count: u64 }
+
+/// A message of a conversation. `html` and `text` are missing until they were fetched.
+@derive(sql.Row)
+pub struct Page {
+    pub sent_ms: u64
+    pub sender: str
+    pub address: str
+    pub recipients: str
+    pub html: Option<str>
+    pub text: Option<str>
+}
+
+priv const COLUMNS: str = "t.id, t.sent_ms, t.sender, t.address, t.subject, t.preview,
+    t.category, t.messages_count, t.is_unread, t.is_starred, t.has_files"
+
+/// The newest conversations of a list, the newest first.
+pub fn list(
+    account: u64,
+    shelf: core.replay.Shelf,
+    source: core.state.Source,
+    category: core.mail.Category,
+    count_max: u64,
+) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    assert count_max <= core.mail.THREADS_COUNT_MAX + 1
+    let role = match source {
+        .Label { label } => return in_box(label, count_max)?
+        .Mailbox { mailbox } => match mailbox {
+            .Inbox => return in_tab(shelf, category, count_max)?
+            .Starred => return sql"SELECT ${sql.frag(COLUMNS)} FROM threads t
+                WHERE t.account = $account AND t.is_starred = 1 AND t.is_kept = 1
+                ORDER BY t.sent_ms DESC, t.id DESC LIMIT $count_max".query_as<Listed>()?
+            .AllMail => return sql"SELECT ${sql.frag(COLUMNS)} FROM threads t
+                WHERE t.account = $account AND t.is_kept = 1
+                ORDER BY t.sent_ms DESC, t.id DESC LIMIT $count_max".query_as<Listed>()?
+            // Neither service tells other apps what it put to sleep.
+            .Snoozed => return []
+            .Sent => core.replay.Role.Sent
+            .Drafts => core.replay.Role.Drafts
+            .Spam => core.replay.Role.Spam
+            .Trash => core.replay.Role.Trash
+        }
+    }
+    let .Some(box) = shelf.find(role) else { return [] }
+    in_box(box, count_max)?
+}
+
+priv fn in_box(box: u64, count_max: u64) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
+    assert box > 0
+    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM thread_boxes b
+        JOIN threads t ON t.id = b.thread
+        WHERE b.box = $box ORDER BY b.sent_ms DESC, b.thread DESC LIMIT $count_max"
+        .query_as<Listed>()?
+    assert found.len() <= count_max
+    found
+}
+
+priv fn in_tab(
+    shelf: core.replay.Shelf,
+    category: core.mail.Category,
+    count_max: u64,
+) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
+    let .Some(box) = shelf.find(.Inbox) else { return [] }
+    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM thread_boxes b
+        JOIN threads t ON t.id = b.thread
+        WHERE b.box = $box AND b.category = ${category.name()}
+        ORDER BY b.sent_ms DESC, b.thread DESC LIMIT $count_max".query_as<Listed>()?
+    assert found.len() <= count_max
+    assert box > 0
+    found
+}
+
+/// Where each of `threads` is.
+priv fn homes(threads: [u64]) -> Vec<Home> needs { sql.Db } fails { sql.Error } {
+    if threads.is_empty() { return [] }
+    assert threads.len() <= core.mail.THREADS_COUNT_MAX + 1
+    let out: Vec<Home> = []
+    // A question can only name so many at once.
+    let from: u64 = 0
+    for _ in 0..threads.len() / IDS_COUNT + 1 {
+        let to = std.num.min(from + IDS_COUNT, threads.len())
+        if from == to { break }
+        let some = threads[from..to].to_vec()
+        out.append_move(sql"SELECT tb.thread, tb.box, b.role FROM thread_boxes tb
+            JOIN boxes b ON b.id = tb.box WHERE tb.thread IN ${sql.list(some)}
+            ORDER BY tb.thread, tb.box".query_as<Home>()?)
+        from = to
+    }
+    assert from == threads.len()
+    out
+}
+
+priv const IDS_COUNT: u64 = 500
+
+/// The same as the window has them. `minute` says when it was, for people who live here.
+pub fn threads(
+    listed: [Listed],
+    minute: u64 -> core.day.Minute,
+) -> Vec<core.mail.Thread> needs { sql.Db } fails { sql.Error } {
+    let all = homes([row.id for row in listed])?
+    let out: Vec<core.mail.Thread> = []
+    let places: std.Map<u64, u64> = std.Map.new()
+    for i in 0..listed.len() {
+        let row = listed[i]
+        places.insert(row.id, i)
+        out.push(core.mail.Thread {
+            id: row.id,
+            sender: row.sender.clone(),
+            address: row.address.clone(),
+            subject: row.subject.clone(),
+            preview: row.preview.clone(),
+            minute: minute(row.sent_ms),
+            place: .Archive,
+            category: core.mail.Category.named(row.category) ?? .Priority,
+            messages_count: row.messages_count,
+            is_unread: row.is_unread,
+            is_starred: row.is_starred,
+            has_files: row.has_files,
+        })
+    }
+    for home in all {
+        let .Some(at) = (try places.get(home.thread)).ok() else { continue }
+        let .Some(role) = core.replay.Role.named(home.role) else { fail sql.Error.Decode }
+        settle_in(mut out[at], role, home.box)
+    }
+    assert out.len() == listed.len()
+    out
+}
+
+/// A conversation is wherever any of it is. The inbox comes first, and what was sent last.
+priv fn settle_in(mut t: core.mail.Thread, role: core.replay.Role, box: u64) {
+    assert box > 0
+    match role {
+        .Inbox => t.place = .Inbox
+        .Sent => t.has_sent = true
+        .Drafts => t.has_draft = true
+        .Spam => if t.place is .Archive { t.place = .Spam }
+        .Trash => if t.place is .Archive | .Spam { t.place = .Trash }
+        .Custom => t.labels.push(box)
+        .Archive => {}
+    }
+    assert t.labels.len() <= core.replay.BOXES_COUNT_MAX * core.mail.MESSAGES_COUNT_MAX
+}
+
+pub fn labels(account: u64) -> Vec<core.mail.Label> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let custom = core.replay.Role.Custom
+    let rows = sql"SELECT b.id, b.name, b.color,
+            (SELECT count(*) FROM thread_boxes tb WHERE tb.box = b.id AND tb.is_unread = 1)
+                AS unread_count
+        FROM boxes b WHERE b.account = $account AND b.role = ${custom.name()}
+        ORDER BY b.name LIMIT ${core.mail.LABELS_COUNT_MAX}".query_as<LabelRow>()?
+    assert rows.len() <= core.mail.LABELS_COUNT_MAX
+    [
+        core.mail.Label {
+            id: row.id, name: row.name.clone(), color: row.color, unread_count: row.unread_count,
+        }
+        for row in rows
+    ]
+}
+
+/// Unread conversations in the inbox.
+pub fn unread_count(shelf: core.replay.Shelf) -> u64 needs { sql.Db } fails { sql.Error } {
+    let .Some(box) = shelf.find(.Inbox) else { return 0 }
+    assert box > 0
+    sql"SELECT count(*) FROM thread_boxes WHERE box = $box AND is_unread = 1".scalar<u64>()?
+}
+
+/// The messages of a conversation, the oldest first. Of a very long one, only the last ones.
+pub fn pages(thread: u64) -> Vec<Page> needs { sql.Db } fails { sql.Error } {
+    assert thread > 0
+    let count_max = core.mail.MESSAGES_COUNT_MAX
+    let found = sql"SELECT m.sent_ms, m.sender, m.address, m.recipients, b.html, b.text
+        FROM messages m LEFT JOIN bodies b ON b.message = m.id
+        WHERE m.thread = $thread ORDER BY m.sent_ms DESC, m.id DESC LIMIT $count_max"
+        .query_as<Page>()?
+    found.reverse()
+    assert found.len() <= count_max
+    found
+}
+
+/// Forgets an account and everything in it.
+pub fn close_account(address: str) needs { sql.Db } fails { sql.Error } {
+    assert !address.is_empty()
+    for table in ["actions", "messages", "threads", "accounts"] {
+        let column = if table == "accounts" { "id" } else { "account" }
+        let _ = sql"DELETE FROM ${sql.ident(table)} WHERE ${sql.ident(column)} IN
+            (SELECT id FROM accounts WHERE address = $address)".exec()?
+    }
+    let left = sql"SELECT count(*) FROM accounts WHERE address = $address".scalar<u64>()?
+    assert left == 0
+}

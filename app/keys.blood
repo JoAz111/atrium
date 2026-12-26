@@ -18,8 +18,8 @@ priv const ACTIONS: [(u32, core.state.Action); 4] = [
     ('#', .Trash),
 ]
 
-priv fn on_char(mut v: ui.View<core.state.Msg>, ch: u32, msg: core.state.Msg) {
-    v.key(.Char { ch }, ui.Mods {}, msg)
+priv fn on_char(mut v: ui.View<core.state.Msg>, ch: u32, move msg: core.state.Msg) {
+    v.key(.Char { ch }, ui.Mods {}, msg.clone())
     // A character that needs Shift comes with it.
     v.key(.Char { ch }, ui.Mods { shift: true }, msg)
 }

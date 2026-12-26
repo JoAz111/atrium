@@ -1,0 +1,128 @@
+/// The headers of a mail, as people read them.
+namespace gmail
+
+/// `Ada <ada@example.com>` as a name and an address.
+@derive(Eq, Show)
+pub struct Person { pub name: str, pub address: str }
+
+/// More people than this in one header are left out.
+priv const PEOPLE_COUNT_MAX: u64 = 200
+priv const HEADER_BYTES_MAX: u64 = 65_536
+
+/// Takes apart a header like `To`. A comma inside quotes belongs to a name.
+pub fn people(header: str) -> Vec<Person> {
+    let end = header.floor_char_boundary(std.num.min(header.len(), HEADER_BYTES_MAX))
+    let text = header[0..end].clone()
+    let out: Vec<Person> = []
+    let from: u64 = 0
+    let is_quoted = false
+    for i in 0..text.len() + 1 {
+        if i < text.len() {
+            let b = text.byte(i)
+            if b == '"' && (i == 0 || text.byte(i - 1) != '\\') { is_quoted = !is_quoted }
+            if b != ',' || is_quoted { continue }
+        }
+        if out.len() < PEOPLE_COUNT_MAX && person(text[from..i]) is .Some(p) { out.push(p) }
+        from = i + 1
+    }
+    assert out.len() <= PEOPLE_COUNT_MAX
+    assert end <= HEADER_BYTES_MAX
+    out
+}
+
+priv fn person(text: str) -> Option<Person> {
+    let whole = text.trim()
+    if whole.is_empty() { return .None }
+    let open = (try whole.rfind("<")).ok()
+    if open is .Some(at) && whole.ends_with(">") {
+        let address = whole[at + 1..whole.len() - 1].trim().clone()
+        let name = decoded(whole[0..at].trim().replace("\\\"", "'").replace("\"", ""))
+        if address.is_empty() { return .None }
+        return .Some(Person { name: name.trim().clone(), address })
+    }
+    assert !whole.is_empty()
+    .Some(Person { name: "", address: whole.clone() })
+}
+
+/// The name, or the address of someone without one.
+pub fn Person.shown(p: Person) -> str {
+    assert !p.address.is_empty()
+    if p.name.is_empty() { p.address.clone() } else { p.name.clone() }
+}
+
+/// Undoes `=?utf-8?B?...?=`, which old mail programs use for letters beyond English. See RFC 2047.
+pub fn decoded(text: str) -> str {
+    if !text.contains("=?") { return text.clone() }
+    let out = ""
+    let rest = text.clone()
+    let was_word = false
+    // Each round takes at least two letters away.
+    for _ in 0..text.len() / 2 + 1 {
+        let .Some(at) = (try rest.find("=?")).ok() else { break }
+        let tail = rest[at + 2..rest.len()].clone()
+        let parts = std.text.splitn(tail, "?", 4)
+        if parts.len() < 4 || !parts[3].starts_with("=") {
+            out.push(rest[0..at + 2])
+            rest = tail
+            was_word = false
+            continue
+        }
+        let between = rest[0..at].clone()
+        // The space between two such words is not part of the text.
+        if !was_word || !between.trim().is_empty() { out.push(between) }
+        out.push(word(parts[0], parts[1], parts[2]))
+        rest = parts[3][1..parts[3].len()].clone()
+        was_word = true
+    }
+    out.push(rest)
+    assert out.len() <= text.len() * 4
+    out
+}
+
+priv fn word(charset: str, kind: str, text: str) -> str {
+    assert !charset.contains("?")
+    assert !text.contains("?")
+    let bytes = if kind.lower() == "b" {
+        try { std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard)? } catch {
+            std.Malformed { .. } => return text.clone()
+        }
+    } else { unquoted(text) }
+    in_charset(bytes, charset)
+}
+
+/// `=C3=A9` as its bytes, and `_` as a space.
+priv fn unquoted(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let skip_count: u64 = 0
+    for i in 0..text.len() {
+        if skip_count > 0 {
+            skip_count -= 1
+            continue
+        }
+        let b = text.byte(i)
+        if b == '=' && i + 2 < text.len() {
+            if (try std.num.parse_u64_radix(text[i + 1..i + 3], 16)).ok() is .Some(value) {
+                out.push(value.to_u8())
+                skip_count = 2
+                continue
+            }
+        }
+        out.push(if b == '_' { ' ' } else { b })
+    }
+    assert out.len() <= text.len()
+    assert skip_count <= 2
+    out
+}
+
+/// What is not UTF-8 is nearly always the alphabet of Windows, which also holds Latin-1.
+pub fn in_charset(bytes: Vec<u8>, charset: str) -> str {
+    let name = charset.trim().lower()
+    let is_western = name.starts_with("iso-8859-1") || name.starts_with("windows-1252")
+        || name == "latin1"
+    assert name.len() <= charset.len() * 2
+    let text = if is_western { std.text.from_windows_1252(bytes) } else {
+        std.text.from_utf8_lossy(bytes)
+    }
+    assert text.len() <= bytes.len() * 4
+    text
+}

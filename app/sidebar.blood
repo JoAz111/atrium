@@ -22,7 +22,7 @@ priv fn nav_row(
     look: app.look.Palette,
     key: str,
     is_active: bool,
-    msg: core.state.Msg,
+    move msg: core.state.Msg,
     body: |mut ui.View<core.state.Msg>| -> (),
 ) {
     let rest = if is_active { look.nav_active.veil(look.sidebar).color() } else { ui.Color.clear() }
@@ -71,7 +71,7 @@ priv fn mailbox_row(mut v: ui.View<core.state.Msg>, desk: Desk, mailbox: core.ma
         v.row("name", ui.Box { w: .Fixed(width) }) { mut v =>
             line(mut v, "text", title, width, font(14.0, face), color)
         }
-        if mailbox is .Inbox { count(mut v, look, desk.state.unread_count()) }
+        if mailbox is .Inbox { count(mut v, look, desk.state.unread_count) }
     }
 }
 
@@ -133,19 +133,50 @@ priv fn sidebar(mut v: ui.View<core.state.Msg>, desk: Desk) {
     }
 }
 
-/// Until there is a sign-in, only the invented account.
-pub const DEMO_NAME: str = "Demo User"
-pub const DEMO_ADDRESS: str = "demo@swiftmail.example"
-
 priv fn account(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let look = desk.look
+    let owner = desk.state.owner
     rule(mut v, "rule", look.line)
+    if desk.state.is_leaving { leaving(mut v, look) }
     v.row("account", ui.Box { align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 13.0) }) { mut v =>
-        avatar(mut v, desk, DEMO_NAME, DEMO_ADDRESS, 26.0)
+        if owner.address.is_empty() { return }
+        v.on_click(.ToggleLeaving)
+        avatar(mut v, desk, owner.name, owner.address, 26.0)
         v.col("names", ui.Box { gap: 1.0 }) { mut v =>
             let width = app.look.SIDEBAR_WIDTH - 64.0
-            line(mut v, "name", DEMO_NAME, width, font(12.0, app.look.SEMIBOLD), look.text)
-            line(mut v, "address", DEMO_ADDRESS, width, font(12.0), look.text_muted)
+            line(mut v, "name", owner.name, width, font(12.0, app.look.SEMIBOLD), look.text)
+            line(mut v, "address", owner.address, width, font(12.0), look.text_muted)
         }
     }
+}
+
+/// Asks before signing out, because the mail on this computer goes with it.
+priv fn leaving(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
+    v.col("leaving", ui.Box { gap: 8.0, pad: spread(14.0, 12.0, 14.0, 0.0) }) { mut v =>
+        let quiet = ink(mut v, font(12.0), look.text_second)
+        v.text("why", "Sign out, and remove the mail from this computer?", quiet)
+        v.row("choice", ui.Box { gap: 8.0 }) { mut v =>
+            small_button(mut v, look, "Sign out", look.error, .SignOut)
+            small_button(mut v, look, "Cancel", look.text, .ToggleLeaving)
+        }
+    }
+}
+
+priv fn small_button(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    text: str,
+    color: app.look.Ink,
+    move msg: core.state.Msg,
+) {
+    let face = font(12.0, app.look.MEDIUM)
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
+        color: .Some(color.color()),
+        radius: 6.5,
+        bg: .Some(look.nav_active.veil(look.sidebar).color()),
+        hover_bg: .Some(look.active.veil(look.sidebar).color()),
+    })
+    let width = v.measure_text(text, face) + 24.0
+    v.button_box(text, text, .Fixed(width), .Fixed(26.0), style, msg)
 }

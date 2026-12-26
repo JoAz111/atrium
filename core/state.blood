@@ -11,7 +11,7 @@ pub const BLOCKS_SHOWN_STEP: u64 = 300
 pub enum Action { Archive, Trash, Star, Unread }
 
 /// What the reader of the mail did.
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub enum Msg {
     /// To the next conversation, or the one before.
     Step { is_down: bool }
@@ -38,22 +38,70 @@ pub enum Msg {
     ShowAll
     ShowMore
     FollowLink { message: u64, link: u64 }
+    ShowOlder
+    /// The number of the app at Google, as it is being typed.
+    EditClient { text: str }
+    SignIn
+    /// Asks whether to sign out, or stops asking.
+    ToggleLeaving
+    SignOut
 }
 
 /// What the outside is asked to do.
 @derive(Eq, Show)
 pub enum Effect {
-    LoadMail
+    /// The newest conversations of a list, and all labels.
+    /// `is_first` when nothing is known yet.
+    LoadMail {
+        source: Source
+        category: core.mail.Category
+        count_max: u64
+        deed_number: u64
+        is_first: bool
+    }
+    /// What was decided. Each has a number, one more than the last.
+    Do { thread: u64, deed: core.replay.Deed, number: u64 }
+    SignIn { client: str }
+    SignOut
     LoadThread { thread: u64, visit: u64 }
     Scroll { is_down: bool }
     /// In the browser.
     OpenAddress { address: str }
 }
 
+/// Whose mail it is.
+@derive(Eq, Show)
+pub struct Owner { pub name: str = "", pub address: str = "" }
+
+/// An answer to [[Effect.LoadMail]], which also comes by itself when something changed.
+@derive(Eq, Show)
+pub struct Mail {
+    pub source: Source
+    pub category: core.mail.Category
+    pub threads: Vec<core.mail.Thread>
+    pub labels: Vec<core.mail.Label>
+    /// Unread conversations in the inbox.
+    pub unread_count: u64
+    pub has_more: bool = false
+    /// The number of the last decision that is in it.
+    pub deed_number: u64 = 0
+}
+
+/// Whether there is somebody whose mail can be shown.
+@derive(Copy, Eq, Show) pub enum Access { Unknown, SignedOut, SigningIn, SignedIn }
+
 /// What the outside answers.
 @derive(Eq, Show)
 pub enum News {
-    Mail { threads: Vec<core.mail.Thread>, labels: Vec<core.mail.Label> }
+    Mail(Mail)
+    /// There is nothing to add to what the window has.
+    MailIsThere
+    /// Somebody is signed in.
+    Account { owner: Owner }
+    /// Nobody is. `client` is what the last one used, and `why` is empty when nothing went wrong.
+    SignedOut { client: str, why: str }
+    /// Something is wrong that the reader of the mail should know, or no longer when it is empty.
+    Status { text: str }
     Thread { visit: u64, messages: Vec<core.mail.Message> }
     ThreadFailed { visit: u64 }
 }
@@ -95,6 +143,21 @@ pub struct State {
     pub reading: Option<Reading> = .None
     /// Counts what was opened, so that a late answer for an earlier one is recognized.
     pub visit: u64 = 0
+    pub access: Access = .Unknown
+    pub owner: Owner = Owner {}
+    pub client: str = ""
+    /// Whether it is being asked if the reader of the mail wants to sign out.
+    pub is_leaving: bool = false
+    /// What is wrong, in words, or nothing.
+    pub status: str = ""
+    /// Unread conversations in the inbox.
+    pub unread_count: u64 = 0
+    /// As many conversations as were asked for.
+    pub count_max: u64 = core.mail.THREADS_PAGE_COUNT
+    /// Whether there are older ones.
+    pub has_more: bool = false
+    /// The number of the last decision. Lists that do not know of it yet are out of date.
+    pub deed_number: u64 = 0
     pub is_jumping: bool = false
     pub has_sidebar: bool = true
     pub outbox: Vec<Effect> = []
@@ -102,7 +165,7 @@ pub struct State {
 
 pub fn State.start(now: core.day.Minute) -> State {
     let s = State { now }
-    send(mut s, .LoadMail)
+    ask_mail(mut s)
     assert s.outbox.len() == 1
     assert s.reading.is_none()
     assert s.threads.is_empty()
@@ -114,6 +177,18 @@ priv fn send(mut s: State, move effect: Effect) {
     assert s.outbox.len() < OUTBOX_COUNT_MAX
     s.outbox.push(effect)
     assert !s.outbox.is_empty()
+}
+
+priv fn ask_mail(mut s: State) {
+    assert s.count_max > 0
+    assert s.count_max <= core.mail.THREADS_COUNT_MAX
+    send(mut s, .LoadMail {
+        source: s.source,
+        category: s.category,
+        count_max: s.count_max,
+        deed_number: s.deed_number,
+        is_first: s.threads.is_empty(),
+    })
 }
 
 pub fn State.find(s: State, thread: u64) -> Option<u64> {
@@ -131,7 +206,7 @@ pub fn State.shows(s: State, thread: core.mail.Thread) -> bool {
             if !mailbox.holds(thread) { return false }
             !(mailbox is .Inbox) || thread.category == s.category
         }
-        .Label { label } => core.mail.Mailbox.AllMail.holds(thread) && thread.label == .Some(label)
+        .Label { label } => core.mail.Mailbox.AllMail.holds(thread) && thread.labels.contains(label)
     }
 }
 
@@ -158,19 +233,12 @@ priv fn State.label_name(s: State, label: u64) -> str {
     ""
 }
 
-pub fn State.unread_count(s: State) -> u64 {
-    assert s.threads.len() <= core.mail.THREADS_COUNT_MAX
-    let count: u64 = 0
-    for t in s.threads { if t.is_unread && t.place is .Inbox { count += 1 } }
-    assert count <= s.threads.len()
-    count
-}
-
 /// Everything that is always true, whatever arrives in whatever order.
 pub fn State.is_sound(s: State) -> bool {
     if s.threads.len() > core.mail.THREADS_COUNT_MAX { return false }
     if s.labels.len() > core.mail.LABELS_COUNT_MAX { return false }
     if s.outbox.len() > OUTBOX_COUNT_MAX { return false }
+    if s.count_max > core.mail.THREADS_COUNT_MAX { return false }
     if s.selected is .Some(id) && s.find(id).is_none() { return false }
     let .Some(reading) = s.reading else { return true }
     if s.find(reading.thread).is_none() { return false }

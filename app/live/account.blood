@@ -1,0 +1,66 @@
+/// Who is signed in: coming in, going out, and what stays on this computer after that.
+namespace app.live
+
+/// Starts working for whoever `grant` belongs to.
+priv fn enter(mut desk: Desk, ways: Ways, grant: Grant, pass: Pass) needs { Room } {
+    assert !grant.address.is_empty()
+    ways.book.with { mut b =>
+        b.grant = .Some(grant.clone())
+        b.pass = pass.clone()
+    }
+    let engine = try { sync.Engine.start(grant.address, now_ms())? } catch {
+        e => return leave(mut desk, ways, grant.client, "The mail cannot be stored: $e")
+    }
+    desk.engine = .Some(engine)
+    desk.is_stale = true
+    desk.listed_ms = 0
+    desk.shown = .None
+    let owner = core.state.Owner { name: grant.name.clone(), address: grant.address.clone() }
+    tell(ways, .Account { owner })
+    let _ = ways.nudges.send(.Start { address: grant.address.clone() })
+}
+
+priv fn sign_in(mut desk: Desk, ways: Ways, attempt: Try, code: str) needs { Room } {
+    let made = try { exchange(attempt, code, now_ms())? } catch {
+        sync.Trouble.Refused { why } => return leave(mut desk, ways, attempt.client, why)
+        sync.Trouble.Unreachable => {
+            return leave(mut desk, ways, attempt.client, "Google cannot be reached")
+        }
+        sync.Trouble.SlowDown { .. } | sync.Trouble.SignIn | sync.Trouble.Expired => {
+            return leave(mut desk, ways, attempt.client, "Google did not accept the sign-in")
+        }
+    }
+    let is_kept = app.platform.Vault.save(std.json.encode(made.0))
+    enter(mut desk, ways, made.0, made.1)
+    if !is_kept {
+        complain(mut desk, ways, "The sign-in could not be kept, so it ends with this window")
+    }
+}
+
+/// Stops, and leaves the mail where it is. What was decided meanwhile goes out after the next
+/// sign-in with the same address.
+priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.platform.Rope } {
+    ways.book.with { mut b =>
+        b.grant = .None
+        b.pass = Pass {}
+    }
+    let _ = ways.nudges.send(.Stop)
+    desk.engine = .None
+    desk.waiting = []
+    desk.shown = .None
+    desk.is_stale = false
+    desk.status = ""
+    desk.source = .Mailbox { mailbox: .Inbox }
+    desk.category = .Priority
+    desk.count_max = core.mail.THREADS_PAGE_COUNT
+    tell(ways, .SignedOut { client: client.clone(), why: why.clone() })
+    assert desk.engine.is_none()
+}
+
+/// Whoever signs out wants nothing left behind.
+priv fn sign_out(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
+    let .Some(grant) = ways.book.with({ mut b => b.grant.clone() }) else { return }
+    app.platform.Vault.clear()
+    leave(mut desk, ways, grant.client, "")
+    sync.store.close_account(grant.address)?
+}

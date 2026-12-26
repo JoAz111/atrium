@@ -1,10 +1,10 @@
 /// How the state answers what the reader of the mail does, and what the outside says.
 namespace core.state
 
-pub fn update(mut s: State, msg: Msg) {
+pub fn update(mut s: State, move msg: Msg) {
     assert s.is_sound()
     s.is_jumping = msg is .StartJump
-    match msg {
+    match move msg {
         .Step { is_down } => step(mut s, is_down)
         .Scroll { is_down } => if s.reading.is_some() { send(mut s, .Scroll { is_down }) }
         .OpenSelected => if s.selected is .Some(id) { open(mut s, id) }
@@ -34,8 +34,61 @@ pub fn update(mut s: State, msg: Msg) {
             s.reading = .Some(Reading { blocks_shown_count: count, ..r.clone() })
         }
         .FollowLink { message, link } => follow(mut s, message, link)
+        .ShowOlder => show_older(mut s)
+        .EditClient { text } => if s.access is .SignedOut { s.client = text.trim().clone() }
+        .SignIn => sign_in(mut s)
+        .ToggleLeaving => s.is_leaving = !s.is_leaving
+        .SignOut => if s.access is .SignedIn && s.is_leaving { send(mut s, .SignOut) }
     }
     assert s.is_sound()
+}
+
+priv fn show_older(mut s: State) {
+    if !s.has_more || s.load is .Waiting { return }
+    let count = s.count_max + core.mail.THREADS_PAGE_COUNT
+    if count > core.mail.THREADS_COUNT_MAX { return }
+    s.count_max = count
+    s.load = .Waiting
+    ask_mail(mut s)
+    assert s.count_max <= core.mail.THREADS_COUNT_MAX
+}
+
+/// The end of every number that Google gives to an app.
+priv const CLIENT_END: str = ".apps.googleusercontent.com"
+priv const CLIENT_BYTES_MAX: u64 = 255
+
+/// Whether this can be the number of an app at Google.
+pub fn is_client(text: str) -> bool {
+    if text.len() <= CLIENT_END.len() || text.len() > CLIENT_BYTES_MAX { return false }
+    if !text.ends_with(CLIENT_END) { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let is_letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !is_letter && !(b >= '0' && b <= '9') && b != '-' && b != '.' && b != '_' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn sign_in(mut s: State) {
+    if !(s.access is .SignedOut) { return }
+    if !is_client(s.client) {
+        s.status = "That is no client ID. It ends in $CLIENT_END"
+        return
+    }
+    s.status = ""
+    s.access = .SigningIn
+    send(mut s, .SignIn { client: s.client.clone() })
+    assert s.access is .SigningIn
+}
+
+/// Tells the outside what was decided, once it shows here.
+priv fn decide(mut s: State, thread: u64, deed: core.replay.Deed) {
+    assert s.deed_number < std.u64.MAX
+    s.deed_number += 1
+    send(mut s, .Do { thread, deed, number: s.deed_number })
+    assert s.deed_number > 0
 }
 
 /// Moves the selection, and what is open with it. It stops at both ends.
@@ -88,7 +141,10 @@ priv fn act(mut s: State, thread: u64, action: Action) {
     let .Some(at) = s.find(thread) else { return }
     assert s.threads[at].id == thread
     match action {
-        .Star => s.threads[at].is_starred = !s.threads[at].is_starred
+        .Star => {
+            s.threads[at].is_starred = !s.threads[at].is_starred
+            decide(mut s, thread, if s.threads[at].is_starred { .Star } else { .Unstar })
+        }
         .Unread => {
             let is_unread = !s.threads[at].is_unread
             mark(mut s, at, is_unread)
@@ -96,20 +152,30 @@ priv fn act(mut s: State, thread: u64, action: Action) {
                 s.reading = .Some(Reading { keeps_unread: is_unread, ..r.clone() })
             }
         }
-        .Archive => if s.threads[at].place is .Inbox | .Snoozed { move_to(mut s, at, .Archive) }
-        .Trash => move_to(mut s, at, .Trash)
+        .Archive => if s.threads[at].place is .Inbox | .Snoozed {
+            move_to(mut s, at, .Archive)
+            decide(mut s, thread, .Archive)
+        }
+        .Trash => if s.threads[at].place != .Trash {
+            move_to(mut s, at, .Trash)
+            decide(mut s, thread, .Trash)
+        }
     }
     assert s.threads[at].id == thread
 }
 
-/// Marks a conversation as read or unread, and keeps the count of its label right.
+/// Marks a conversation as read or unread, and keeps the counts right.
 priv fn mark(mut s: State, at: u64, is_unread: bool) {
     assert at < s.threads.len()
     if s.threads[at].is_unread == is_unread { return }
     s.threads[at].is_unread = is_unread
-    let .Some(label) = s.threads[at].label else { return }
+    decide(mut s, s.threads[at].id, if is_unread { .Unread } else { .Read })
+    if s.threads[at].place is .Inbox {
+        let count = s.unread_count
+        s.unread_count = if is_unread { count + 1 } else { count.saturating_sub(1) }
+    }
     for i in 0..s.labels.len() {
-        if s.labels[i].id != label { continue }
+        if !s.threads[at].labels.contains(s.labels[i].id) { continue }
         let count = s.labels[i].unread_count
         s.labels[i].unread_count = if is_unread { count + 1 } else { count.saturating_sub(1) }
     }
@@ -122,6 +188,9 @@ priv fn move_to(mut s: State, at: u64, place: core.mail.Place) {
     let thread = s.threads[at].id
     let was_at = place_of_selected(s, s.visible())
     let was_selected = s.selected == .Some(thread)
+    if s.threads[at].place is .Inbox && s.threads[at].is_unread {
+        s.unread_count = s.unread_count.saturating_sub(1)
+    }
     assert s.threads[at].place != .Trash || place is .Trash
     s.threads[at].place = place
     if s.reading is .Some(r) && r.thread == thread { s.reading = .None }
@@ -138,7 +207,7 @@ priv fn show(mut s: State, source: Source) {
     s.reading = .None
     if s.source == source { return }
     s.source = source
-    select_first(mut s)
+    start_list(mut s)
     assert s.source == source
     assert s.reading.is_none()
 }
@@ -147,8 +216,19 @@ priv fn pick(mut s: State, category: core.mail.Category) {
     s.reading = .None
     if s.category == category { return }
     s.category = category
-    select_first(mut s)
+    start_list(mut s)
     assert s.category == category
+    assert s.reading.is_none()
+}
+
+/// Shows what is known of the list already, and asks for the rest.
+priv fn start_list(mut s: State) {
+    s.count_max = core.mail.THREADS_PAGE_COUNT
+    s.has_more = false
+    select_first(mut s)
+    s.load = if s.selected.is_some() { .Ready } else { .Waiting }
+    ask_mail(mut s)
+    assert !s.outbox.is_empty()
     assert s.reading.is_none()
 }
 
@@ -202,7 +282,19 @@ pub fn open_link(mut s: State, address: str) {
 pub fn receive(mut s: State, move news: News) {
     assert s.is_sound()
     match move news {
-        .Mail { threads, labels } => take_mail(mut s, threads, labels)
+        .Mail(mail) => {
+            let is_wanted = mail.source == s.source && mail.category == s.category
+            // One that does not know the last decision would show it undone for a moment.
+            if is_wanted && mail.deed_number == s.deed_number { take_mail(mut s, move mail) }
+        }
+        .MailIsThere => s.load = .Ready
+        .Account { owner } => {
+            s.owner = owner
+            s.access = .SignedIn
+            s.status = ""
+        }
+        .SignedOut { client, why } => sign_out(mut s, client, why)
+        .Status { text } => s.status = text
         .Thread { visit, messages } => if visit == s.visit { take_thread(mut s, messages) }
         .ThreadFailed { visit } => if s.reading is .Some(r) && visit == s.visit {
             s.reading = .Some(Reading { load: .Failed, ..r.clone() })
@@ -211,12 +303,30 @@ pub fn receive(mut s: State, move news: News) {
     assert s.is_sound()
 }
 
+/// Nothing of the last account stays.
+priv fn sign_out(mut s: State, client: str, why: str) {
+    s.access = .SignedOut
+    if !client.is_empty() { s.client = client.clone() }
+    s.status = why.clone()
+    s.owner = Owner {}
+    s.is_leaving = false
+    s.reading = .None
+    s.selected = .None
+    s.threads = []
+    s.labels = []
+    s.unread_count = 0
+    s.source = .Mailbox { mailbox: .Inbox }
+    s.category = .Priority
+    s.load = .Waiting
+    assert s.is_sound()
+    assert s.visible().is_empty()
+}
+
 /// More than the limits comes in only by mistake, and the rest is left out.
-priv fn take_mail(
-    mut s: State,
-    move threads: Vec<core.mail.Thread>,
-    move labels: Vec<core.mail.Label>,
-) {
+priv fn take_mail(mut s: State, move mail: Mail) {
+    let Mail { threads, labels, unread_count, has_more, .. } = move mail
+    s.unread_count = unread_count
+    s.has_more = has_more
     threads.sort_by { a, b =>
         let later: u64 = b.minute
         let earlier: u64 = a.minute

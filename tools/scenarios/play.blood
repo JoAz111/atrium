@@ -14,6 +14,9 @@
 ///     mail copy       cmd+c, and writes down what was copied
 ///     mail down 150   two fingers on a trackpad, over that mail. Or `up`
 ///     mail type j     a key, while that mail has the keyboard
+///
+/// A script that starts with `account` has a real account at a pretended Google. See
+/// `account.blood`.
 namespace scenarios
 
 /// A script that asks for something that is not there, or a picture that changed.

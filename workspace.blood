@@ -1,8 +1,9 @@
 /// The email reader, and the tools that hold the repository to our rules and its known answers.
 Workspace {
     members: [
-        "app", "app/platform/hand", "app/platform/page", "core", "pretend", "reader", "sync",
-        "tools/check", "tools/goldens", "tools/pages", "tools/scenarios", "tools/simulation",
+        "app", "app/platform/consent", "app/platform/hand", "app/platform/page", "core", "gmail",
+        "pretend", "reader", "sync", "tools/check", "tools/goldens", "tools/pages",
+        "tools/scenarios", "tools/simulation",
     ]
     grants: [
         // The database file, and the time for its date functions.

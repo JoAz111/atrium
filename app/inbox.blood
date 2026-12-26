@@ -15,6 +15,7 @@ priv fn inbox(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
     v.col("inbox", ui.Box { w: .Fixed(width), h: .Fill }) { mut v =>
         inbox_head(mut v, desk, width)
         rule(mut v, "rule", desk.look.line)
+        if !desk.state.status.is_empty() { status(mut v, desk, width) }
         let shown = desk.state.visible()
         if shown.is_empty() {
             nothing(mut v, desk)
@@ -29,8 +30,37 @@ priv fn inbox(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
                 above = day
                 thread_row(mut v, desk, thread, width)
             }
+            if desk.state.has_more { older(mut v, desk, width) }
         }
     }
+}
+
+/// What is wrong at the moment, above the list.
+priv fn status(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let ground = v.style(ui.Style { bg: .Some(look.ground.under(look.hover).color()) })
+    v.row("status", ui.Box {
+        w: .Fixed(width),
+        h: .Fixed(32.0),
+        align: .Center,
+        pad: ui.Insets.xy(25.0, 0.0),
+        style: ground,
+    }) { mut v =>
+        line(mut v, "text", desk.state.status, width - 50.0, font(12.5), look.text_second)
+    }
+}
+
+priv fn older(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
+        color: .Some(look.text_second.color()),
+        radius: 6.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+    })
+    let text = if desk.state.load is .Waiting { "Loading…" } else { "Show older mail" }
+    v.button_box("older", text, .Fixed(width), .Fixed(app.look.ROW_HEIGHT), style, .ShowOlder)
 }
 
 priv fn nothing(mut v: ui.View<core.state.Msg>, desk: Desk) {
@@ -271,7 +301,8 @@ priv fn summary(
 }
 
 priv fn label_of(s: core.state.State, thread: core.mail.Thread) -> Option<core.mail.Label> {
-    let id = thread.label?
+    if thread.labels.is_empty() { return .None }
+    let id = thread.labels[0]
     for label in s.labels { if label.id == id { return .Some(label.clone()) } }
     .None
 }

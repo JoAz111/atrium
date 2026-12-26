@@ -1,0 +1,14 @@
+/// The page where someone says yes.
+namespace consent
+
+pub const NOTHING_YET: i64 = 0
+pub const CANCELLED: i64 = -1
+
+/// `consent.h` says more. Everything runs on the thread of the window.
+pub extern service Browser {
+    /// Opens `page` above a window of Blood. It ends at an address that starts with `scheme`.
+    /// Returns 0 where that cannot be done.
+    fn open(host: u64, page: [u8], scheme: [u8]) -> u32 = "atrium_consent_open"
+    /// The length of the address it ended at, or [[NOTHING_YET]], or [[CANCELLED]]. Says it once.
+    fn answer(mut address: [u8]) -> i64 = "atrium_consent_answer"
+}

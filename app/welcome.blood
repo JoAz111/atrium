@@ -1,0 +1,84 @@
+/// The window before there is an account in it.
+namespace app.view
+
+priv const FORM_WIDTH: f32 = 412.0
+priv const VIOLET: app.look.Ink = app.look.Ink { rgb: 0x6846d6 }
+priv const VIOLET_OVER: app.look.Ink = app.look.Ink { rgb: 0x7757e0 }
+priv const VIOLET_PRESSED: app.look.Ink = app.look.Ink { rgb: 0x5838c0 }
+priv const WHITE: app.look.Ink = app.look.Ink { rgb: 0xffffff }
+
+priv fn welcome(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let look = desk.look
+    let color: u32 = if look.is_dark { 0x19191d } else { 0xf9f9fc }
+    let ground = v.style(ui.Style { bg: .Some(app.look.Ink { rgb: color }.color()) })
+    v.col("welcome", ui.Box {
+        h: .Fill, align: .Center, justify: .Center, style: ground,
+    }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .SignIn)
+        v.col("form", ui.Box { w: .Fixed(FORM_WIDTH), align: .Center, gap: 22.0 }) { mut v =>
+            v.col("title", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
+                if desk.logo is .Some(id) { v.image("logo", ui.Size { w: 76.0, h: 76.0 }, id) }
+                let large = ink(mut v, font(28.0, app.look.BOLD), look.text)
+                v.text("name", "Add an account", large)
+                v.describe_heading()
+                let quiet = ink(mut v, font(14.0), look.text_second)
+                v.text("what", "Connect your mailbox to Atrium.", quiet)
+            }
+            client_field(mut v, desk)
+            if !desk.state.status.is_empty() {
+                let red = ink(mut v, font(13.0), look.error)
+                v.text("wrong", desk.state.status, red)
+            }
+            connect(mut v, desk)
+        }
+    }
+}
+
+/// Everyone brings their own app at Google, as in SwiftMail.
+priv fn client_field(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let look = desk.look
+    v.col("client", ui.Box { gap: 7.0 }) { mut v =>
+        let name = ink(mut v, font(13.0, app.look.SEMIBOLD), look.text)
+        v.text("name", "Google client ID", name)
+        // The example must not look like something that was typed.
+        let ink_now = if desk.state.client.is_empty() { look.faint } else { look.text }
+        let style = v.style(ui.Style {
+            font: font(13.0),
+            color: .Some(ink_now.color()),
+            bg: .Some(look.ground.color()),
+            border_w: 1.0,
+            border: .Some(look.line.color()),
+            radius: 9.0,
+        })
+        let spec = ui.FieldSpec { h: .Fixed(38.0), style }
+        let hint = "1234-abcd.apps.googleusercontent.com"
+        v.field("field", hint, desk.state.client, spec, { move text => .EditClient { text } })
+        let quiet = ink(mut v, font(12.0), look.text_muted)
+        v.text("how", "From Google Cloud, of the type iOS. It is not a secret.", quiet)
+    }
+}
+
+priv fn connect(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let is_busy = desk.state.access is .SigningIn
+    let can = !is_busy && core.state.is_client(desk.state.client)
+    let is_dark = desk.look.is_dark
+    let muted = app.look.Ink { rgb: if is_dark { 0xbfb9d2 } else { 0x685c87 } }
+    let inactive = app.look.Ink { rgb: if is_dark { 0x363144 } else { 0xe8e3f7 } }
+    let style = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        radius: 12.0,
+        bg: .Some(if can { VIOLET.color() } else { inactive.color() }),
+        hover_bg: .Some(if can { VIOLET_OVER.color() } else { inactive.color() }),
+        pressed_bg: .Some(if can { VIOLET_PRESSED.color() } else { inactive.color() }),
+    })
+    let text = if is_busy { "Connecting to Google…" } else { "Continue with Google" }
+    v.stack("connect", ui.Box { h: .Fixed(44.0) }) { mut v =>
+        v.button_box("hit", text, .Fill, .Fill, style, .SignIn)
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            let color = if can { WHITE } else { muted }
+            let words = ink(mut v, font(14.0, app.look.SEMIBOLD), color)
+            v.text("text", text, words)
+        }
+    }
+}

@@ -1,0 +1,194 @@
+/// The sign-in at Google: OAuth 2.0 with PKCE, so the app has no secret of its own. See
+/// https://developers.google.com/identity/protocols/oauth2/native-app.
+namespace app.live
+
+priv const AUTHORIZE: str = "https://accounts.google.com/o/oauth2/v2/auth"
+priv const TOKENS: str = "https://oauth2.googleapis.com/token"
+/// To read, sort and send mail, and to know whose it is.
+priv const SCOPES: str = "https://www.googleapis.com/auth/gmail.modify openid email profile"
+priv const CLIENT_END: str = ".apps.googleusercontent.com"
+/// A pass is not used in its last minute, as it could end on the way.
+priv const MARGIN_MS: u64 = 60_000
+
+/// What is kept in the vault. It has no [[std.Show]], so that it is never printed.
+@derive(Eq, std.Json)
+pub struct Grant {
+    pub client: str
+    pub name: str
+    pub address: str
+    pub refresh: str
+}
+
+/// One try. `verifier` proves later that whoever asked is the one who came back.
+@derive(Eq)
+pub struct Try { pub client: str, pub verifier: str, priv state: str }
+
+pub fn Try.start(client: str) -> Try needs { std.sys.Random } fails { std.os.Errno } {
+    assert core.state.is_client(client)
+    let t = Try {
+        client: client.clone(),
+        verifier: std.enc.base64_str(std.sys.Random.bytes(48)?, .UrlNoPad),
+        state: std.enc.base64_str(std.sys.Random.bytes(24)?, .UrlNoPad),
+    }
+    assert t.verifier.len() >= 43
+    assert t.verifier != t.state
+    t
+}
+
+/// `a=1&b=2`, for an address or a form.
+priv fn fields(all: [(str, str)]) -> str {
+    let out = ""
+    for (key, value) in all {
+        if !out.is_empty() { out.push("&") }
+        out.push(key)
+        out.push("=")
+        std.url.encode_component(mut out, value)
+    }
+    assert !out.is_empty()
+    assert !out.contains(" ")
+    out
+}
+
+/// Google leads back to an address with this in front, which only this app listens to.
+pub fn Try.scheme(t: Try) -> str {
+    assert t.client.ends_with(CLIENT_END)
+    "com.googleusercontent.apps.${t.client[0..t.client.len() - CLIENT_END.len()]}"
+}
+
+priv fn Try.way_back(t: Try) -> str { "${t.scheme()}:/oauth2redirect" }
+
+/// The page where the owner of the mail says yes.
+pub fn Try.page(t: Try) -> str {
+    let query = fields([
+        ("client_id", t.client.clone()),
+        ("response_type", "code"),
+        ("redirect_uri", t.way_back()),
+        ("scope", SCOPES),
+        ("state", t.state.clone()),
+        ("code_challenge_method", "S256"),
+        ("code_challenge", std.enc.base64_str(std.crypto.sha256(t.verifier), .UrlNoPad)),
+        ("access_type", "offline"),
+        // Without it, Google gives no lasting key to someone who said yes before.
+        ("prompt", "consent"),
+    ])
+    assert !query.contains(t.verifier)
+    "$AUTHORIZE?$query"
+}
+
+/// The code in the address that Google led back to. Nothing when it said no, or is not ours.
+pub fn Try.code(t: Try, address: str) -> Option<str> {
+    let halves = std.text.splitn(address, "?", 2)
+    if halves.len() != 2 || halves[0] != t.way_back() { return .None }
+    let query = halves[1].split("#")[0].clone()
+    let state = (try std.url.query_param(query, "state")).ok() ?? ""
+    if !std.crypto.ct_eq(state, t.state) { return .None }
+    let code = (try std.url.query_param(query, "code")).ok() ?? ""
+    if code.is_empty() { .None } else { .Some(code) }
+}
+
+@derive(std.Json)
+priv struct Tokens {
+    @std.Json(rename: "access_token")
+    pass: str = ""
+    @std.Json(rename: "refresh_token")
+    refresh: str = ""
+    @std.Json(rename: "expires_in")
+    seconds: u64 = 0
+    @std.Json(rename: "id_token")
+    id: str = ""
+    scope: str = ""
+    error: str = ""
+}
+
+/// Who signed in, as Google wrote it into the answer.
+@derive(std.Json) priv struct Claims { email: str = "", name: str = "" }
+
+priv fn ask_tokens(form: str) -> Tokens needs { gmail.Web } fails { sync.Trouble } {
+    assert !form.is_empty()
+    let sent = gmail.Request { url: TOKENS, method: .Post, body: form.clone() }
+    let answer = gmail.Web.ask([sent])[0].clone()
+    if answer.status == 0 || answer.status >= 500 { fail sync.Trouble.Unreachable }
+    let tokens = try { std.json.decode<Tokens>(answer.body)? } catch {
+        std.json.Bad { .. } => fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
+    }
+    if answer.status == 200 && !tokens.pass.is_empty() { return tokens }
+    if tokens.error == "invalid_grant" { fail sync.Trouble.SignIn }
+    fail sync.Trouble.Refused { why: "Google said ${tokens.error}" }
+}
+
+/// Turns the code into a key that lasts.
+pub fn exchange(
+    t: Try,
+    code: str,
+    now_ms: u64,
+) -> (Grant, Pass) needs { gmail.Web } fails { sync.Trouble } {
+    assert !code.is_empty()
+    let tokens = ask_tokens(fields([
+        ("client_id", t.client.clone()),
+        ("code", code.clone()),
+        ("code_verifier", t.verifier.clone()),
+        ("grant_type", "authorization_code"),
+        ("redirect_uri", t.way_back()),
+    ]))?
+    if !tokens.scope.contains("gmail.modify") {
+        fail sync.Trouble.Refused { why: "Google was not allowed to hand over the mail" }
+    }
+    let who = claims(tokens.id)
+    if tokens.refresh.is_empty() || !who.email.contains("@") {
+        fail sync.Trouble.Refused { why: "Google left out who signed in" }
+    }
+    let grant = Grant {
+        client: t.client.clone(),
+        name: if who.name.is_empty() { who.email.clone() } else { who.name.clone() },
+        address: std.text.ascii_lower_str(who.email),
+        refresh: tokens.refresh.clone(),
+    }
+    assert !grant.address.is_empty()
+    (grant, Pass { text: tokens.pass.clone(), until_ms: now_ms + tokens.seconds * 1_000 })
+}
+
+/// It came straight from Google over an encrypted line, so its signature has nothing to add.
+priv fn claims(id: str) -> Claims {
+    let parts = id.split(".")
+    if parts.len() != 3 { return Claims {} }
+    try {
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(parts[1]), .UrlNoPad)?
+        std.json.decode<Claims>(std.text.from_utf8_lossy(bytes))?
+    } catch {
+        std.Malformed { .. } => Claims {}
+        std.json.Bad { .. } => Claims {}
+    }
+}
+
+/// What Google wants to see with each request, and until when. Never printed, never stored.
+@derive(Eq) pub struct Pass { pub text: str = "", pub until_ms: u64 = 0 }
+
+/// What the threads know of the sign-in.
+@derive(Eq) pub struct Book { pub grant: Option<Grant> = .None, pub pass: Pass = Pass {} }
+
+pub layer gmail.Keys.Google(book: Mutex<Book>): gmail.Keys needs { gmail.Web, std.sys.Clock } {
+    fn pass() -> str fails { sync.Trouble } {
+        let now = now_ms()
+        let known = book.with { mut b => b.clone() }
+        let .Some(grant) = known.grant else { fail sync.Trouble.SignIn }
+        if !known.pass.text.is_empty() && now + MARGIN_MS < known.pass.until_ms {
+            return known.pass.text.clone()
+        }
+        let tokens = ask_tokens(fields([
+            ("client_id", grant.client.clone()),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", grant.refresh.clone()),
+        ]))?
+        let next = Pass { text: tokens.pass.clone(), until_ms: now + tokens.seconds * 1_000 }
+        book.with { mut b =>
+            // Somebody else may have signed in meanwhile.
+            if b.grant == .Some(grant) { b.pass = next.clone() }
+        }
+        tokens.pass.clone()
+    }
+    fn spoil(pass: str) {
+        book.with { mut b => if b.pass.text == pass { b.pass = Pass {} } }
+    }
+}
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }

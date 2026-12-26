@@ -15,7 +15,8 @@ priv const LIST_HEIGHT_MAX: f32 = 10_000_000.0
 priv const JUMP_WAIT_MS: i64 = 2_000
 
 priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.Msg>) {
-    let has_glass = desk.has_glass && desk.state.has_sidebar
+    let has_mail = !(desk.state.access is .SignedOut | .SigningIn)
+    let has_glass = desk.has_glass && desk.state.has_sidebar && has_mail
     let glass: f32 = if has_glass { app.look.SIDEBAR_WIDTH } else { 0.0 }
     sh.window_with(ui.app.MAIN, "Atrium", ui.app.WindowSpec {
         kind: .Standard {
@@ -36,9 +37,12 @@ pub fn turn(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
 ) -> bool needs { app.Outside, page.Engine, ui.WindowHost } {
+    desk.state.now = app.Outside.minute()
     for _ in 0..ROUNDS_COUNT_MAX {
         // Pictures go to the window, so nothing can be answered before it is there.
         if !r.is_open(ui.app.MAIN) { break }
+        app.Outside.hang_bell(r.window_handle(ui.app.MAIN))
+        if desk.state.access is .SignedOut && desk.logo.is_none() { hang_logo(mut desk, mut r) }
         if work(mut desk, mut r) { r.invalidate(ui.app.MAIN) }
         if desk.state.outbox.is_empty() { break }
     }
@@ -52,6 +56,18 @@ pub fn turn(
     if desk.state.selected != before { follow(desk.state, mut r) }
     if is_there { show_pages(mut desk, mut r) }
     is_there
+}
+
+priv fn hang_logo(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) needs { ui.WindowHost } {
+    let .Some(pixels) = app.logo.pixels(desk.look.is_dark) else { return }
+    let side = app.logo.SIDE
+    let _ = r.with_window(ui.app.MAIN) { mut window =>
+        desk.logo = .Some(window.upload_image(pixels, side, side))
+    }
+    r.invalidate(ui.app.MAIN)
 }
 
 /// Hands over what the state asked for, and takes in what came back. Returns whether anything did.

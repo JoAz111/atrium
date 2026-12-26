@@ -1,0 +1,137 @@
+/// Gmail's messages as the engine knows them. See the `Message` resource of the Gmail API.
+namespace gmail
+
+@derive(std.Json) priv struct Header { name: str = "", value: str = "" }
+@derive(std.Json) priv struct Content { data: str = "" }
+
+/// One part of a mail. Parts hold parts, to a depth that Google decides, so it reads flat.
+@derive(std.Json)
+priv struct Part {
+    @std.Json(rename: "mimeType")
+    kind: str = ""
+    filename: str = ""
+    headers: Vec<Header> = []
+    body: Content = Content {}
+    parts: Vec<Part> = []
+}
+
+@derive(std.Json)
+priv struct Raw {
+    id: str
+    @std.Json(rename: "threadId")
+    thread: str
+    @std.Json(rename: "labelIds")
+    labels: Vec<str> = []
+    snippet: str = ""
+    @std.Json(rename: "historyId")
+    history: str = "0"
+    @std.Json(rename: "internalDate")
+    sent: str = "0"
+    payload: Part = Part {}
+}
+
+@derive(std.Json) priv struct RawThread { messages: Vec<Raw> = [] }
+
+/// What Gmail says with labels and we say in other ways.
+priv const TABS: [(str, core.mail.Category); 4] = [
+    ("CATEGORY_SOCIAL", .Social),
+    ("CATEGORY_PROMOTIONS", .Promotions),
+    ("CATEGORY_UPDATES", .Updates),
+    ("CATEGORY_FORUMS", .Forums),
+]
+/// More parts than this in one mail are not looked at.
+priv const PARTS_COUNT_MAX: u64 = 500
+
+priv fn Part.header(part: Part, name: str) -> str {
+    assert !name.is_empty()
+    for h in part.headers {
+        if std.text.ascii_lower_str(h.name) == name { return h.value.clone() }
+    }
+    assert part.headers.len() < std.u32.MAX.to_u64()
+    ""
+}
+
+/// `value` of `text/html; charset=value`.
+priv fn parameter(header: str, name: str) -> str {
+    for piece in header.split(";") {
+        let halves = std.text.splitn(piece, "=", 2)
+        if halves.len() == 2 && std.text.ascii_lower_str(halves[0].trim()) == name {
+            return halves[1].trim().replace("\"", "")
+        }
+    }
+    assert !name.is_empty()
+    assert !name.contains("=")
+    ""
+}
+
+priv fn letter(raw: Raw) -> sync.Letter {
+    let p = raw.payload
+    let from = people(p.header("from"))
+    let sender = if from.is_empty() { Person { name: "", address: "" } } else { from[0].clone() }
+    let to = people(p.header("to"))
+    to.append_move(people(p.header("cc")))
+    let category = core.mail.Category.Priority
+    for tab in TABS { if raw.labels.contains(tab.0) { category = tab.1 } }
+    let version = std.num.parse_u64(raw.history) ?? 0
+    assert to.len() <= PEOPLE_COUNT_MAX * 2
+    assert !raw.id.is_empty()
+    sync.Letter {
+        remote: raw.id.clone(),
+        thread: raw.thread.clone(),
+        // A version of 0 means that none is known.
+        version: std.num.max(version, 1),
+        sent_ms: std.num.parse_u64(raw.sent) ?? 0,
+        sender: if sender.address.is_empty() { "Unknown" } else { sender.shown() },
+        address: sender.address.clone(),
+        recipients: std.text.join([person.shown() for person in to], ", "),
+        subject: decoded(p.header("subject")),
+        preview: html.decode_entities(raw.snippet),
+        category,
+        // Without its parts a mail only says that it is a mixture, which is how files travel.
+        has_files: std.text.ascii_lower_str(p.header("content-type")).contains("multipart/mixed"),
+        is_unread: raw.labels.contains("UNREAD"),
+        is_starred: raw.labels.contains("STARRED"),
+        boxes: [name.clone() for name in raw.labels if is_box(name)],
+    }
+}
+
+/// The labels that are places. The others say something about the message itself.
+priv fn is_box(name: str) -> bool {
+    match name {
+        "UNREAD" | "STARRED" | "IMPORTANT" | "CHAT" => false
+        _ => !name.starts_with("CATEGORY_") && !name.ends_with("_STAR")
+            && !name.ends_with("_CIRCLE")
+    }
+}
+
+/// The text of a mail: the last alternative that is HTML, or else what is plain. Files with a name
+/// are never the text.
+priv fn body(raw: Raw) -> sync.Body {
+    let found = sync.Body { html: "", text: "" }
+    let open: Vec<Part> = [raw.payload.clone()]
+    let count: u64 = 0
+    // Ends: each part is taken out once, and there are no more than `PARTS_COUNT_MAX`.
+    while !open.is_empty() && count < PARTS_COUNT_MAX {
+        count += 1
+        let .Some(part) = (try open.pop()).ok() else { break }
+        // The last in is the first out, and the first part has to be looked at first.
+        for i in 0..part.parts.len() { open.push(part.parts[part.parts.len() - 1 - i].clone()) }
+        if !part.filename.is_empty() || part.body.data.is_empty() { continue }
+        let kind = std.text.ascii_lower_str(part.kind)
+        if kind == "text/html" && found.html.is_empty() { found.html = content(part) }
+        if kind == "text/plain" && found.text.is_empty() { found.text = content(part) }
+    }
+    assert count <= PARTS_COUNT_MAX
+    assert count > 0
+    found
+}
+
+priv fn content(part: Part) -> str {
+    assert !part.body.data.is_empty()
+    assert part.filename.is_empty()
+    let data = part.body.data.replace("=", "")
+    let bytes = try { std.enc.base64_decode_vec(std.bytes.of_str(data), .UrlNoPad)? } catch {
+        std.Malformed { .. } => return ""
+    }
+    in_charset(bytes, parameter(part.header("content-type"), "charset"))
+}

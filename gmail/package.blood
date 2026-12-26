@@ -1,0 +1,12 @@
+/// Gmail as a `sync.Endpoint`: turns its questions into requests, and the answers into mail. It
+/// holds no state, and reaches the network only through [[gmail.Web]].
+Package {
+    name: "gmail"
+    version: "0.0.1"
+    caps: [.Clock]
+    deps: [
+        Dep { name: "core", caps: [] }
+        Dep { name: "html", source: .Blood }
+        Dep { name: "sync", caps: [.Clock] }
+    ]
+}

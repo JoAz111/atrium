@@ -1,8 +1,10 @@
 /// What a mailbox is made of.
 namespace core.mail
 
-/// As many conversations as are held at once. Older ones come a page at a time.
-pub const THREADS_COUNT_MAX: u64 = 150
+/// Older conversations come a page at a time.
+pub const THREADS_PAGE_COUNT: u64 = 150
+/// As many as are held at once.
+pub const THREADS_COUNT_MAX: u64 = 3_000
 pub const LABELS_COUNT_MAX: u64 = 500
 pub const MESSAGES_COUNT_MAX: u64 = 200
 
@@ -63,8 +65,11 @@ pub struct Thread {
     pub minute: core.day.Minute
     pub place: Place = .Inbox
     pub category: Category = .Priority
-    /// The [[Label]] with this id.
-    pub label: Option<u64> = .None
+    /// Whether a message of it was sent from here, or is still being written.
+    pub has_sent: bool = false
+    pub has_draft: bool = false
+    /// The ids of its [[Label]]s. The list shows the first one.
+    pub labels: Vec<u64> = []
     pub messages_count: u64 = 1
     pub is_unread: bool = false
     pub is_starred: bool = false
@@ -93,10 +98,11 @@ pub fn Mailbox.holds(mailbox: Mailbox, thread: Thread) -> bool {
     match mailbox {
         .Inbox => thread.place is .Inbox
         .Snoozed => thread.place is .Snoozed
-        .Sent => thread.place is .Sent
+        .Sent => thread.place is .Sent || (thread.has_sent && !(thread.place is .Trash | .Spam))
         .Starred => thread.is_starred && !(thread.place is .Trash | .Spam)
         .AllMail => !(thread.place is .Trash | .Spam | .Drafts)
         .Drafts => thread.place is .Drafts
+            || (thread.has_draft && !(thread.place is .Trash | .Spam))
         .Spam => thread.place is .Spam
         .Trash => thread.place is .Trash
     }

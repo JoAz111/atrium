@@ -1,0 +1,321 @@
+/// The questions of the engine, asked of Gmail.
+/// See https://developers.google.com/workspace/gmail/api.
+namespace gmail
+
+priv const SERVER: str = "https://gmail.googleapis.com/gmail/v1/users/me"
+/// What a list needs to know about a message.
+priv const SHORT: str = "format=metadata&metadataHeaders=From&metadataHeaders=To"
+priv const SHORT_MORE: str = "metadataHeaders=Cc&metadataHeaders=Subject"
+priv const SHORT_LAST: str = "metadataHeaders=Content-Type"
+priv const LIST_COUNT: u64 = 500
+
+@derive(std.Json) priv struct Color {
+    @std.Json(rename: "backgroundColor")
+    back: str = ""
+}
+@derive(std.Json)
+priv struct Label {
+    id: str
+    name: str = ""
+    @std.Json(rename: "type")
+    kind: str = ""
+    color: Color = Color {}
+}
+@derive(std.Json) priv struct Labels { labels: Vec<Label> = [] }
+
+@derive(std.Json)
+pub struct Profile {
+    @std.Json(rename: "emailAddress")
+    pub address: str
+    @std.Json(rename: "historyId")
+    pub history: str
+}
+
+@derive(std.Json) priv struct Named { id: str }
+@derive(std.Json)
+priv struct Listing {
+    messages: Vec<Named> = []
+    @std.Json(rename: "nextPageToken")
+    next: str = ""
+}
+
+@derive(std.Json) priv struct About { message: Named }
+@derive(std.Json)
+priv struct Event {
+    id: str
+    messages: Vec<Named> = []
+    @std.Json(rename: "messagesDeleted")
+    deleted: Vec<About> = []
+}
+@derive(std.Json)
+priv struct History {
+    history: Vec<Event> = []
+    @std.Json(rename: "nextPageToken")
+    next: str = ""
+    @std.Json(rename: "historyId")
+    at: str = ""
+}
+
+@derive(std.Json)
+priv struct Modify {
+    ids: Vec<str>
+    @std.Json(rename: "addLabelIds")
+    add: Vec<str>
+    @std.Json(rename: "removeLabelIds")
+    drop: Vec<str>
+}
+
+/// The grey of a label without a color of its own.
+priv const GREY: u32 = 0xc2c2c2
+
+/// Whose mailbox it is.
+pub fn profile() -> Profile needs { Keys, Web } fails { sync.Trouble } { get<Profile>("profile")? }
+
+priv fn role(name: str) -> core.replay.Role {
+    match name {
+        "INBOX" => .Inbox
+        "SENT" => .Sent
+        "DRAFT" => .Drafts
+        "SPAM" => .Spam
+        "TRASH" => .Trash
+        _ => .Custom
+    }
+}
+
+priv fn all_boxes() -> Vec<sync.RemoteBox> needs { Keys, Web } fails { sync.Trouble } {
+    let found = get<Labels>("labels")?.labels
+    let out = [
+        sync.RemoteBox {
+            remote: l.id.clone(),
+            role: role(l.id),
+            name: if l.name.is_empty() { l.id.clone() } else { l.name.clone() },
+            color: rgb(l.color.back),
+        }
+        for l in found if is_box(l.id) && !l.id.is_empty()
+    ]
+    assert out.len() <= found.len()
+    out
+}
+
+/// `#e66550` as a number.
+priv fn rgb(text: str) -> u32 {
+    if text.len() != 7 || !text.starts_with("#") { return GREY }
+    let color = std.num.parse_u64_radix(text[1..7], 16) ?? GREY.to_u64()
+    assert color <= 0xffffff
+    color.to_u32()
+}
+
+/// Where a stream goes on. First `list` and where the history stood before it, then `history` and
+/// where that goes on. `token` names the next page, if there is one.
+@derive(Eq, Show)
+priv struct Position { kind: str, at: str, token: str }
+
+priv fn Position.write(p: Position) -> str {
+    assert !p.at.is_empty()
+    assert !p.kind.contains(" ")
+    "${p.kind} ${p.at} ${p.token}"
+}
+
+priv fn Position.read(text: str) -> Position fails { sync.Trouble } {
+    let parts = std.text.splitn(text, " ", 3)
+    // Nothing that we wrote. Reading it all again mends that.
+    if parts.len() != 3 || parts[1].is_empty() { fail sync.Trouble.Expired }
+    assert !parts[0].is_empty()
+    Position { kind: parts[0].clone(), at: parts[1].clone(), token: parts[2].clone() }
+}
+
+priv fn page_of(token: str) -> str {
+    if token.is_empty() { return "" }
+    let out = "&pageToken="
+    std.url.encode_component(mut out, token)
+    assert out.len() > token.len()
+    assert !out.contains(" ")
+    out
+}
+
+priv fn pull_page(
+    text: str,
+) -> sync.Page needs { Keys, Web } fails { sync.Trouble } {
+    let p = if text.is_empty() {
+        // The history starts before the list does, so nothing falls between the two.
+        Position { kind: "list", at: profile()?.history, token: "" }
+    } else { Position.read(text)? }
+    let page = if p.kind == "list" { list_page(p)? } else { history_page(p)? }
+    assert !page.position.is_empty()
+    assert page.items.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    page
+}
+
+priv fn list_page(p: Position) -> sync.Page needs { Keys, Web } fails { sync.Trouble } {
+    let path = "messages?includeSpamTrash=true&maxResults=$LIST_COUNT${page_of(p.token)}"
+    let found = get<Listing>(path)?
+    let items = [sync.Item.Changed { remote: m.id.clone(), version: 1 } for m in found.messages]
+    items.truncate(sync.PAGE_ITEMS_COUNT_MAX)
+    let has_more = !found.next.is_empty()
+    let next = Position {
+        kind: if has_more { "list" } else { "history" },
+        at: p.at.clone(),
+        token: found.next.clone(),
+    }
+    assert found.messages.len() <= LIST_COUNT
+    sync.Page { items, position: next.write(), has_more }
+}
+
+priv fn history_page(p: Position) -> sync.Page needs { Keys, Web } fails { sync.Trouble } {
+    let path = "history?startHistoryId=${p.at}&maxResults=$HISTORY_COUNT${page_of(p.token)}"
+    let answers = ask([Request { url: "$SERVER/$path" }])?
+    // Google keeps the history for about a week.
+    if answers[0].status == 404 { fail sync.Trouble.Expired }
+    let found = read<History>(answers[0])?
+    let items = events(found.history)
+    let has_more = !found.next.is_empty()
+    let next = Position {
+        kind: "history",
+        at: if has_more || found.at.is_empty() { p.at.clone() } else { found.at.clone() },
+        token: found.next.clone(),
+    }
+    assert !next.at.is_empty()
+    sync.Page { items, position: next.write(), has_more }
+}
+
+/// One event can name many messages, so a page asks for fewer events than items fit.
+priv const HISTORY_COUNT: u64 = 100
+
+/// The last word on each message that something happened to.
+priv fn events(history: [Event]) -> Vec<sync.Item> {
+    let names: Vec<str> = []
+    let items: Vec<sync.Item> = []
+    for event in history {
+        let version = std.num.max(std.num.parse_u64(event.id) ?? 1, 1)
+        let gone = [about.message.id.clone() for about in event.deleted]
+        let all = [m.id.clone() for m in event.messages]
+        for name in gone { if !all.contains(name) { all.push(name.clone()) } }
+        for name in all {
+            let item = if gone.contains(name) { sync.Item.Gone { remote: name.clone() } } else {
+                sync.Item.Changed { remote: name.clone(), version }
+            }
+            match names.find_index({ n => n == name }) {
+                .Some(at) => items[at] = item
+                .None => if items.len() < sync.PAGE_ITEMS_COUNT_MAX {
+                    names.push(name.clone())
+                    items.push(item)
+                }
+            }
+        }
+    }
+    assert names.len() == items.len()
+    assert items.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    items
+}
+
+priv fn fetch_all(
+    remotes: [str],
+) -> Vec<sync.Answer> needs { Keys, Web } fails { sync.Trouble } {
+    let fields = "$SHORT&$SHORT_MORE&$SHORT_LAST"
+    let answers = ask([Request { url: "$SERVER/messages/$name?$fields" } for name in remotes])?
+    assert answers.len() == remotes.len()
+    let out: Vec<sync.Answer> = []
+    for i in 0..answers.len() {
+        if answers[i].status == 404 {
+            out.push(.Missing { remote: remotes[i].clone() })
+            continue
+        }
+        // Those that came are kept, and the rest is asked for again.
+        let raw = try { read<Raw>(answers[i])? } catch {
+            t => if out.is_empty() { fail t } else { break }
+        }
+        if raw.id == remotes[i] { out.push(.Letter(letter(raw))) }
+    }
+    assert out.len() <= remotes.len()
+    out
+}
+
+priv fn read_thread(
+    thread: str,
+) -> Vec<sync.FullLetter> needs { Keys, Web } fails { sync.Trouble } {
+    assert !thread.is_empty()
+    let raw = get<RawThread>("threads/$thread?format=full")?
+    let out = [sync.FullLetter { letter: letter(m), body: body(m) } for m in raw.messages]
+    assert out.len() == raw.messages.len()
+    out
+}
+
+priv fn change_all(
+    remotes: [str],
+    change: sync.RemoteChange,
+) -> Vec<sync.Verdict> needs { Keys, Web } fails { sync.Trouble } {
+    assert !remotes.is_empty()
+    let add: Vec<str> = []
+    let drop = change.drop.clone()
+    if change.add is .Some(box) { add.push(box.clone()) }
+    if change.is_unread is .Some(yes) { if yes { add.push("UNREAD") } else { drop.push("UNREAD") } }
+    if change.is_starred is .Some(yes) {
+        if yes { add.push("STARRED") } else { drop.push("STARRED") }
+    }
+    let body = std.json.encode(Modify {
+        ids: remotes.to_vec(), add: add.clone(), drop: drop.clone(),
+    })
+    let sent = Request { url: "$SERVER/messages/batchModify", method: .Post, body }
+    let answer = ask([sent])?[0].clone()
+    if answer.status >= 200 && answer.status < 300 { return [.Done for _ in remotes] }
+    // One that is gone spoils it for the others, so each is then asked for by itself.
+    if answer.status != 404 && answer.status != 400 { fail trouble(answer) }
+    if remotes.len() == 1 {
+        return [if answer.status == 404 { .Done } else { refusal(answer) }]
+    }
+    let verdicts: Vec<sync.Verdict> = []
+    let each = [
+        Request {
+            url: "$SERVER/messages/batchModify",
+            method: .Post,
+            body: std.json.encode(Modify {
+                ids: [name.clone()], add: add.clone(), drop: drop.clone(),
+            }),
+        }
+        for name in remotes
+    ]
+    for a in ask(each)? {
+        let is_done = a.status == 404 || (a.status >= 200 && a.status < 300)
+        verdicts.push(if is_done { .Done } else { refusal(a) })
+    }
+    assert verdicts.len() == remotes.len()
+    verdicts
+}
+
+/// A refusal is final. Everything else can be tried again.
+priv fn refusal(answer: Answer) -> sync.Verdict {
+    match trouble(answer) {
+        .Refused { why } => .Refused { why }
+        .Unreachable | .SlowDown { .. } | .SignIn | .Expired => .Later
+    }
+}
+
+pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
+    fn traits() -> sync.Traits {
+        // See "Usage limits" in the documentation of the Gmail API.
+        sync.Traits {
+            layout: .Labels,
+            units_per_minute: 6_000,
+            boxes_cost: 1,
+            pull_cost: 6,
+            fetch_cost: 20,
+            conversation_cost: 120,
+            apply_cost: 5,
+            fetch_count_max: 25,
+            apply_count_max: 100,
+        }
+    }
+    fn boxes() -> Vec<sync.RemoteBox> fails { sync.Trouble } { all_boxes()? }
+    fn pull(box: str, position: str) -> sync.Page fails { sync.Trouble } {
+        assert box.is_empty()
+        pull_page(position)?
+    }
+    fn fetch(remotes: [str]) -> Vec<sync.Answer> fails { sync.Trouble } { fetch_all(remotes)? }
+    fn conversation(thread: str) -> Vec<sync.FullLetter> fails { sync.Trouble } {
+        read_thread(thread)?
+    }
+    fn apply(
+        remotes: [str],
+        change: sync.RemoteChange,
+    ) -> Vec<sync.Verdict> fails { sync.Trouble } { change_all(remotes, change)? }
+}

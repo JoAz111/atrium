@@ -5,6 +5,10 @@ namespace app.demo
 /// Noon on Sunday, 20 December 2026. It never moves, so that every picture comes out the same.
 pub const NOW: u64 = 29_962_812
 
+/// Whose mail it is.
+priv const NAME: str = "Demo User"
+priv const ADDRESS: str = "demo@swiftmail.example"
+
 /// Where the pictures of the invented senders are.
 priv const PICTURES: str = "app/demo/avatars"
 priv const PICTURE_PIXELS_MAX: u64 = 512 * 512
@@ -31,7 +35,7 @@ priv fn thread(id: u64, seed: Seed) -> core.mail.Thread {
         minute: core.day.Minute(seed.minute),
         place: seed.place,
         category: seed.category,
-        label: if seed.label == 0 { .None } else { .Some(seed.label) },
+        labels: if seed.label == 0 { [] } else { [seed.label] },
         messages_count: seed.messages_count,
         is_unread: seed.is_unread,
         has_files: seed.has_files,
@@ -46,34 +50,49 @@ priv fn seed(id: u64) -> Option<Seed> {
     if at < OLDER.len() { .Some(OLDER[at].clone()) } else { .None }
 }
 
-priv fn all_mail() -> core.state.News {
+/// Everything at once. The window shows what belongs to the list that it asked for.
+priv fn all_mail(
+    source: core.state.Source,
+    category: core.mail.Category,
+    deed_number: u64,
+) -> core.state.News {
     let count = RECENT.len() + OLDER.len()
     let seeds = [(id, s) for id in 1..count + 1 if seed(id) is .Some(s)]
-    .Mail {
-        threads: [thread(id, s) for (id, s) in seeds],
+    let threads = [thread(id, s) for (id, s) in seeds]
+    .Mail(core.state.Mail {
+        source,
+        category,
+        unread_count: threads.filter({ t => t.is_unread && t.place is .Inbox }).len(),
+        deed_number,
+        threads,
         labels: [
             core.mail.Label { id: l.0, name: l.1.clone(), color: l.2, unread_count: l.3 }
             for l in LABELS
         ],
-    }
+    })
 }
 
-priv fn answer(effect: core.state.Effect) -> Option<core.state.News> {
+priv fn answer(effect: core.state.Effect) -> Vec<core.state.News> {
     match effect {
-        .LoadMail => .Some(all_mail())
-        .LoadThread { thread, visit } => match seed(thread) {
-            .Some(s) => .Some(.Thread { visit, messages: conversation(s) })
-            .None => .Some(.ThreadFailed { visit })
+        .LoadMail { source, category, deed_number, is_first, .. } => {
+            // Nothing is stored, so only the window knows what was decided since.
+            if !is_first { return [.MailIsThere] }
+            let owner = core.state.Owner { name: NAME, address: ADDRESS }
+            [.Account { owner }, all_mail(source, category, deed_number)]
         }
-        // An invented mail leads nowhere.
-        .OpenAddress { .. } | .Scroll { .. } => .None
+        .LoadThread { thread, visit } => match seed(thread) {
+            .Some(s) => [.Thread { visit, messages: conversation(s) }]
+            .None => [.ThreadFailed { visit }]
+        }
+        // An invented mail leads nowhere, and nobody has to sign in for it.
+        .OpenAddress { .. } | .Scroll { .. } | .Do { .. } | .SignIn { .. } | .SignOut => []
     }
 }
 
 /// The pictures of everyone who wrote. One that cannot be read is left out.
 priv fn pictures() -> Vec<app.Parcel> needs { std.sys.Fs } {
     let out: Vec<app.Parcel> = []
-    let known: Vec<str> = [app.view.DEMO_ADDRESS]
+    let known: Vec<str> = [ADDRESS]
     for id in 1..RECENT.len() + OLDER.len() + 1 {
         let .Some(s) = seed(id) else { continue }
         if !known.contains(s.address) { known.push(s.address) }
@@ -114,9 +133,13 @@ priv fn picture(address: str, path: str) -> Option<app.Parcel> needs { std.sys.F
 pub layer app.Outside.Demo(box: std.sync.Channel<app.Parcel>): app.Outside needs { std.sys.Fs } {
     fn ask(move effect: core.state.Effect) {
         // The pictures come with the mail.
-        if effect is .LoadMail { for p in move pictures() { let _ = box.try_send(move p) } }
-        if move answer(effect) is .Some(news) { let _ = box.try_send(.News(move news)) }
+        if effect is .LoadMail { is_first, .. } && is_first {
+            for p in move pictures() { let _ = box.try_send(move p) }
+        }
+        for news in move answer(effect) { let _ = box.try_send(.News(move news)) }
     }
+    fn minute() -> core.day.Minute { core.day.Minute(NOW) }
+    fn hang_bell(_window: u64) {}
     fn collect() -> Vec<app.Parcel> {
         let out: Vec<app.Parcel> = []
         for _ in 0..PARCELS_COUNT_MAX {

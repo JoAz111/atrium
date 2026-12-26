@@ -1,0 +1,99 @@
+/// What this package needs from the outside: requests, and a pass that Google accepts.
+namespace gmail
+
+@derive(Copy, Eq, Show) pub enum Method { Get, Post }
+
+/// It has no [[std.Show]], because it may hold a pass.
+@derive(Eq)
+pub struct Request {
+    pub url: str
+    pub method: Method = .Get
+    /// The access token, or empty.
+    pub pass: str = ""
+    /// JSON, or the fields of a form when there is no pass.
+    pub body: str = ""
+}
+
+@derive(Eq)
+pub struct Answer {
+    /// 0 when no answer came.
+    pub status: u64 = 0
+    pub body: str = ""
+    /// How long the server wants to be left alone.
+    pub wait_s: u64 = 0
+}
+
+pub shareable service Web {
+    /// One answer for each request, in the same order.
+    fn ask(requests: Vec<Request>) -> Vec<Answer>
+}
+
+/// Who may read the mailbox. A pass lasts an hour, and a new one is fetched when it is over.
+pub shareable service Keys {
+    fn pass() -> str fails { sync.Trouble }
+    /// Google did not take this one, so the next has to be new.
+    fn spoil(pass: str)
+}
+
+@derive(std.Json) priv struct Reason { reason: str = "" }
+@derive(std.Json)
+priv struct Fault { message: str = "", errors: Vec<Reason> = [] }
+@derive(std.Json) priv struct Failure { error: Fault }
+
+priv const SLOW: [str; 4] = [
+    "rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded",
+]
+priv const WHY_BYTES_MAX: u64 = 300
+
+/// What an answer without mail in it means. See "Resolve errors" in Gmail's documentation.
+pub fn trouble(answer: Answer) -> sync.Trouble {
+    assert answer.status < 200 || answer.status >= 300
+    let fault = try { std.json.decode<Failure>(answer.body)?.error } catch {
+        std.json.Bad { .. } => Fault {}
+    }
+    let is_slow = SLOW.any({ slow => fault.errors.any({ e => e.reason == slow }) })
+    if answer.status == 429 || is_slow { return .SlowDown { wait_ms: answer.wait_s * 1_000 } }
+    if answer.status == 401 { return .SignIn }
+    if answer.status == 0 || answer.status >= 500 { return .Unreachable }
+    let why = if fault.message.is_empty() { "Google said ${answer.status}" } else { fault.message }
+    let end = why.floor_char_boundary(std.num.min(why.len(), WHY_BYTES_MAX))
+    assert end <= WHY_BYTES_MAX
+    .Refused { why: why[0..end].clone() }
+}
+
+/// Asks with a pass. When Google does not take it, asks once more with a new one.
+priv fn ask(
+    requests: Vec<Request>,
+) -> Vec<Answer> needs { Keys, Web } fails { sync.Trouble } {
+    assert !requests.is_empty()
+    let answers = ask_once(requests)?
+    if answers.any({ a => a.status == 401 }) { answers = ask_once(requests)? }
+    assert answers.len() == requests.len()
+    answers
+}
+
+priv fn ask_once(
+    requests: Vec<Request>,
+) -> Vec<Answer> needs { Keys, Web } fails { sync.Trouble } {
+    let pass = Keys.pass()?
+    assert !pass.is_empty()
+    let answers = Web.ask([Request { pass: pass.clone(), ..r.clone() } for r in requests])
+    assert answers.len() == requests.len()
+    if answers.any({ a => a.status == 401 }) { Keys.spoil(pass) }
+    answers
+}
+
+/// Asks for one thing, and reads the answer.
+priv fn get<T: std.Json>(
+    path: str,
+) -> T needs { Keys, Web } fails { sync.Trouble } {
+    let answers = ask([Request { url: "$SERVER/$path" }])?
+    read<T>(answers[0])?
+}
+
+priv fn read<T: std.Json>(answer: Answer) -> T fails { sync.Trouble } {
+    if answer.status != 200 { fail trouble(answer) }
+    try { std.json.decode<T>(answer.body)? } catch {
+        std.json.Bad { .. } => fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
+    }
+}

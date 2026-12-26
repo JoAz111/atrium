@@ -1,0 +1,93 @@
+/// The thread that talks to the server. It does one step of the engine after another, and sleeps
+/// until the next one is due or somebody nudges it.
+namespace app.live
+
+/// Something that cannot wait for the next step.
+pub enum Nudge {
+    /// Somebody signed in, or still is after a start.
+    Start { address: str }
+    Stop
+    /// The text of this conversation is not here yet.
+    Open { thread: u64 }
+    /// There is something to tell the server.
+    Hurry
+}
+
+/// What comes after serving one account.
+priv enum After { Idle, Start { address: str }, Quit }
+
+priv const REST_MS_MAX: u64 = 30_000
+/// After the database failed, such as on a full disk.
+priv const BROKEN_MS: u64 = 5_000
+priv const NUDGES_COUNT_MAX: u64 = 1_024
+
+/// Runs until its channel is closed.
+pub fn pump(
+    nudges: std.sync.Channel<Nudge>,
+    orders: std.sync.Channel<Order>,
+) needs { sync.Endpoint, sql.Db, std.sys.Clock } {
+    let after = After.Idle
+    // Ends: when the window closes the channel.
+    loop {
+        after = match after {
+            .Quit => return
+            .Start { address } => serve(address, nudges, orders)
+            .Idle => match (try nudges.recv()).ok() {
+                .Some(.Start { address }) => After.Start { address }
+                .Some(_) => After.Idle
+                .None => return
+            }
+        }
+    }
+}
+
+/// Keeps the mail of `address` up to date until something else is to be done.
+priv fn serve(
+    address: str,
+    nudges: std.sync.Channel<Nudge>,
+    orders: std.sync.Channel<Order>,
+) -> After needs { sync.Endpoint, sql.Db, std.sys.Clock } {
+    let engine = try { sync.Engine.start(address, now_ms())? } catch {
+        e => {
+            let _ = orders.send(.Broken { why: "$e" })
+            return .Idle
+        }
+    }
+    let rest_ms: u64 = 0
+    // Ends: with `Stop` or another `Start`, or when the window closes the channel.
+    loop {
+        for _ in 0..NUDGES_COUNT_MAX {
+            match nudges.recv_timeout(rest_ms * 1_000_000) {
+                .Ok(.Start { address: next }) => return .Start { address: next }
+                .Ok(.Stop) => return .Idle
+                .Ok(.Open { thread }) => engine.open(thread)
+                .Ok(.Hurry) => {}
+                .Err(.Timeout) => break
+                .Err(.Closed) => return .Quit
+            }
+            // More may be waiting, and those are taken without sleeping.
+            rest_ms = 0
+        }
+        rest_ms = turn(mut engine, orders)
+        assert rest_ms <= REST_MS_MAX
+    }
+}
+
+/// Does one step, and returns how long to sleep after it.
+priv fn turn(
+    mut engine: sync.Engine,
+    orders: std.sync.Channel<Order>,
+) -> u64 needs { sync.Endpoint, sql.Db, std.sys.Clock } {
+    let report = try { sync.step(mut engine, now_ms())? } catch {
+        e => {
+            let _ = orders.send(.Broken { why: "$e" })
+            return BROKEN_MS
+        }
+    }
+    if !report.notices.is_empty() { let _ = orders.send(.Heard(report.notices.clone())) }
+    match report.next {
+        .Now => 0
+        .At { ms } => std.num.min(ms.saturating_sub(now_ms()), REST_MS_MAX)
+        .AfterSignIn => REST_MS_MAX
+    }
+}

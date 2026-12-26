@@ -4,10 +4,16 @@ Package {
     version: "0.0.1"
     entry: "app.main"
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
+    ffi: Ffi { symbols: ["blood_ui_post_event"] }
     deps: [
+        Dep { name: "consent", caps: [], allow_ffi: true }
         Dep { name: "core", caps: [] }
+        Dep { name: "gmail", caps: [.Clock] }
         Dep { name: "page", caps: [], allow_ffi: true }
         Dep { name: "reader", caps: [] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "sync", caps: [.Clock] }
         Dep {
             name: "ui"
             source: .Blood

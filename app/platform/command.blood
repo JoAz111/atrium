@@ -1,0 +1,46 @@
+/// Where files go, and how small programs of the system are asked.
+namespace app.platform
+
+pub fn command(program: str, move arguments: Vec<str>) -> std.sys.Command {
+    let out = std.sys.command(program)
+    for argument in arguments { std.sys.arg(mut out, argument) }
+    out
+}
+
+/// Runs a short program with `input` as its standard input, where other programs cannot look.
+/// Returns what it printed when it went well. The program has to end by itself.
+pub fn tell(c: std.sys.Command, input: str) -> Option<str> needs { std.sys.Process } {
+    let child = std.sys.spawn_io(c, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: false,
+    }) catch { std.sys.IoError { .. } => return .None }
+    if (try child.write_all(input)).is_err() {
+        child.abort()
+        return .None
+    }
+    child.close_stdin()
+    let .Some(out) = (try child.close()).ok() else { return .None }
+    if out.status is .Code { code } && code == 0 { .Some(out.stdout.clone()) } else { .None }
+}
+
+/// The folder for the mail of this user, or nothing when the system does not say.
+pub fn folder() -> Option<str> needs { std.sys.Env } {
+    match std.os.target() {
+        .MacOs => .Some("${std.sys.home_dir()?}/Library/Application Support/Atrium")
+        .Windows => .Some("${std.sys.Env.var_non_empty("LOCALAPPDATA")?}\\Atrium")
+        .Linux => {
+            let chosen = std.sys.Env.var_non_empty("XDG_DATA_HOME")
+            let above = chosen ?? "${std.sys.home_dir()?}/.local/share"
+            .Some("$above/atrium")
+        }
+        _ => .None
+    }
+}
+
+/// Sees to it that the folder is there, for this user alone.
+pub fn open_folder(path: str) -> bool needs { std.sys.Fs } {
+    let is_there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+    if is_there { return true }
+    let above = std.path.parent(path) ?? return false
+    if (try std.sys.Fs.make_dir_all(above)).is_err() { return false }
+    (try std.sys.Fs.create_dir_mode(path, 0o700)).is_ok()
+}

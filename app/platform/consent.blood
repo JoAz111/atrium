@@ -1,0 +1,32 @@
+/// The page where someone lets Atrium in, as a service that a scenario can answer by itself.
+namespace app.platform
+
+pub enum Consent { NotYet, Closed, Address { text: str } }
+
+pub service Asking {
+    /// Shows `page` above the window. It is over at an address that starts with `scheme`. Returns
+    /// whether this system can do that.
+    fn open(window: u64, page: str, scheme: str) -> bool
+    /// How it ended, once.
+    fn answer() -> Consent
+}
+
+/// Longer than any address that Google leads back to.
+priv const ADDRESS_BYTES_MAX: u64 = 8_192
+
+pub layer Asking.System: Asking needs { consent.Browser } {
+    fn open(window: u64, page: str, scheme: str) -> bool {
+        if window == 0 { return false }
+        consent.Browser.open(window, std.bytes.of_str(page), std.bytes.of_str(scheme)) != 0
+    }
+    fn answer() -> Consent {
+        let bytes = Vec.filled(ADDRESS_BYTES_MAX, 0u8)
+        let found = consent.Browser.answer(mut bytes)
+        if found == consent.NOTHING_YET { return .NotYet }
+        if found == consent.CANCELLED { return .Closed }
+        assert found > 0
+        assert found.to_u64() <= ADDRESS_BYTES_MAX
+        bytes.truncate(found.to_u64())
+        .Address { text: std.text.from_utf8_lossy(bytes) }
+    }
+}

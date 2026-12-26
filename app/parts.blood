@@ -16,6 +16,8 @@ pub struct Desk {
     /// Scenarios have a window that never comes onto the screen.
     pub is_hidden: bool = false
     portraits: Vec<Portrait> = []
+    /// Only a window without mail shows it.
+    pub logo: Option<ui.ImageId> = .None
 }
 
 /// More senders than this show their initials.
@@ -111,7 +113,7 @@ priv fn icon_button(
     key: str,
     face: Face,
     color: app.look.Ink,
-    msg: core.state.Msg,
+    move msg: core.state.Msg,
 ) {
     let hit = v.style(ui.Style {
         font: ui.Font.sized(0.0, 0),
