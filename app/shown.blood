@@ -1,0 +1,37 @@
+/// Moves the hours of the calendar to where the day is.
+namespace app.window
+
+/// Most days start later than this.
+priv const DAY_STARTS: u64 = 7 * 60
+/// So much of the day that is over stays in sight.
+priv const BEFORE_NOW: u64 = 2 * 60
+
+/// Changes whenever the hours come into sight, and each time that somebody asks for today.
+priv fn shown_day(s: core.state.State) -> Option<u64> {
+    if !(s.tab is .Calendar) || !(s.plan.span is .Day | .Week) { return .None }
+    .Some(s.plan.todays_count)
+}
+
+/// Starts in the morning, or with this hour when that would be out of sight.
+priv fn show_hours(mut desk: app.view.Desk, mut r: ui.app.Runner<ui.app.Main, core.state.Msg>) {
+    if !desk.wants_hours { return }
+    let id = app.view.hours_id()
+    let .Some(frame) = place_of(mut r, id) else {
+        // They come with the next picture, unless somebody went on.
+        desk.wants_hours = shown_day(desk.state).is_some()
+        return
+    }
+    desk.wants_hours = false
+    let top = app.view.hours_top(DAY_STARTS) - app.view.hours_top(0)
+    let (from, to) = desk.state.plan.extent()
+    let now = desk.state.now
+    if now >= from && now < to {
+        let minute = now % core.day.MINUTES
+        let has_room = app.view.hours_top(minute) < top + frame.h - app.view.HOUR_HEIGHT
+        if minute < DAY_STARTS || !has_room {
+            top = app.view.hours_top(minute.saturating_sub(BEFORE_NOW))
+        }
+    }
+    scroll(mut r, id, -LIST_HEIGHT_MAX)
+    scroll(mut r, id, top)
+}

@@ -1,0 +1,31 @@
+7 days from Sun, 20 Dec, room for 3
+  lane 1, day 1, 3 long: Trip that began before
+  lane 2, day 2, 1 long: Monday, whole
+  lane 2, day 3, 3 long: Two nights
+  lane 1, day 7, 1 long: Over the end of the week
+  lane 2, day 1, 1 long: Sunday only
+  lane 3, day 2, 1 long, hidden: Monday, first
+  lane 4, day 2, 1 long, hidden: Monday, second
+  lane 1, day 5, 1 long: Late, and only on its first day
+  missing: 0 2 0 0 0 0 0
+7 days from Sun, 20 Dec, room for 5
+  lane 1, day 1, 3 long: Trip that began before
+  lane 2, day 2, 1 long: Monday, whole
+  lane 2, day 3, 3 long: Two nights
+  lane 1, day 7, 1 long: Over the end of the week
+  lane 2, day 1, 1 long: Sunday only
+  lane 3, day 2, 1 long: Monday, first
+  lane 4, day 2, 1 long: Monday, second
+  lane 1, day 5, 1 long: Late, and only on its first day
+  missing: 0 0 0 0 0 0 0
+7 days from Sun, 27 Dec, room for 3
+  lane 1, day 1, 2 long: Over the end of the week
+  missing: 0 0 0 0 0 0 0
+Trip that began before: Thu, 17 Dec – Tue, 22 Dec · All day
+Sunday only: Sun, 20 Dec · 9:00 – 10:00
+Monday, whole: Mon, 21 Dec · All day
+Monday, first: Mon, 21 Dec · 9:00 – 10:00
+Monday, second: Mon, 21 Dec · 11:00 – 12:00
+Two nights: Tue, 22 Dec, 18:00 – Thu, 24 Dec, 9:00
+Late, and only on its first day: Thu, 24 Dec, 22:00 – Fri, 25 Dec, 2:00
+Over the end of the week: Sat, 26 Dec – Mon, 28 Dec · All day

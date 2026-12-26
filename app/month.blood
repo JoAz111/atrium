@@ -1,0 +1,108 @@
+/// A month in whole weeks. Days that belong to its neighbours step back.
+namespace app.view
+
+priv const WEEKDAYS_HEIGHT: f32 = 28.0
+priv const CELL_HEAD_HEIGHT: f32 = 30.0
+priv const CHIP_ROW_HEIGHT: f32 = 21.0
+
+priv fn month_page(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    events: Vec<core.calendar.Event>,
+    width: f32,
+    height: f32,
+) {
+    let look = desk.look
+    let days = desk.state.plan.days()
+    let weeks_count = days.len() / core.day.WEEK_DAYS_COUNT
+    assert weeks_count >= 5
+    let side = width / core.day.WEEK_DAYS_COUNT.to_f32()
+    let tall = (height - WEEKDAYS_HEIGHT) / weeks_count.to_f32()
+    v.row("weekdays", ui.Box { h: .Fixed(WEEKDAYS_HEIGHT), align: .Center }) { mut v =>
+        let style = v.style(ui.Style {
+            font: ui.Font.aligned(11.0, app.look.SEMIBOLD, .Center),
+            color: .Some(look.text_muted.color()),
+        })
+        for i in 0..core.day.WEEK_DAYS_COUNT {
+            let name = core.day.WEEKDAY_NAMES[core.day.date_of(days[i]).weekday][0..3]
+            v.text_box("name$i", name, .Fixed(side), .Hug, style)
+        }
+    }
+    for week in 0..weeks_count {
+        let from = week * core.day.WEEK_DAYS_COUNT
+        let shown = [days[from + i] for i in 0..core.day.WEEK_DAYS_COUNT]
+        v.stack("week$week", ui.Box { w: .Fixed(width), h: .Fixed(tall) }) { mut v =>
+            week_row(mut v, desk, events, shown, side, tall)
+        }
+    }
+}
+
+priv fn week_row(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    events: Vec<core.calendar.Event>,
+    days: Vec<core.day.Minute>,
+    side: f32,
+    tall: f32,
+) {
+    assert days.len() == core.day.WEEK_DAYS_COUNT
+    v.row("cells", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..days.len() { cell(mut v, desk, i, days[i], side) }
+    }
+    let bars = core.calendar.bars(events, days[0], days.len(), true)
+    let room = std.num.max(((tall - CELL_HEAD_HEIGHT) / CHIP_ROW_HEIGHT).to_u64(), 1)
+    let lanes = core.calendar.lanes_shown(bars, room)
+    for b in bars {
+        if b.lane >= lanes { continue }
+        let e = events[b.event]
+        let r = bar_place(b, 2.0, side, CHIP_ROW_HEIGHT)
+        let at = ui.Rect { y: r.y + CELL_HEAD_HEIGHT, ..r }
+        place(mut v, "bar${e.id}", at) { mut v => chip_row(mut v, desk, e, r.w) }
+    }
+    for i in 0..days.len() {
+        let count = core.calendar.missing(bars, i, lanes)
+        if count == 0 { continue }
+        let r = ui.Rect {
+            x: i.to_f32() * side + 3.0,
+            y: CELL_HEAD_HEIGHT + lanes.to_f32() * CHIP_ROW_HEIGHT,
+            w: side - 6.0,
+            h: CHIP_ROW_HEIGHT - 2.0,
+        }
+        place(mut v, "more$i", r) { mut v => more_there(mut v, desk.look, count, days[i], r.w) }
+    }
+}
+
+/// The ground of a day, with its number. A click goes to the day.
+priv fn cell(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    at: u64,
+    day: core.day.Minute,
+    side: f32,
+) {
+    let look = desk.look
+    let date = core.day.date_of(day)
+    let is_today = day == core.day.midnight(desk.state.now)
+    let is_near = date.month != core.day.date_of(desk.state.plan.day).month
+    let is_weekend = date.weekday == 0 || date.weekday == 6
+    let shade = if is_weekend { look.weekend_shade } else { look.ground }
+    let style = v.style(ui.Style { bg: .Some(shade.color()) })
+    let thin = v.style(ui.Style { bg: .Some(look.line_row.veil(look.ground).color()) })
+    v.stack("cell$at", ui.Box { w: .Fixed(side), h: .Fill, style }) { mut v =>
+        v.on_click(turn(.ShowDay { day }))
+        v.rect("above", ui.Box { h: .Fixed(1.0), style: thin })
+        if at > 0 { v.rect("left", ui.Box { w: .Fixed(1.0), h: .Fill, style: thin }) }
+        v.row("head", ui.Box {
+            h: .Fixed(CELL_HEAD_HEIGHT), align: .Center, justify: .Center,
+        }) { mut v =>
+            if is_today {
+                return day_number(mut v, look, date.day, true, 24.0, font(13.0, app.look.SEMIBOLD))
+            }
+            let color = if is_near { look.aside() } else { look.text }
+            // The first of a month says which one starts.
+            let text = if date.day == 1 { "1 ${core.day.month_name(day)}" } else { "${date.day}" }
+            let number = ink(mut v, font(13.0, app.look.MEDIUM), color)
+            v.text("number", text, number)
+        }
+    }
+}

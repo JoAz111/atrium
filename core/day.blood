@@ -54,6 +54,14 @@ pub fn long_day(minute: Minute) -> str {
     "${WEEKDAYS[date.weekday]}, ${date.day} ${MONTHS[date.month - 1]}"
 }
 
+/// `Dec`.
+pub fn month_name(minute: Minute) -> str {
+    let month = date_of(minute).month
+    assert month >= 1
+    assert month <= MONTHS.len()
+    MONTHS[month - 1].clone()
+}
+
 /// `20 Dec`, or `20 Dec 2024` when that is not this year.
 pub fn short_day(minute: Minute, now: Minute) -> str {
     let date = date_of(minute)

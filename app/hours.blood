@@ -1,0 +1,285 @@
+/// Days beside each other, with the hours from top to bottom.
+namespace app.view
+
+priv const GUTTER_WIDTH: f32 = 68.0
+pub const HOUR_HEIGHT: f32 = 68.0
+priv const HOURS_COUNT: u64 = 24
+priv const DAY_HEAD_HEIGHT: f32 = 46.0
+priv const LANE_HEIGHT: f32 = 24.0
+/// More whole days than this are counted instead.
+priv const LANES_COUNT_MAX: u64 = 4
+/// Room above midnight, so that its name can be read.
+priv const HOURS_TOP: f32 = 12.0
+/// The window can hold so many. A day by itself has room for more.
+priv const DAY_BLOCKS_COUNT_MAX: u64 = 40
+priv const ONLY_DAY_BLOCKS_COUNT_MAX: u64 = 280
+/// The name of an hour gives way to that of this minute when they are closer than this.
+priv const HOUR_NAME_MINUTES: u64 = 13
+
+pub fn hours_id() -> ui.Id { calendar_id().child("hours") }
+
+/// How far down a minute of the day is.
+pub fn hours_top(minute: u64) -> f32 { HOURS_TOP + minute.to_f32() * HOUR_HEIGHT / 60.0 }
+
+priv fn hours_page(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    events: Vec<core.calendar.Event>,
+    width: f32,
+) {
+    let days = desk.state.plan.days()
+    let side = (width - GUTTER_WIDTH) / days.len().to_f32()
+    assert side > 0.0
+    let (blocks_max, blocks) = (
+        if days.len() == 1 { ONLY_DAY_BLOCKS_COUNT_MAX } else { DAY_BLOCKS_COUNT_MAX },
+        [core.calendar.blocks(events, day) for day in days],
+    )
+    let unseen = [b.len() - std.num.min(b.len(), blocks_max) for b in blocks]
+    day_heads(mut v, desk, days, side)
+    whole_days(mut v, desk, events, days, unseen, side)
+    rule(mut v, "below", desk.look.line)
+    let height = HOURS_TOP * 2.0 + HOURS_COUNT.to_f32() * HOUR_HEIGHT
+    v.scroll("hours", ui.Box { h: .Fill }) { mut v =>
+        v.stack("grid", ui.Box { w: .Fixed(width), h: .Fixed(height) }) { mut v =>
+            grid(mut v, desk, days, side, width)
+            for i in 0..days.len() {
+                let left = GUTTER_WIDTH + i.to_f32() * side
+                for at in 0..std.num.min(blocks[i].len(), blocks_max) {
+                    let b = blocks[i][at]
+                    let r = block_place(b, left, side)
+                    let e = events[b.event]
+                    // An event that goes on after midnight is there on both days.
+                    place(mut v, "event$i.${e.id}", r) { mut v => block(mut v, desk, e, r.w, r.h) }
+                }
+            }
+            this_minute(mut v, desk, days, side)
+        }
+    }
+}
+
+priv fn block_place(b: core.calendar.Block, left: f32, side: f32) -> ui.Rect {
+    assert b.lanes_count > 0
+    let width = (side - 6.0) / b.lanes_count.to_f32()
+    let height = (b.bottom - b.top).to_f32() * HOUR_HEIGHT / 60.0 - 2.0
+    ui.Rect {
+        x: left + 1.0 + b.lane.to_f32() * width,
+        y: hours_top(b.top) + 1.0,
+        w: std.num.max(width - 2.0, 4.0),
+        h: height,
+    }
+}
+
+/// Today in red, as everywhere in the calendar.
+priv fn day_heads(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    days: Vec<core.day.Minute>,
+    side: f32,
+) {
+    let look = desk.look
+    let today = core.day.midnight(desk.state.now)
+    v.row("days", ui.Box { h: .Fixed(DAY_HEAD_HEIGHT), align: .Center }) { mut v =>
+        v.row("zone", ui.Box {
+            w: .Fixed(GUTTER_WIDTH), justify: .End, pad: spread(0.0, 0.0, 10.0, 0.0),
+        }) { mut v =>
+            line(mut v, "text", desk.zone, GUTTER_WIDTH - 12.0, font(11.0), look.text_muted)
+        }
+        for i in 0..days.len() {
+            let date = core.day.date_of(days[i])
+            let is_today = days[i] == today
+            let hit = v.style(ui.Style {
+                radius: 8.0,
+                bg: .Some(ui.Color.clear()),
+                hover_bg: .Some(look.ground.under(look.hover).color()),
+            })
+            v.row_ix(i, ui.Box {
+                w: .Fixed(side),
+                h: .Fixed(36.0),
+                align: .Center,
+                justify: .Center,
+                gap: 7.0,
+                style: hit,
+            }) { mut v =>
+                v.on_click(turn(.ShowDay { day: days[i] }))
+                let color = if is_today { look.today } else { look.text_muted }
+                let name = ink(mut v, font(13.0, app.look.MEDIUM), color)
+                let letters: u64 = if side < 64.0 { 1 } else { 3 }
+                v.text("name", core.day.WEEKDAY_NAMES[date.weekday][0..letters], name)
+                day_number(mut v, look, date.day, is_today, 28.0, font(16.0, app.look.SEMIBOLD))
+            }
+        }
+    }
+}
+
+/// The number of a day, on a red spot when it is today.
+priv fn day_number(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    day: u64,
+    is_today: bool,
+    side: f32,
+    f: ui.Font,
+) {
+    let spot = v.style(ui.Style {
+        corners: .Circle,
+        bg: .Some(if is_today { look.today_ground.color() } else { ui.Color.clear() }),
+    })
+    let color = if is_today { app.look.Ink { rgb: 0xffffff } } else { look.text }
+    let wide = if is_today { ui.Sizing.Fixed { pt: side } } else { ui.Sizing.Hug }
+    v.row("number", ui.Box {
+        w: wide, h: .Fixed(side), align: .Center, justify: .Center, style: spot,
+    }) { mut v =>
+        let style = ink(mut v, f, color)
+        v.text("text", "$day", style)
+    }
+}
+
+priv fn whole_days(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    events: Vec<core.calendar.Event>,
+    days: Vec<core.day.Minute>,
+    unseen: Vec<u64>,
+    side: f32,
+) {
+    let look = desk.look
+    let bars = core.calendar.bars(events, days[0], days.len(), false)
+    let lanes = core.calendar.lanes_shown(bars, LANES_COUNT_MAX)
+    let used: u64 = 1
+    for b in bars { used = std.num.max(used, std.num.min(b.lane + 1, LANES_COUNT_MAX)) }
+    if unseen.any({ count => count > 0 }) { used = LANES_COUNT_MAX }
+    v.stack("whole", ui.Box { h: .Fixed(used.to_f32() * LANE_HEIGHT + 6.0) }) { mut v =>
+        place(mut v, "name", ui.Rect { x: 0.0, y: 0.0, w: GUTTER_WIDTH - 10.0, h: LANE_HEIGHT }) {
+            mut v => v.row("row", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
+                let quiet = ink(mut v, font(11.0), look.text_muted)
+                v.text("text", "All day", quiet)
+            }
+        }
+        for b in bars {
+            if b.lane >= lanes { continue }
+            let r = bar_place(b, GUTTER_WIDTH, side, LANE_HEIGHT)
+            let e = events[b.event]
+            place(mut v, "bar${e.id}", r) { mut v => chip_row(mut v, desk, e, r.w) }
+        }
+        for i in 0..days.len() {
+            let count = core.calendar.missing(bars, i, lanes) + unseen[i]
+            if count == 0 { continue }
+            let r = ui.Rect {
+                x: GUTTER_WIDTH + i.to_f32() * side + 2.0,
+                y: (used - 1).to_f32() * LANE_HEIGHT,
+                w: side - 6.0,
+                h: LANE_HEIGHT - 2.0,
+            }
+            place(mut v, "more$i", r) { mut v => more_there(mut v, look, count, days[i], r.w) }
+        }
+    }
+}
+
+/// Where a bar stands in rows of `height`, the first of which starts at the top.
+priv fn bar_place(b: core.calendar.Bar, left: f32, side: f32, height: f32) -> ui.Rect {
+    assert b.days_count > 0
+    ui.Rect {
+        x: left + b.from.to_f32() * side + 1.0,
+        y: b.lane.to_f32() * height,
+        w: b.days_count.to_f32() * side - 6.0,
+        h: height - 2.0,
+    }
+}
+
+/// Goes to the day, which has room for what is missing here.
+priv fn more_there(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    count: u64,
+    day: core.day.Minute,
+    width: f32,
+) {
+    let style = v.style(ui.Style {
+        font: font(11.0, app.look.MEDIUM),
+        color: .Some(look.text_muted.color()),
+        radius: 5.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+    })
+    v.button_box("hit", "+$count more", .Fixed(width), .Fill, style, turn(.ShowDay { day }))
+}
+
+/// What lies under the events: today and the weekend, the hours, and the lines between them.
+priv fn grid(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    days: Vec<core.day.Minute>,
+    side: f32,
+    width: f32,
+) {
+    let look = desk.look
+    let now = desk.state.now
+    let today = core.day.midnight(now)
+    let has_today = days.any({ day => day == today })
+    let thin = v.style(ui.Style { bg: .Some(look.line_row.veil(look.ground).color()) })
+    v.row("columns", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("gutter", .Fixed(GUTTER_WIDTH), .Fill)
+        for i in 0..days.len() {
+            let weekday = core.day.date_of(days[i]).weekday
+            let shade = if days[i] == today && days.len() > 1 { look.today_shade } else {
+                if weekday == 0 || weekday == 6 { look.weekend_shade } else { look.ground }
+            }
+            let fill = v.style(ui.Style { bg: .Some(shade.color()) })
+            v.row_ix(i, ui.Box { w: .Fixed(side), h: .Fill, style: fill }) { mut v =>
+                v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: thin })
+            }
+        }
+    }
+    let quiet = v.style(ui.Style {
+        font: ui.Font.aligned(11.0, app.look.REGULAR, .Right),
+        color: .Some(look.text_muted.color()),
+    })
+    for hour in 0..HOURS_COUNT + 1 {
+        let minute = hour * 60
+        let top = hours_top(minute)
+        let left = GUTTER_WIDTH - 5.0
+        let line_at = ui.Rect { x: left, y: top, w: width - left, h: 1.0 }
+        place(mut v, "line$hour", line_at) { mut v =>
+            v.rect("line", ui.Box { h: .Fill, style: thin })
+        }
+        let since = now - today
+        let apart = if since > minute { since - minute } else { minute - since }
+        if hour == HOURS_COUNT || (has_today && apart < HOUR_NAME_MINUTES) { continue }
+        let name_at = ui.Rect { x: 0.0, y: top - 7.0, w: GUTTER_WIDTH - 10.0, h: 14.0 }
+        place(mut v, "hour$hour", name_at) { mut v =>
+            v.text_box("name", core.day.time(core.day.Minute(minute)), .Fill, .Hug, quiet)
+        }
+    }
+}
+
+/// A red line across today, with the time beside it.
+priv fn this_minute(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    days: Vec<core.day.Minute>,
+    side: f32,
+) {
+    let look = desk.look
+    let now = desk.state.now
+    let today = core.day.midnight(now)
+    let top = hours_top(now - today)
+    for i in 0..days.len() {
+        if days[i] != today { continue }
+        let left = GUTTER_WIDTH + i.to_f32() * side
+        let red = v.style(ui.Style { bg: .Some(look.today.color()) })
+        let spot = v.style(ui.Style { corners: .Circle, bg: .Some(look.today.color()) })
+        let name = v.style(ui.Style {
+            font: ui.Font.aligned(11.0, app.look.SEMIBOLD, .Right),
+            color: .Some(look.today.color()),
+        })
+        place(mut v, "now", ui.Rect { x: 0.0, y: top - 7.0, w: GUTTER_WIDTH - 10.0, h: 14.0 }) {
+            mut v => v.text_box("text", core.day.time(now), .Fill, .Hug, name)
+        }
+        place(mut v, "line", ui.Rect { x: left, y: top - 0.5, w: side, h: 1.5 }) { mut v =>
+            v.rect("line", ui.Box { h: .Fill, style: red })
+        }
+        place(mut v, "spot", ui.Rect { x: left - 3.5, y: top - 3.5, w: 8.0, h: 8.0 }) { mut v =>
+            v.rect("spot", ui.Box { h: .Fill, style: spot })
+        }
+    }
+}

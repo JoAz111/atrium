@@ -1,0 +1,126 @@
+/// Invented calendars, and a week that looks like somebody's.
+namespace app.demo
+
+/// The number of the calendar, its account, its name, its color, and whether it can be changed.
+priv const CALENDARS: [(u64, str, str, u32, bool); 6] = [
+    (1, ADDRESS, "Studio", 0x5b8bd6, true),
+    (2, ADDRESS, "Holidays", 0xd9a441, false),
+    (3, ADDRESS, "Team", 0x9b7fd1, true),
+    (4, "ada.home@example.com", "Personal", 0x57ad86, true),
+    (5, "ada.home@example.com", "Family", 0xcf6f86, true),
+    (6, "ada.home@example.com", "Birthdays", 0xd9a441, false),
+]
+
+/// The days after the Sunday that it is, the calendar, the title, and from when to when in minutes.
+/// Whole days have no minutes, and then the last number counts them.
+priv const WEEK: [(u64, u64, str, u64, u64); 27] = [
+    (0, 4, "Long run", 600, 675),
+    (0, 5, "Lunch at Mom’s", 780, 870),
+    (0, 4, "Call with Priya", 960, 990),
+    (1, 1, "Weekly planning", 540, 600),
+    (1, 1, "Design review", 780, 885),
+    (1, 3, "Team sync", 900, 945),
+    (2, 4, "Swim", 480, 540),
+    (2, 1, "Prototype", 600, 690),
+    (2, 3, "Roadmap", 840, 915),
+    (3, 1, "Deep work", 540, 660),
+    (3, 3, "One to one", 600, 660),
+    (3, 4, "Lunch with Jonah", 720, 780),
+    (3, 5, "Piano lesson", 900, 975),
+    (4, 3, "Standup", 540, 585),
+    (4, 1, "Client review", 780, 870),
+    (4, 4, "Dentist", 960, 1_020),
+    (4, 5, "Christmas Eve", 0, 1),
+    (5, 2, "Christmas Day", 0, 1),
+    (6, 2, "Boxing Day", 0, 1),
+    (6, 5, "Coastal walk", 600, 750),
+    (8, 1, "Year in review", 600, 690),
+    (9, 6, "Sophie Laurent", 0, 1),
+    (11, 4, "Dinner with friends", 1_170, 1_470),
+    (12, 2, "New Year’s Day", 0, 1),
+    (15, 1, "Weekly planning", 540, 600),
+    (16, 5, "Trip to Lisbon", 0, 4),
+    (22, 3, "Roadmap", 840, 915),
+]
+
+/// These come back every week.
+priv const REPEATED: [str; 4] = ["Weekly planning", "Team sync", "Standup", "Piano lesson"]
+priv const MEETING: str = "https://meet.example.com/design-review"
+priv const NOTES: str = r##"<p>Bring the last round of comments. We go through these first:</p>
+<ul><li>Empty places</li><li>The <b>calendar</b></li></ul>
+<p><a href="https://example.com/board">The board</a></p>"##
+
+/// What is between two midnights, without the calendars in `hidden`.
+priv fn known(from: core.day.Minute, to: core.day.Minute, hidden: Vec<u64>) -> core.state.Known {
+    assert from <= to
+    let all = [happening(i) for i in 0..WEEK.len() if !hidden.contains(WEEK[i].1)]
+    all.sort_by_key({ e => e.start + 0 })
+    let events = [e.clone() for e in all if e.start < to && e.end > from]
+    let midnight = core.day.midnight(core.day.Minute(NOW)) + core.day.MINUTES
+    let coming = [e.clone() for e in all if e.start < midnight && e.end > NOW]
+    let sources = [
+        core.calendar.Source {
+            id: c.0,
+            account: c.1.clone(),
+            name: c.2.clone(),
+            color: c.3,
+            is_primary: c.0 == 1 || c.0 == 4,
+            is_writable: c.4,
+            is_shown: !hidden.contains(c.0),
+        }
+        for c in CALENDARS
+    ]
+    core.state.Known { from, to, sources, events, coming }
+}
+
+priv fn happening(at: u64) -> core.calendar.Event {
+    assert at < WEEK.len()
+    let (day, source, title, from, to) = WEEK[at]
+    let midnight = core.day.shift(core.day.midnight(core.day.Minute(NOW)), day.to_i64())
+    let is_all_day = from == 0
+    let end = if is_all_day { to * core.day.MINUTES } else { to }
+    let e = core.calendar.Event {
+        id: at + 1,
+        source,
+        title: title.clone(),
+        start: core.day.Minute(midnight + from),
+        end: core.day.Minute(midnight + end),
+        is_all_day,
+        is_repeated: REPEATED.any({ r => r == title }),
+        is_editable: CALENDARS[source - 1].4,
+    }
+    assert e.start < e.end
+    if title != "Design review" { return e }
+    core.calendar.Event {
+        place: "Room 4, second floor",
+        has_meeting: true,
+        reply: .Some(.Yes),
+        is_editable: false,
+        ..e
+    }
+}
+
+priv fn details(event: u64) -> core.calendar.Details {
+    assert event > 0
+    assert event <= WEEK.len()
+    if WEEK[event - 1].2 != "Design review" {
+        return core.calendar.Details { event, notes: reader.from_text("") }
+    }
+    let replies: [core.calendar.Reply; 3] = [.Yes, .Maybe, .Waiting]
+    let guests = [
+        core.calendar.Guest {
+            name: PEOPLE[i].0.clone(),
+            address: PEOPLE[i].1.clone(),
+            reply: replies[i % replies.len()],
+            is_host: i == 0,
+        }
+        for i in 0..PEOPLE.len()
+    ]
+    core.calendar.Details {
+        event,
+        notes: reader.from_note(NOTES),
+        guests,
+        meeting: MEETING,
+        page: "https://calendar.example.com/design-review",
+    }
+}

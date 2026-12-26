@@ -1,0 +1,94 @@
+/// Samples of calendars. A line `month 2026-02-14 1` lays out that month, with weeks that start on
+/// that weekday. `row 2026-12-20 7 3` lays out so many days with room for so many events in each.
+/// `day 2026-12-20` takes the events below it, which are lines like
+/// `2026-12-20 9:00 > 2026-12-20 10:30 | Title`, or without the hours for whole days.
+namespace goldens
+
+priv fn describe_calendar(text: str) -> str {
+    let out = ""
+    let lines = [line.trim().clone() for line in text.lines() if !line.trim().is_empty()]
+    let events = [read_event(line) for line in lines if line.contains(" > ")]
+    for line in lines {
+        let words = line.split(" ")
+        if words[0] == "month" { out.push(describe_month(read_day(words[1]), number(words[2]))) }
+        if words[0] == "row" {
+            out.push(describe_row(events, read_day(words[1]), number(words[2]), number(words[3])))
+        }
+        if words[0] == "day" { out.push(describe_day(events, read_day(words[1]))) }
+    }
+    for e in events { out.push("${e.name()}: ${core.calendar.when(e, read_day("2026-12-20"))}\n") }
+    out
+}
+
+priv fn number(text: str) -> u64 { std.num.parse_u64(text) ?? 0 }
+
+priv fn read_day(text: str) -> core.day.Minute {
+    let parts = text.split("-")
+    core.day.start_of(number(parts[0]), number(parts[1]), number(parts[2]))
+}
+
+priv fn read_minute(text: str) -> core.day.Minute {
+    let words = text.trim().split(" ")
+    if words.len() == 1 { return read_day(words[0]) }
+    let clock = words[1].split(":")
+    core.day.Minute(read_day(words[0]) + number(clock[0]) * 60 + number(clock[1]))
+}
+
+priv fn read_event(line: str) -> core.calendar.Event {
+    let halves = std.text.splitn(line, " | ", 2)
+    let times = halves[0].split(" > ")
+    core.calendar.Event {
+        id: 1,
+        source: 1,
+        title: if halves.len() == 2 { halves[1].clone() } else { "" },
+        start: read_minute(times[0]),
+        end: read_minute(times[1]),
+        is_all_day: !times[0].contains(":"),
+    }
+}
+
+priv fn describe_month(day: core.day.Minute, first_weekday: u64) -> str {
+    let date = core.day.date_of(day)
+    let out = "${core.day.MONTH_NAMES[date.month - 1]} ${date.year}\n"
+    let days = core.day.month_of(day, first_weekday)
+    for i in 0..days.len() {
+        let number = core.day.date_of(days[i]).day
+        out.push(if number < 10 { "  $number" } else { " $number" })
+        if i % 7 == 6 { out.push("\n") }
+    }
+    for count in [-1i64, 1, 12] {
+        out.push("$count months: ${core.day.long_day(core.day.shift_months(day, count))}\n")
+    }
+    out
+}
+
+priv fn describe_row(
+    events: [core.calendar.Event],
+    first: core.day.Minute,
+    days_count: u64,
+    room: u64,
+) -> str {
+    let bars = core.calendar.bars(events, first, days_count, true)
+    let lanes = core.calendar.lanes_shown(bars, room)
+    let out = "$days_count days from ${core.day.long_day(first)}, room for $room\n"
+    for b in bars {
+        let place = "  lane ${b.lane + 1}, day ${b.from + 1}, ${b.days_count} long"
+        let hidden = if b.lane < lanes { "" } else { ", hidden" }
+        out.push("$place$hidden: ${events[b.event].name()}\n")
+    }
+    let more = [core.calendar.missing(bars, day, lanes) for day in 0..days_count]
+    out.push("  missing: ${std.text.join(["$count" for count in more], " ")}\n")
+    out
+}
+
+priv fn describe_day(events: [core.calendar.Event], day: core.day.Minute) -> str {
+    let out = "${core.day.long_day(day)}\n"
+    for i in core.calendar.on_day(events, day) {
+        out.push("  ${core.calendar.hours_on(events[i], day)}: ${events[i].name()}\n")
+    }
+    for b in core.calendar.blocks(events, day) {
+        let place = "${b.lane + 1} of ${b.lanes_count}"
+        out.push("  ${b.top} to ${b.bottom}, $place: ${events[b.event].name()}\n")
+    }
+    out
+}

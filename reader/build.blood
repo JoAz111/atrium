@@ -42,6 +42,16 @@ priv struct Builder {
     runs_count: u64 = 0
 }
 
+/// The document in the notes of an event, which some write as HTML and others as plain text.
+pub fn from_note(text: str) -> Document {
+    // Nobody says which of the two it is.
+    let is_html = text.contains("</") || text.contains("<br")
+    let note = if is_html { from_html(text) } else { from_text(text) }
+    assert note.is_sound()
+    assert !text.is_empty() || note.blocks.is_empty()
+    note
+}
+
 /// The document in the HTML of a mail.
 pub fn from_html(html: str) -> Document {
     let len = html.floor_char_boundary(std.num.min(html.len(), INPUT_BYTES_MAX))

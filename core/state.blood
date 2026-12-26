@@ -37,6 +37,7 @@ pub enum Msg {
     /// Shows the messages between the first and the last ones.
     ShowAll
     ShowMore
+    /// `message` is [[NOTES]] for a link in the notes of an event.
     FollowLink { message: u64, link: u64 }
     ShowOlder
     /// The number of the app at Google, as it is being typed.
@@ -49,9 +50,13 @@ pub enum Msg {
     /// In the panel that finds mail and commands.
     Find { seek: Seek }
     TurnTo { is_in_front: bool }
+    Plan { turn: Turn }
     /// Looks at a file that came with a mail, or keeps it among the downloads.
     Fetch { file: u64, keeps: bool }
 }
+
+/// No conversation has so many messages.
+pub const NOTES: u64 = 1_000_000_000
 
 /// What the outside is asked to do.
 @derive(Eq, Show)
@@ -99,8 +104,14 @@ pub enum Effect {
     Badge { count: u64 }
     /// Asks the server at once what is new.
     Refresh
+    /// Brings [[News.Plan]] with what is between two midnights.
+    LoadPlan { from: core.day.Minute, to: core.day.Minute }
+    ShowSource { source: u64, is_shown: bool }
+    /// Brings [[News.Event]].
+    LoadEvent { event: u64 }
     /// These are for the window itself.
     FocusSearch
+    FocusPlanSearch
     Focus { draft: u64, field: Field }
     Format { draft: u64, mark: Mark }
     MakeLink { draft: u64, address: str }
@@ -160,6 +171,8 @@ pub enum News {
     Arrived { arrivals: Vec<Arrival> }
     /// Somebody clicked on an [[Alert]].
     Called { thread: Option<core.mail.Thread> }
+    Plan(Known)
+    Event(core.calendar.Details)
 }
 
 @derive(Copy, Eq, Show) pub enum Load { Waiting, Ready, Failed }
@@ -211,6 +224,8 @@ pub struct State {
     /// The number that the icon has.
     pub badge_count: u64 = 0
     pub is_in_front: bool = false
+    pub tab: Tab = .Mail
+    pub plan: Plan
     /// As many conversations as were asked for.
     pub count_max: u64 = core.mail.THREADS_PAGE_COUNT
     /// Whether there are older ones.
@@ -236,7 +251,7 @@ pub struct State {
 }
 
 pub fn State.start(now: core.day.Minute) -> State {
-    let s = State { now }
+    let s = State { now, plan: Plan { day: core.day.midnight(now) } }
     ask_mail(mut s)
     assert s.outbox.len() == 1
     assert s.reading.is_none()
@@ -325,6 +340,7 @@ pub fn State.is_sound(s: State) -> bool {
     if s.threads.len() > core.mail.THREADS_COUNT_MAX { return false }
     if s.labels.len() > core.mail.LABELS_COUNT_MAX { return false }
     if s.outbox.len() > OUTBOX_COUNT_MAX { return false }
+    if s.plan.open is .Some(id) && s.plan.find(id).is_none() { return false }
     if s.count_max > core.mail.THREADS_COUNT_MAX { return false }
     if s.selected is .Some(id) && s.find(id).is_none() { return false }
     if s.writing is .Some(w) && s.undoable == .Some(w.draft.id) { return false }

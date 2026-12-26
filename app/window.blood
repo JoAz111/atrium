@@ -3,8 +3,8 @@ namespace app.window
 
 pub const WIDTH: f32 = 1240.0
 pub const HEIGHT: f32 = 800.0
-priv const WIDTH_MIN: f32 = 700.0
-priv const HEIGHT_MIN: f32 = 420.0
+pub const WIDTH_MIN: f32 = 700.0
+pub const HEIGHT_MIN: f32 = 420.0
 /// How often in a row an answer may lead to a new question before the window is drawn again.
 priv const ROUNDS_COUNT_MAX: u64 = 8
 /// How far the arrow keys move an open conversation, in points.
@@ -24,7 +24,7 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
     let glass: f32 = if has_glass { app.look.SIDEBAR_WIDTH } else { 0.0 }
     sh.window_with(ui.app.MAIN, "Atrium", ui.app.WindowSpec {
         kind: .Standard {
-            initial_size: ui.app.Size { w: WIDTH, h: HEIGHT },
+            initial_size: desk.size,
             min: .Some(ui.app.Size { w: WIDTH_MIN, h: HEIGHT_MIN }),
             toolbar: .Unified { sidebar_w: glass },
             visible: !desk.is_hidden,
@@ -63,6 +63,7 @@ pub fn turn(
         if desk.state.outbox.is_empty() { break }
     }
     let before = desk.state.selected
+    let day_before = shown_day(desk.state)
     let picked_before = if desk.state.search is .Some(h) { h.picked } else { 0 }
     let is_there = r.next(
         mut desk,
@@ -75,7 +76,10 @@ pub fn turn(
         let row = app.view.search_row_id(h.picked)
         bring(mut r, app.view.search_list_id(), row, h.picked == 0)
     }
+    let day_after = shown_day(desk.state)
+    if day_after.is_some() && day_after != day_before { desk.wants_hours = true }
     if is_there {
+        show_hours(mut desk, mut r)
         show_pages(mut desk, mut r)
         move_focus(mut desk, mut r)
     }
@@ -106,7 +110,8 @@ priv fn work(
                 scroll(mut r, page, if is_down { SCROLL_STEP } else { -SCROLL_STEP })
             }
             .Focus { field, .. } => desk.focus = .Some(field)
-            .FocusSearch => desk.wants_search = true
+            .FocusSearch => desk.wanted = .Some(app.view.search_field_id())
+            .FocusPlanSearch => desk.wanted = .Some(app.view.sought_field_id())
             .Format { draft, mark } => order(draft, page.order_script(order_of(mark)))
             .MakeLink { draft, address } => order(draft, page.link_script(address))
             other => app.Outside.ask(move other)
@@ -137,6 +142,19 @@ priv fn follow(s: core.state.State, mut r: ui.app.Runner<ui.app.Main, core.state
     bring(mut r, app.view.list_id(), app.view.row_id(thread), is_first)
 }
 
+/// Where something is in the window, once it was drawn.
+priv fn place_of(
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    id: ui.Id,
+) -> Option<ui.Rect> {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return .None }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return .None }
+    let place = slot.session.scene.rect_of(id)
+    r.restore_slot(at, move slot)
+    place
+}
+
 /// Moves `list` just so far that all of `row` can be seen.
 priv fn bring(
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
@@ -144,13 +162,8 @@ priv fn bring(
     row: ui.Id,
     is_first: bool,
 ) {
-    let .Some(at) = r.find_slot(ui.app.MAIN) else { return }
-    let leased = r.take_slot(at)
-    let .Some(slot) = move leased else { return }
-    let whole = slot.session.scene.rect_of(list)
-    let part = slot.session.scene.rect_of(row)
-    r.restore_slot(at, move slot)
-    let .Some(frame) = whole else { return }
+    let .Some(frame) = place_of(mut r, list) else { return }
+    let part = place_of(mut r, row)
     // All the way up, so that the words above the first row can be seen too.
     if is_first { return scroll(mut r, list, -LIST_HEIGHT_MAX) }
     let .Some(place) = part else { return }

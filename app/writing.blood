@@ -97,10 +97,11 @@ priv fn move_focus(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
 ) needs { page.Engine, ui.WindowHost } {
-    if desk.wants_search {
-        desk.wants_search = false
-        if desk.state.search.is_none() { return }
-        give_focus(mut desk, mut r, app.view.search_field_id())
+    if desk.wanted is .Some(id) {
+        desk.wanted = .None
+        // It may be gone again.
+        if place_of(mut r, id).is_none() { return }
+        give_focus(mut desk, mut r, id)
         r.invalidate(ui.app.MAIN)
         return
     }

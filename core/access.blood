@@ -53,6 +53,8 @@ priv fn sign_out(mut s: State, client: str, why: str) {
     s.source = .Mailbox { mailbox: .Inbox }
     s.category = .Priority
     s.load = .Waiting
+    s.tab = .Mail
+    s.plan = Plan { day: core.day.midnight(s.now), first_weekday: s.plan.first_weekday }
     assert s.is_sound()
     assert s.visible().is_empty()
 }

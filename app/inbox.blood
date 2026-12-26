@@ -1,6 +1,7 @@
 /// The list of conversations, with its title and tabs.
 namespace app.view
 
+priv const STATUS_HEIGHT: f32 = 32.0
 priv const DATE_WIDTH: f32 = 86.0
 /// A narrower list has no room for buttons and labels.
 priv const ROOMY_WIDTH: f32 = 530.0
@@ -41,7 +42,7 @@ priv fn status(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
     let ground = v.style(ui.Style { bg: .Some(look.ground.under(look.hover).color()) })
     v.row("status", ui.Box {
         w: .Fixed(width),
-        h: .Fixed(32.0),
+        h: .Fixed(STATUS_HEIGHT),
         align: .Center,
         pad: ui.Insets.xy(25.0, 0.0),
         style: ground,
@@ -106,28 +107,11 @@ priv fn inbox_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
 }
 
 priv fn tabs(mut v: ui.View<core.state.Msg>, desk: Desk) {
-    let look = desk.look
-    let tray = v.style(ui.Style { radius: 8.0, bg: .Some(look.ground.under(look.active).color()) })
-    v.row("tabs", ui.Box {
-        w: .Hug, h: .Fixed(30.0), align: .Center, pad: ui.Insets.all(2.0), style: tray,
-    }) { mut v =>
+    tray(mut v, desk.look, "tabs") { mut v =>
         for entry in core.mail.CATEGORIES {
             let is_active = entry.0 == desk.state.category
-            let raised = app.look.Ink { rgb: if look.is_dark { 0x4a4a4e } else { 0xffffff } }
-            let color = if is_active { look.text } else { look.text_second }
-            let rest = if is_active { raised.color() } else { ui.Color.clear() }
-            let over = look.ground.under(look.nav_active).color()
-            let style = v.style(ui.Style {
-                font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
-                color: .Some(color.color()),
-                radius: 6.5,
-                bg: .Some(rest),
-                hover_bg: .Some(if is_active { rest } else { over }),
-                pressed_bg: .Some(if is_active { rest } else { over }),
-            })
-            let width = v.measure_text(entry.1, font(13.0, app.look.MEDIUM)) + 26.0
             let msg = core.state.Msg.PickCategory { category: entry.0 }
-            v.button_box(entry.1, entry.1, .Fixed(width), .Fill, style, msg)
+            segment(mut v, desk.look, entry.1, entry.1, is_active, msg)
         }
     }
 }

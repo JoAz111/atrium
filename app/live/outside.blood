@@ -48,13 +48,16 @@ pub layer app.Outside.Live(
             .SearchServer { text } => { let _ = ways.orders.send(.SearchServer { text }) }
             .Alert(alert) => show_alert(alert)
             .Badge { count } => show_badge(count)
+            // Not yet.
+            .LoadPlan { .. } | .ShowSource { .. } | .LoadEvent { .. } => {}
             .Refresh => { let _ = ways.nudges.send(.Refresh) }
             .Preview { path } => if !app.platform.Files.show(ways.bell.window(), path) {
                 reveal(ways, path)
             }
             .Reveal { path } => reveal(ways, path)
             // The window does these itself.
-            .Scroll { .. } | .Focus { .. } | .FocusSearch | .Format { .. } | .MakeLink { .. } => {}
+            .Scroll { .. } | .Focus { .. } | .FocusSearch | .FocusPlanSearch => {}
+            .Format { .. } | .MakeLink { .. } => {}
         }
     }
     fn collect() -> Vec<app.Parcel> {

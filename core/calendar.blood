@@ -1,0 +1,185 @@
+/// Calendars and what is in them. Every time is that of the clock on the wall.
+namespace core.calendar
+
+pub const SOURCES_COUNT_MAX: u64 = 250
+/// What a window shows at once, however busy somebody is.
+pub const EVENTS_COUNT_MAX: u64 = 5_000
+/// An event is drawn at least this long, so that its title can be read and clicked.
+pub const SHOWN_MINUTES_MIN: u64 = 16
+
+/// How much is shown at once.
+@derive(Copy, Eq, Show)
+pub enum Span { Day, Week, Month, Agenda }
+
+pub const SPANS: [(Span, str); 4] = [
+    (.Day, "Day"), (.Week, "Week"), (.Month, "Month"), (.Agenda, "Agenda"),
+]
+
+/// One calendar of an account.
+@derive(Eq, Show)
+pub struct Source {
+    pub id: u64
+    /// The address of the account.
+    pub account: str
+    pub name: str
+    pub color: u32
+    /// The one that belongs to the account itself.
+    pub is_primary: bool = false
+    pub is_writable: bool = false
+    pub is_shown: bool = true
+}
+
+/// What somebody said to an invitation.
+@derive(Copy, Eq, Show)
+pub enum Reply { Waiting, Yes, Maybe, No }
+
+@derive(Eq, Show)
+pub struct Guest {
+    pub name: str = ""
+    pub address: str
+    pub reply: Reply = .Waiting
+    /// Whether they invited the others.
+    pub is_host: bool = false
+}
+
+/// What only an open event shows, since a list of a thousand does without.
+@derive(Eq, Show)
+pub struct Details {
+    pub event: u64
+    pub notes: reader.Document
+    pub guests: Vec<Guest> = []
+    /// Where to meet on the net, or empty.
+    pub meeting: str = ""
+    /// Its page at the server, or empty.
+    pub page: str = ""
+}
+
+@derive(Eq, Show)
+pub struct Event {
+    pub id: u64
+    pub source: u64
+    pub title: str
+    pub start: core.day.Minute
+    /// The first minute after it. For whole days that is midnight.
+    pub end: core.day.Minute
+    pub is_all_day: bool = false
+    /// Whether it is one of many.
+    pub is_repeated: bool = false
+    /// Whether it can be changed here.
+    pub is_editable: bool = false
+    /// Whether the server does not know yet of what was decided here.
+    pub is_pending: bool = false
+    pub place: str = ""
+    /// Whether it is on the net.
+    pub has_meeting: bool = false
+    /// None when it is no invitation.
+    pub reply: Option<Reply> = .None
+}
+
+/// Others may hide what an event is about, and only say that it is there.
+pub fn Event.name(e: Event) -> str {
+    let name = if e.title.trim().is_empty() { "Busy" } else { e.title.clone() }
+    assert !name.trim().is_empty()
+    name
+}
+
+/// Whether any of it is on the day that starts at `day`.
+pub fn Event.is_on(e: Event, day: core.day.Minute) -> bool {
+    e.start < day + core.day.MINUTES && e.end > day
+}
+
+/// The places in `events` of what is on a day: whole days first, and then in order of time.
+pub fn on_day(events: [Event], day: core.day.Minute) -> Vec<u64> {
+    assert day % core.day.MINUTES == 0
+    let whole = [i for i in 0..events.len() if events[i].is_all_day && events[i].is_on(day)]
+    let timed = [i for i in 0..events.len() if !events[i].is_all_day && events[i].is_on(day)]
+    whole.append_move(timed)
+    assert whole.len() <= events.len()
+    whole
+}
+
+/// Where an event stands in the column of a day. Those at the same time share its width.
+@derive(Copy, Eq, Show)
+pub struct Block {
+    /// Its place among the events.
+    pub event: u64
+    /// In minutes of that day.
+    pub top: u64
+    pub bottom: u64
+    /// From the left, of `lanes_count`.
+    pub lane: u64
+    pub lanes_count: u64
+}
+
+/// The column of a day. `events` come in order of their start.
+pub fn blocks(events: [Event], day: core.day.Minute) -> Vec<Block> {
+    assert day % core.day.MINUTES == 0
+    let out: Vec<Block> = []
+    // Where each lane is free again. All of them are, once a group of events is over.
+    let free: Vec<u64> = []
+    let group = 0
+    for i in 0..events.len() {
+        if events[i].is_long() || !events[i].is_on(day) { continue }
+        let (top, bottom) = extent(events[i], day)
+        if free.all({ f => f <= top }) {
+            share(mut out, group, free.len())
+            group = out.len()
+            free = []
+        }
+        let lane = free.len()
+        for at in 0..free.len() { if free[at] <= top && at < lane { lane = at } }
+        if lane == free.len() { free.push(bottom) } else { free[lane] = bottom }
+        out.push(Block { event: i, top, bottom, lane, lanes_count: 0 })
+    }
+    share(mut out, group, free.len())
+    assert out.all({ b => b.lane < b.lanes_count })
+    assert out.len() <= events.len()
+    out
+}
+
+/// From and to which minute of the day it is drawn.
+priv fn extent(e: Event, day: core.day.Minute) -> (u64, u64) {
+    let from = e.start.saturating_sub(day)
+    let to = std.num.min(e.end - day, core.day.MINUTES)
+    let top = std.num.min(from, core.day.MINUTES - SHOWN_MINUTES_MIN)
+    let bottom = std.num.max(to, top + SHOWN_MINUTES_MIN)
+    assert top < bottom
+    assert bottom <= core.day.MINUTES
+    (top, bottom)
+}
+
+/// Tells the blocks of a group how many lanes there are.
+priv fn share(mut out: Vec<Block>, from: u64, lanes_count: u64) {
+    assert from <= out.len()
+    assert lanes_count > 0 || from == out.len()
+    for i in from..out.len() { out[i].lanes_count = lanes_count }
+}
+
+/// The hours of an event as one day of a list has them.
+pub fn hours_on(e: Event, day: core.day.Minute) -> str {
+    assert e.is_on(day)
+    assert day % core.day.MINUTES == 0
+    if e.is_all_day { return "All day" }
+    let is_last = e.end <= day + core.day.MINUTES
+    if e.start < day { return if is_last { "Until ${core.day.time(e.end)}" } else { "Continues" } }
+    if !is_last { return "From ${core.day.time(e.start)}" }
+    "${core.day.time(e.start)} – ${core.day.time(e.end)}"
+}
+
+/// When an event is, in full.
+pub fn when(e: Event, now: core.day.Minute) -> str {
+    assert e.end > e.start
+    // A window that shows this has loaded something.
+    assert now > 0
+    let first = core.day.long_day(e.start)
+    // Midnight still belongs to the evening before.
+    let last = core.day.long_day(core.day.Minute(e.end - 1))
+    let year = core.day.date_of(e.start).year
+    let from = if year == core.day.date_of(now).year { first.clone() } else { "$first $year" }
+    if e.is_all_day {
+        let days = if first == last { from } else { "$from – $last" }
+        return "$days · All day"
+    }
+    let (starts, ends) = (core.day.time(e.start), core.day.time(e.end))
+    if first == last { "$from · $starts – $ends" } else { "$from, $starts – $last, $ends" }
+}

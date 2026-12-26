@@ -65,16 +65,16 @@ pub fn main() -> u8 {
         if !o.demo { return live(o) }
         let box = app.demo.open_box()
         defer std.sync.Channel.release(move box)
-        let last = Mutex.new(core.draft.Draft { id: 0 })
-        defer { let _ = Mutex.into_inner(move last) }
-        demo(o, box, last)
+        let memory = Mutex.new(app.demo.Memory {})
+        defer { let _ = Mutex.into_inner(move memory) }
+        demo(o, box, memory)
     }
 }
 
 priv fn demo(
     o: Options,
     box: std.sync.Channel<app.Parcel>,
-    last: Mutex<core.draft.Draft>,
+    memory: Mutex<app.demo.Memory>,
 ) -> u8 needs {
     page.Engine
     std.sys.Fs
@@ -82,5 +82,5 @@ priv fn demo(
     std.sys.Stdio
     ui.WindowHost
 } {
-    provide { app.Outside.Demo(box, last) } { show(o) }
+    provide { app.Outside.Demo(box, memory) } { show(o) }
 }

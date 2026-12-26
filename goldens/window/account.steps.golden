@@ -29,9 +29,10 @@ look
     Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
-    HJ | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
 look side
 
+    mail | Mail | calendar | Calendar
     search | Search mail | ⌘K
     Mailboxes
     inbox_selected | Inbox | 1
@@ -53,7 +54,7 @@ look
     left | Inbox | star | archive | unread | trash | reply
     Rent
     Hill, Jonah | jonah@example.com
-    HJ | 20 Dec at 10:00
+    JH | 20 Dec at 10:00
     to Ada Example
     Please pay by the first.
     reply | Reply | reply_all | Reply All | forward | Forward

@@ -1,0 +1,229 @@
+/// The left side beside the calendar: a small month, every calendar, and what is left of today.
+namespace app.view
+
+/// What the sidebar leaves between its edges.
+priv const SMALL_WIDTH: f32 = app.look.SIDEBAR_WIDTH - 24.0
+priv const SMALL_DAY_WIDTH: f32 = SMALL_WIDTH / 7.0
+priv const SMALL_DAY_HEIGHT: f32 = 27.0
+priv const COMING_COUNT_MAX: u64 = 2
+
+/// The switch between the two sides of the window.
+priv fn switch_row(mut v: ui.View<core.state.Msg>, look: app.look.Palette, tab: core.state.Tab) {
+    let tray = v.style(ui.Style { radius: 9.0, bg: .Some(look.active.veil(look.sidebar).color()) })
+    v.col("switch", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        v.row("tray", ui.Box { h: .Fixed(32.0), pad: ui.Insets.all(2.0), style: tray }) { mut v =>
+            switch_half(mut v, look, .Mail, "Mail", tab is .Mail, turn(.Leave))
+            switch_half(mut v, look, .Calendar, "Calendar", tab is .Calendar, turn(.Show))
+        }
+    }
+}
+
+priv fn switch_half(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    name: app.icons.Icon,
+    text: str,
+    is_on: bool,
+    move msg: core.state.Msg,
+) {
+    let rest = if is_on { raised(look).color() } else { ui.Color.clear() }
+    let over = if is_on { rest } else { look.hover.veil(look.sidebar).color() }
+    let lit = v.style(ui.Style {
+        radius: 7.0,
+        bg: .Some(rest),
+        hover_bg: .Some(over),
+        shadow_blur: if is_on { 2.0 } else { 0.0 },
+        shadow_dy: if is_on { 0.5 } else { 0.0 },
+        shadow_alpha: if is_on { 0.14 } else { 0.0 },
+    })
+    v.row(text, ui.Box {
+        w: .Fixed((SMALL_WIDTH - 4.0) / 2.0),
+        h: .Fill,
+        align: .Center,
+        justify: .Center,
+        gap: 5.0,
+        style: lit,
+    }) { mut v =>
+        v.on_click(msg)
+        v.describe(0, if is_on { "Selected" } else { "" })
+        let color = if is_on { look.text } else { look.text_muted }
+        symbol(mut v, "symbol", name, 17.0, 13.0, color)
+        let words = ink(mut v, font(12.5, app.look.MEDIUM), color)
+        v.text("text", text, words)
+    }
+}
+
+priv fn calendars(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let look = desk.look
+    let p = desk.state.plan
+    v.scroll("plans", ui.Box { h: .Fill, pad: spread(12.0, 14.0, 12.0, 12.0) }) { mut v =>
+        small_month(mut v, desk)
+        v.spacer("before", .Fill, .Fixed(12.0))
+        rule(mut v, "rule", look.line)
+        v.spacer("after", .Fill, .Fixed(6.0))
+        let above = ""
+        for source in p.sources {
+            let is_folded = p.folded.contains(source.account)
+            if source.account != above { account_head(mut v, look, source.account, is_folded) }
+            above = source.account.clone()
+            if !is_folded { source_row(mut v, look, source) }
+        }
+        if p.coming.is_empty() { return }
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        rule(mut v, "rule2", look.line)
+        heading(mut v, look, "Up next")
+        for i in 0..std.num.min(p.coming.len(), COMING_COUNT_MAX) {
+            coming_row(mut v, desk, p.coming[i])
+        }
+    }
+}
+
+priv fn small_month(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let look = desk.look
+    let p = desk.state.plan
+    let date = core.day.date_of(p.day)
+    v.row("month", ui.Box { h: .Fixed(28.0), align: .Center, pad: spread(8.0, 0.0, 0.0, 0.0) }) {
+        mut v =>
+        let strong = ink(mut v, font(13.0, app.look.SEMIBOLD), look.text)
+        v.text("name", "${core.day.MONTH_NAMES[date.month - 1]} ${date.year}", strong)
+        v.space()
+        for (is_forward, label) in [(false, "Month before"), (true, "Month after")] {
+            let name: app.icons.Icon = if is_forward { .Right } else { .Left }
+            let face = Face { symbol: name, label: label.clone(), side: 24.0, size: 10.0 }
+            let step = turn(.StepMonth { is_forward })
+            icon_button(mut v, look, label, face, look.text_second, step)
+        }
+    }
+    let days = core.day.month_of(p.day, p.first_weekday)
+    v.row("weekdays", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+        let style = v.style(ui.Style {
+            font: ui.Font.aligned(10.0, app.look.SEMIBOLD, .Center),
+            color: .Some(look.text_muted.color()),
+        })
+        for i in 0..core.day.WEEK_DAYS_COUNT {
+            let name = core.day.WEEKDAY_NAMES[core.day.date_of(days[i]).weekday][0..1]
+            v.text_box("name$i", name, .Fixed(SMALL_DAY_WIDTH), .Hug, style)
+        }
+    }
+    for week in 0..days.len() / core.day.WEEK_DAYS_COUNT {
+        let from = week * core.day.WEEK_DAYS_COUNT
+        let is_lit = p.span is .Week && days[from] == core.day.week_of(p.day, p.first_weekday)
+        let band = v.style(ui.Style {
+            corners: .Capsule,
+            bg: .Some(if is_lit { look.nav_active.veil(look.sidebar).color() } else {
+                ui.Color.clear()
+            }),
+        })
+        v.row("week$week", ui.Box { h: .Fixed(SMALL_DAY_HEIGHT), style: band }) { mut v =>
+            for i in from..from + core.day.WEEK_DAYS_COUNT { small_day(mut v, desk, days[i]) }
+        }
+    }
+}
+
+priv fn small_day(mut v: ui.View<core.state.Msg>, desk: Desk, day: core.day.Minute) {
+    let look = desk.look
+    let p = desk.state.plan
+    let date = core.day.date_of(day)
+    let is_today = day == core.day.midnight(desk.state.now)
+    let is_picked = day == p.day && !(p.span is .Week)
+    let is_near = date.month != core.day.date_of(p.day).month
+    let color = if is_today { app.look.Ink { rgb: 0xffffff } } else {
+        if is_near { look.aside() } else { look.text }
+    }
+    let rest = if is_today { look.today_ground.color() } else if is_picked {
+        look.nav_active.veil(look.sidebar).color()
+    } else { ui.Color.clear() }
+    let face = if is_today { app.look.BOLD } else { app.look.REGULAR }
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, face, .Center),
+        color: .Some(color.color()),
+        corners: .Circle,
+        // Without it, two digits have no room beside those of a button.
+        pad: ui.Insets.xy(0.0, 6.0),
+        bg: .Some(rest),
+        hover_bg: .Some(if is_today { rest } else { look.nav_active.veil(look.sidebar).color() }),
+    })
+    v.row("day${date.month}.${date.day}", ui.Box {
+        w: .Fixed(SMALL_DAY_WIDTH), h: .Fill, justify: .Center,
+    }) { mut v =>
+        let side = SMALL_DAY_HEIGHT
+        v.button_box("hit", "${date.day}", .Fixed(side), .Fixed(side), style, turn(.GoTo { day }))
+    }
+}
+
+/// An account, which folds its calendars away.
+priv fn account_head(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    address: str,
+    is_folded: bool,
+) {
+    v.row("account$address", ui.Box { h: .Fixed(32.0), align: .Center, gap: 5.0 }) { mut v =>
+        v.on_click(turn(.Fold { account: address.clone() }))
+        symbol(mut v, "fold", if is_folded { .Right } else { .Down }, 16.0, 8.0, look.text_muted)
+        let f = font(12.0, app.look.MEDIUM)
+        line(mut v, "text", address, SMALL_WIDTH - 24.0, f, look.text_muted)
+    }
+}
+
+priv fn source_row(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    source: core.calendar.Source,
+) {
+    let color = app.look.label_ink(source.color, look.is_dark)
+    let lit = v.style(ui.Style {
+        radius: 7.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.hover.veil(look.sidebar).color()),
+    })
+    v.row("source${source.id}", ui.Box {
+        h: .Fixed(30.0), align: .Center, gap: 9.0, pad: spread(8.0, 0.0, 6.0, 0.0), style: lit,
+    }) { mut v =>
+        v.on_click(turn(.Toggle { source: source.id }))
+        v.describe(0, if source.is_shown { "Shown" } else { "Hidden" })
+        let box = v.style(ui.Style {
+            radius: 4.0,
+            bg: .Some(if source.is_shown { color.color() } else { ui.Color.clear() }),
+            border_w: 1.5,
+            border: .Some(color.color()),
+        })
+        v.row("box", ui.Box {
+            w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center, style: box,
+        }) { mut v =>
+            let mark = app.look.Ink { rgb: if look.is_dark { 0x1c1c1e } else { 0xffffff } }
+            if source.is_shown { symbol(mut v, "check", .Check, 12.0, 9.0, mark) }
+        }
+        let width = SMALL_WIDTH - 14.0 - 15.0 - 9.0 - if source.is_writable { 0.0 } else { 25.0 }
+        let ink_now = if source.is_shown { look.text } else { look.text_muted }
+        v.row("name", ui.Box { w: .Fixed(width) }) { mut v =>
+            line(mut v, "text", source.name, width, font(13.0), ink_now)
+        }
+        if !source.is_writable { symbol(mut v, "lock", .Lock, 16.0, 11.0, look.text_muted) }
+    }
+}
+
+priv fn coming_row(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.Event) {
+    let look = desk.look
+    let t = tint(desk, e)
+    let lit = v.style(ui.Style {
+        radius: 7.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.hover.veil(look.sidebar).color()),
+    })
+    v.row("coming${e.id}", ui.Box {
+        h: .Fixed(42.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0), style: lit,
+    }) { mut v =>
+        v.on_click(turn(.Visit { event: e.id, day: e.start }))
+        let bar = v.style(ui.Style { radius: 1.5, bg: .Some(t.bar.color()) })
+        v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(30.0), style: bar })
+        v.col("words", ui.Box { gap: 1.0 }) { mut v =>
+            let width = SMALL_WIDTH - 29.0
+            line(mut v, "title", e.name(), width, font(13.0, app.look.MEDIUM), look.text)
+            let when = if e.is_all_day { "All day" } else if e.start <= desk.state.now {
+                "Now, until ${core.day.time(e.end)}"
+            } else { core.day.time(e.start) }
+            line(mut v, "hours", when, width, font(12.0), look.text_muted)
+        }
+    }
+}

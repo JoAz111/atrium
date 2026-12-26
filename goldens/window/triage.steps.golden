@@ -53,6 +53,7 @@ press u
 press #
 look side
 
+    mail | Mail | calendar | Calendar
     search | Search mail | ⌘K
     Mailboxes
     inbox_selected | Inbox | 7
@@ -144,4 +145,3 @@ look
     The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
     Studio Newsletter | The new shape of product work | — How small teams are using agents to tighten the loop from idea to… | 14:30 | star
     Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
-    group

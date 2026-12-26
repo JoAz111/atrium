@@ -47,9 +47,9 @@ priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str ne
     if is_for_real(script) && !app.platform.has_pages() { return "" }
     let box = app.demo.open_box()
     defer std.sync.Channel.release(move box)
-    let last = Mutex.new(core.draft.Draft { id: 0 })
-    defer { let _ = Mutex.into_inner(move last) }
-    play_demo(path, script, if has_pictures { .Some(update) } else { .None }, box, last)?
+    let memory = Mutex.new(app.demo.Memory {})
+    defer { let _ = Mutex.into_inner(move memory) }
+    play_demo(path, script, if has_pictures { .Some(update) } else { .None }, box, memory)?
 }
 
 priv fn play_demo(
@@ -57,12 +57,12 @@ priv fn play_demo(
     script: str,
     pictures: Option<bool>,
     box: std.sync.Channel<app.Parcel>,
-    last: Mutex<core.draft.Draft>,
+    memory: Mutex<app.demo.Memory>,
 ) -> str needs {
     page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
     ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
-    provide { app.Outside.Demo(box, last) } { play_steps(path, script, pictures)? }
+    provide { app.Outside.Demo(box, memory) } { play_steps(path, script, pictures)? }
 }
 
 priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs {
@@ -77,6 +77,8 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
             look: if is_dark { app.look.DARK } else { app.look.LIGHT },
             has_pages: is_real,
             is_hidden: true,
+            zone: "GMT",
+            size: size_of(script),
         },
         runner: if is_real { ui.app.Runner.open<ui.app.Main, core.state.Msg>() } else {
             ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x)
@@ -92,7 +94,7 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
     }
     for line in script.lines() {
         let step = line.trim()
-        if step.is_empty() || step == "dark" || step == "real" { continue }
+        if step.is_empty() || is_setting(step) { continue }
         out.push("$step\n")
         if step == "look" { out.push(look(mut stage, false)) } else if step == "look side" {
             out.push(look(mut stage, true))
@@ -111,6 +113,20 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
         settle(mut stage)
     }
     out
+}
+
+/// These say what the window is like, before anything happens in it.
+priv fn is_setting(step: str) -> bool {
+    step == "dark" || step == "real" || step == "small"
+}
+
+/// `small` is as small as a window gets.
+priv fn size_of(script: str) -> ui.app.Size {
+    let is_small = script.lines().any({ line => line.trim() == "small" })
+    let (w, h) = if is_small { (app.window.WIDTH_MIN, app.window.HEIGHT_MIN) } else {
+        (app.window.WIDTH, app.window.HEIGHT)
+    }
+    ui.app.Size { w, h }
 }
 
 /// Types `text`, one letter after the other.

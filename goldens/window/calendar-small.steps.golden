@@ -1,0 +1,40 @@
+click Calendar
+look
+    selected: The launch plan is ready for Friday
+    Dec | 2026 | left | Today | right | D | W | M | A | refresh | search
+    GMT | S | 20 | M | 21 | T | 22 | W | 23 | T | 24 | F | 25 | S | 26
+    All day | Chr… | Chr… | Bo…
+    run | 10:00 | 10:00
+    10:00
+    11:00
+    12:12
+    Lun…
+    12:00
+    13:00
+    Lun… | Des… | Clie…
+    13:00 | 13:00 | 13:00
+    14:00
+    Roa…
+picture calendar-small
+press m
+picture calendar-month-small
+press cmd+s
+press w
+press cmd+f
+type design
+look
+    selected: The launch plan is ready for Friday
+    Dec | 2026 | left | Today | right | D | W | M | A | refresh | search
+    search | design | 1 event | close
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day
+    11:00
+    12:12
+    13:00
+    Design
+    review
+    13:00
+picture calendar-small-find
+press escape
+click Boxing Day
+picture calendar-event-small

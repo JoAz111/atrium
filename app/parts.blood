@@ -10,13 +10,19 @@ pub struct Desk {
     pub look: app.look.Palette
     /// Whether the desktop shines through the sidebar.
     pub has_glass: bool = false
+    /// Which time the clock on the wall has, such as `CET`.
+    pub zone: str = ""
     /// Whether this window can hold a web view.
     pub has_pages: bool = false
     pub pages: Vec<Page> = []
     /// Where the keyboard goes once it is drawn.
     pub focus: Option<core.state.Field> = .None
-    /// Whether it goes to the field of the search instead.
-    pub wants_search: bool = false
+    /// Whether it goes to this field instead.
+    pub wanted: Option<ui.Id> = .None
+    /// Whether the hours still have to move to where the day is.
+    pub wants_hours: bool = false
+    /// How large the window opens.
+    pub size: ui.app.Size = ui.app.Size { w: app.window.WIDTH, h: app.window.HEIGHT }
     /// Scenarios have a window that never comes onto the screen.
     pub is_hidden: bool = false
     portraits: Vec<Portrait> = []
@@ -61,6 +67,19 @@ priv fn fit(mut v: ui.View<core.state.Msg>, text: str, width: f32, f: ui.Font) -
     if !kept.trim().is_empty() || parts.is_empty() { return "${kept.trim_end()}…" }
     // Not even one word fits.
     "${keep(mut v, letters(parts[0]), room, f)}…"
+}
+
+/// The same as [[fit]], for places so narrow that whole words would leave too little.
+priv fn fit_letters(
+    mut v: ui.View<core.state.Msg>,
+    text: str,
+    width: f32,
+    f: ui.Font,
+) -> str {
+    let whole = text[0..text.floor_char_boundary(std.num.min(text.len(), LINE_BYTES_MAX))]
+    if whole.len() == text.len() && v.measure_text(text, f) <= width { return text.clone() }
+    let room = width - v.measure_text("…", f) - SLACK
+    "${keep(mut v, letters(whole), room, f).trim_end()}…"
 }
 
 /// As many of `parts` as there is room for.

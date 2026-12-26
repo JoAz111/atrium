@@ -1,0 +1,147 @@
+press cmd+2
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:00
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | 13:00 – 14:30
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+look side
+
+    mail | Mail | calendar | Calendar
+    December 2026 | left | right
+    S | M | T | W | T | F | S
+    29 | 30 | 1 | 2 | 3 | 4 | 5
+    6 | 7 | 8 | 9 | 10 | 11 | 12
+    13 | 14 | 15 | 16 | 17 | 18 | 19
+    20 | 21 | 22 | 23 | 24 | 25 | 26
+    27 | 28 | 29 | 30 | 31 | 1 | 2
+    down | demo@swiftmail.example
+    check | Studio
+    check | Holidays | lock
+    check | Team
+    down | ada.home@example.com
+    check | Personal
+    check | Family
+    check | Birthdays | lock
+    Up next
+    Lunch at Mom’s
+    13:00
+    Call with Priya
+    16:00
+    Demo User
+    demo@swiftmail.example
+picture calendar-week
+click Design review
+look
+    selected: The launch plan is ready for Friday
+    Design review | close
+    clock | Mon, 21 Dec · 13:00 – 14:45
+    map_pin | Room 4, second floor
+    video_camera | Join meeting
+    people | 8 guests
+    Maya Chen | Organizer
+    Demo User | Maybe
+    Jonah Williams
+    Priya Raman | Yes
+    Sophie Laurent | Maybe
+    Clara Silva
+    Sarah Chen | Yes
+    Daniel Brooks | Maybe
+    notes | Bring the last round of comments. We go through these
+    first:
+    • | Empty places
+    • | The | calendar
+    The board
+picture calendar-event
+press escape
+click 23
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    GMT | Wed | 23
+    All day
+    7:00
+    8:00
+    9:00
+    Deep work
+    9:00 – 11:00
+    10:00
+    One to one
+    10:00 – 11:00
+    11:00
+    12:00
+    Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    14:00
+    15:00
+    Piano lesson | repeat
+    15:00 – 16:15
+    16:00
+picture calendar-day
+press m
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    Sun | Mon | Tue | Wed | Thu | Fri | Sat
+    29 | 30 | 1 Dec | 2 | 3 | 4 | 5
+    6 | 7 | 8 | 9 | 10 | 11 | 12
+    13 | 14 | 15 | 16 | 17 | 18 | 19
+    20 | 21 | 22 | 23 | 24 | 25 | 26
+    Long run | 10:00 | Weekly plan… | 9:00 | Swim | 8:00 | Deep work | 9:00 | Christmas Eve | Christmas Day | Boxing Day
+    Lunch at M… | 13:00 | Design revi… | 13:00 | Prototype | 10:00 | One to one | 10:00 | Standup | 9:00 | Coastal walk | 10:00
+    Call with Pr… | 16:00 | Team sync | 15:00 | Roadmap | 14:00 | Lunch with… | 12:00 | Client review | 13:00
+    Piano lesson | 15:00 | Dentist | 16:00
+    27 | 28 | 29 | 30 | 31 | 1 Jan | 2
+    Year in review | 10:00 | Sophie Laurent | Dinner with… | 19:30 | New Year’s Day
+picture calendar-month
+press a
+look
+    selected: The launch plan is ready for Friday
+    Dec 2026 – Jan | 2027 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    23 | Wed | 9:00 – 11:00 | Deep work
+    Dec
+    10:00 – 11:00 | One to one
+    12:00 – 13:00 | Lunch with Jonah
+    15:00 – 16:15 | Piano lesson | repeat
+    24 | Thu | All day | Christmas Eve
+    Dec
+    9:00 – 9:45 | Standup | repeat
+    13:00 – 14:30 | Client review
+    16:00 – 17:00 | Dentist
+    Fri
+    25 | Dec | All day | Christmas Day
+    26 | Sat | All day | Boxing Day
+    Dec
+    10:00 – 12:30 | Coastal walk
+    28 | Mon | 10:00 – 11:30 | Year in review
+    Dec
+    29 | Tue | All day | Sophie Laurent
+    Dec
+picture calendar-agenda

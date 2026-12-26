@@ -24,6 +24,7 @@ priv fn find(seek: core.state.Seek) -> core.state.Msg { .Find { seek: seek.clone
 priv fn command_symbol(command: core.state.Command) -> app.icons.Icon {
     match command {
         .Go { mailbox } => mailbox_symbol(mailbox)
+        .GoToCalendar => .Calendar
         .Compose => .Compose
         .Archive => .Archive
         .MarkUnread => .MarkUnread
@@ -34,35 +35,14 @@ priv fn search_panel(mut v: ui.View<core.state.Msg>, desk: Desk, h: core.state.S
     let look = desk.look
     let width = std.num.min(SEARCH_WIDTH, v.width() - 48.0)
     let rows_height = std.num.min(SEARCH_LIST_HEIGHT, v.height() - SEARCH_BAR_HEIGHT - 80.0)
-    let shade = v.style(ui.Style {
-        overlay: true, bg: .Some(ui.Color.from_rgb(0, 0.22)), fade_enter: true,
-    })
-    let sheet = v.style(ui.Style {
-        bg: .Some(look.ground.color()),
-        radius: 15.0,
-        border_w: 1.0,
-        border: .Some(look.line.color()),
-        clip_children: true,
-        shadow_blur: 24.0,
-        shadow_dy: 10.0,
-        shadow_alpha: 0.24,
-        fade_enter: true,
-        enter_dy: 10.0,
-    })
-    v.stack("search", ui.Box { h: .Fill, style: shade }) { mut v =>
-        v.on_click(find(.Toggle))
-        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("panel", ui.Box { w: .Fixed(width), h: .Hug, style: sheet }) { mut v =>
-                // A click beside the rows does nothing, and closes nothing either.
-                v.on_click(find(.Hold))
-                search_keys(mut v)
-                search_bar(mut v, look, h)
-                rule(mut v, "rule", look.line)
-                v.scroll("rows", ui.Box {
-                    h: .Fixed(rows_height), pad: spread(0.0, 0.0, 0.0, 6.0),
-                }) { mut v => search_rows(mut v, desk, h, width) }
-            }
-        }
+    // A click beside the rows does nothing, and closes nothing either.
+    modal(mut v, look, "search", width, find(.Toggle), find(.Hold)) { mut v =>
+        search_keys(mut v)
+        search_bar(mut v, look, h)
+        rule(mut v, "rule", look.line)
+        v.scroll("rows", ui.Box {
+            h: .Fixed(rows_height), pad: spread(0.0, 0.0, 0.0, 6.0),
+        }) { mut v => search_rows(mut v, desk, h, width) }
     }
 }
 

@@ -1,0 +1,320 @@
+/// The calendar in the window: which days it shows, and what of them is known.
+namespace core.state
+
+/// The two sides of the window.
+@derive(Copy, Eq, Show) pub enum Tab { Mail, Calendar }
+
+/// So many days are in the agenda.
+pub const AGENDA_DAYS_COUNT: u64 = 30
+/// Longer than any text that finds an event.
+priv const SOUGHT_BYTES_MAX: u64 = 200
+
+/// What the reader of the calendar did.
+@derive(Eq, Show)
+pub enum Turn {
+    Show
+    /// Back to the mail.
+    Leave
+    Pick { span: core.calendar.Span }
+    /// As many days on, or back, as are shown.
+    Step { is_forward: bool }
+    StepMonth { is_forward: bool }
+    Today
+    /// Goes to a day, and shows no more or less than before.
+    GoTo { day: core.day.Minute }
+    /// Shows this day alone.
+    ShowDay { day: core.day.Minute }
+    /// Shows a calendar, or hides it.
+    Toggle { source: u64 }
+    /// Folds the calendars of an account, or unfolds them.
+    Fold { account: str }
+    Open { event: u64 }
+    /// Goes to the day of an event that the window may not show, and opens it.
+    Visit { event: u64, day: core.day.Minute }
+    Close
+    /// To the meeting of the event that is open, or to its page at the server.
+    Join
+    ShowPage
+    /// A click on the panel itself, which must not close it.
+    Hold
+    Refresh
+    /// Looks for events in the days that are shown, or stops.
+    ToggleSearch
+    EditSearch { text: str }
+}
+
+/// Answers [[Effect.LoadPlan]], and comes by itself when something changed.
+@derive(Eq, Show)
+pub struct Known {
+    pub from: core.day.Minute
+    pub to: core.day.Minute
+    pub sources: Vec<core.calendar.Source>
+    /// In order of their start, and only of calendars that are shown.
+    pub events: Vec<core.calendar.Event>
+    /// What is left of today, whichever days are shown.
+    pub coming: Vec<core.calendar.Event>
+    /// Whether the server was asked for all of these days.
+    pub is_complete: bool = true
+}
+
+@derive(Eq, Show)
+pub struct Plan {
+    pub span: core.calendar.Span = .Week
+    /// The day that everything else follows from. Its midnight.
+    pub day: core.day.Minute
+    /// 0 is Sunday.
+    pub first_weekday: u64 = 0
+    pub load: Load = .Waiting
+    pub is_complete: bool = true
+    pub sources: Vec<core.calendar.Source> = []
+    pub events: Vec<core.calendar.Event> = []
+    pub coming: Vec<core.calendar.Event> = []
+    /// The accounts whose calendars are folded away.
+    pub folded: Vec<str> = []
+    pub open: Option<u64> = .None
+    /// What is known about it, a moment later.
+    pub details: Option<core.calendar.Details> = .None
+    /// Opens as soon as its day is there.
+    pub opening: Option<u64> = .None
+    /// What is being looked for.
+    pub sought: Option<str> = .None
+    /// Counts how often somebody wanted to see the hour that it is now.
+    pub todays_count: u64 = 0
+}
+
+/// The days that are shown, in order.
+pub fn Plan.days(p: Plan) -> Vec<core.day.Minute> {
+    let (first, count) = match p.span {
+        .Day => (p.day, 1u64)
+        .Week => (core.day.week_of(p.day, p.first_weekday), core.day.WEEK_DAYS_COUNT)
+        .Month => return core.day.month_of(p.day, p.first_weekday)
+        .Agenda => (p.day, AGENDA_DAYS_COUNT)
+    }
+    let out = [core.day.shift(first, i.to_i64()) for i in 0..count]
+    assert out.len() == count
+    assert out[0] == first
+    out
+}
+
+/// From the first minute that is shown to the one after the last.
+pub fn Plan.extent(p: Plan) -> (core.day.Minute, core.day.Minute) {
+    let days = p.days()
+    let to = core.day.shift(days[days.len() - 1], 1)
+    assert !days.is_empty()
+    assert days[0] <= to
+    (days[0], to)
+}
+
+pub fn Plan.find(p: Plan, event: u64) -> Option<u64> {
+    assert event > 0
+    assert p.events.len() <= core.calendar.EVENTS_COUNT_MAX
+    for i in 0..p.events.len() { if p.events[i].id == event { return .Some(i) } }
+    .None
+}
+
+pub fn Plan.source(p: Plan, id: u64) -> Option<core.calendar.Source> {
+    assert id > 0
+    assert p.sources.len() <= core.calendar.SOURCES_COUNT_MAX
+    for source in p.sources { if source.id == id { return .Some(source.clone()) } }
+    .None
+}
+
+/// What is left of the events when somebody looks for one.
+pub fn Plan.found(p: Plan) -> Vec<core.calendar.Event> {
+    let text = std.text.lower(p.sought ?? "").trim().clone()
+    let out: Vec<core.calendar.Event> = []
+    for e in p.events { if text.is_empty() || p.names(e, text) { out.push(e.clone()) } }
+    assert out.len() <= p.events.len()
+    out
+}
+
+/// Whether an event says `text`, which is in small letters.
+priv fn Plan.names(p: Plan, e: core.calendar.Event, text: str) -> bool {
+    if std.text.lower(e.title).contains(text) || std.text.lower(e.place).contains(text) {
+        return true
+    }
+    let .Some(source) = p.source(e.source) else { return false }
+    std.text.lower(source.name).contains(text)
+}
+
+priv fn turn(mut s: State, move turn: Turn) {
+    match move turn {
+        .Show => show_plan(mut s)
+        .Leave => s.tab = .Mail
+        .Pick { span } => {
+            s.plan.span = span
+            look(mut s)
+        }
+        .Step { is_forward } => go_to(mut s, stepped(s.plan, is_forward))
+        .StepMonth { is_forward } => {
+            go_to(mut s, core.day.shift_months(s.plan.day, if is_forward { 1 } else { -1 }))
+        }
+        .Today => {
+            s.plan.todays_count += 1
+            go_to(mut s, core.day.midnight(s.now))
+        }
+        .GoTo { day } => go_to(mut s, core.day.midnight(day))
+        .ShowDay { day } => {
+            s.plan.span = .Day
+            s.plan.sought = .None
+            go_to(mut s, core.day.midnight(day))
+        }
+        .Toggle { source } => toggle(mut s, source)
+        .Fold { account } => {
+            if s.plan.folded.contains(account) { s.plan.folded.retain { a => a != account } } else {
+                s.plan.folded.push(account.clone())
+            }
+        }
+        .Open { event } => if s.plan.find(event).is_some() { open_event(mut s, event) }
+        .Hold => {}
+        .Visit { event, day } => {
+            go_to(mut s, core.day.midnight(day))
+            s.plan.opening = .Some(event)
+        }
+        .Close => close_event(mut s)
+        .Join => if s.plan.details is .Some(d) { visit(mut s, d.meeting) }
+        .ShowPage => if s.plan.details is .Some(d) { visit(mut s, d.page) }
+        .Refresh => {
+            send(mut s, .Refresh)
+            ask_plan(mut s)
+        }
+        .ToggleSearch => if s.plan.sought.is_some() { s.plan.sought = .None } else {
+            s.plan.sought = .Some("")
+            send(mut s, .FocusPlanSearch)
+        }
+        .EditSearch { text } => if s.plan.sought.is_some() {
+            let end = text.floor_char_boundary(std.num.min(text.len(), SOUGHT_BYTES_MAX))
+            s.plan.sought = .Some(text[0..end].clone())
+        }
+    }
+    assert s.plan.day % core.day.MINUTES == 0
+    assert s.plan.folded.len() <= core.calendar.SOURCES_COUNT_MAX
+}
+
+priv fn show_plan(mut s: State) {
+    if s.tab is .Calendar || !(s.access is .SignedIn) { return }
+    // The first time, it opens on today, whenever the app was started.
+    if s.plan.load is .Waiting { s.plan.day = core.day.midnight(s.now) }
+    s.tab = .Calendar
+    ask_plan(mut s)
+    assert s.tab is .Calendar
+    assert !s.outbox.is_empty()
+}
+
+priv fn go_to(mut s: State, day: core.day.Minute) {
+    assert day % core.day.MINUTES == 0
+    assert day <= core.day.MINUTE_MAX
+    s.plan.day = day
+    look(mut s)
+    assert s.plan.opening.is_none()
+}
+
+priv fn close_event(mut s: State) {
+    s.plan.open = .None
+    s.plan.details = .None
+    assert s.is_sound()
+}
+
+/// Other days are shown now. Whatever was open belonged to those before.
+priv fn look(mut s: State) {
+    close_event(mut s)
+    s.plan.opening = .None
+    ask_plan(mut s)
+    assert s.plan.open.is_none()
+    assert !s.outbox.is_empty()
+}
+
+priv fn open_event(mut s: State, event: u64) {
+    assert s.plan.find(event).is_some()
+    s.plan.open = .Some(event)
+    s.plan.details = .None
+    send(mut s, .LoadEvent { event })
+    assert !s.outbox.is_empty()
+}
+
+priv fn visit(mut s: State, address: str) {
+    if !reader.is_safe_link(address) { return }
+    assert !address.is_empty()
+    send(mut s, .OpenAddress { address: address.clone() })
+    assert !s.outbox.is_empty()
+}
+
+/// A link in the notes of the open event.
+priv fn follow_note(mut s: State, link: u64) {
+    let .Some(d) = s.plan.details else { return }
+    assert d.notes.is_sound()
+    if link >= d.notes.links.len() { return }
+    assert s.plan.open == .Some(d.event)
+    visit(mut s, d.notes.links[link])
+}
+
+/// Answers [[Effect.LoadEvent]], unless somebody closed it meanwhile.
+priv fn take_details(mut s: State, move details: core.calendar.Details) {
+    assert details.event > 0
+    if s.plan.open != .Some(details.event) { return }
+    s.plan.details = .Some(details)
+    assert s.plan.details.is_some()
+}
+
+priv fn ask_plan(mut s: State) {
+    let (from, to) = s.plan.extent()
+    assert from <= to
+    send(mut s, .LoadPlan { from, to })
+    assert !s.outbox.is_empty()
+}
+
+priv fn stepped(p: Plan, is_forward: bool) -> core.day.Minute {
+    let sign: i64 = if is_forward { 1 } else { -1 }
+    let out = match p.span {
+        .Day => core.day.shift(p.day, sign)
+        .Week => core.day.shift(p.day, sign * core.day.WEEK_DAYS_COUNT.to_i64())
+        .Month => core.day.shift_months(p.day, sign)
+        .Agenda => core.day.shift(p.day, sign * AGENDA_DAYS_COUNT.to_i64())
+    }
+    assert out % core.day.MINUTES == 0
+    assert !is_forward || out >= p.day
+    out
+}
+
+priv fn toggle(mut s: State, source: u64) {
+    for i in 0..s.plan.sources.len() {
+        if s.plan.sources[i].id != source { continue }
+        let is_shown = !s.plan.sources[i].is_shown
+        s.plan.sources[i].is_shown = is_shown
+        // What is hidden goes at once. What is shown comes with the answer.
+        if !is_shown {
+            s.plan.events.retain { e => e.source != source }
+            s.plan.coming.retain { e => e.source != source }
+        }
+        send(mut s, .ShowSource { source, is_shown })
+        ask_plan(mut s)
+    }
+    settle_open(mut s)
+    assert s.plan.sources.len() <= core.calendar.SOURCES_COUNT_MAX
+    assert s.outbox.len() <= OUTBOX_COUNT_MAX
+}
+
+priv fn take_plan(mut s: State, move known: Known) {
+    let (from, to) = s.plan.extent()
+    // Somebody went on to other days meanwhile, and their answer is on its way.
+    if known.from != from || known.to != to { return }
+    assert known.events.len() <= core.calendar.EVENTS_COUNT_MAX
+    assert known.sources.len() <= core.calendar.SOURCES_COUNT_MAX
+    s.plan.load = .Ready
+    s.plan.is_complete = known.is_complete
+    s.plan.sources = known.sources.clone()
+    s.plan.events = known.events.clone()
+    s.plan.coming = known.coming.clone()
+    let opening = s.plan.opening
+    s.plan.opening = .None
+    if opening is .Some(id) && s.plan.find(id).is_some() { open_event(mut s, id) }
+    settle_open(mut s)
+}
+
+/// An event that is gone cannot stay open.
+priv fn settle_open(mut s: State) {
+    if s.plan.open is .Some(id) && s.plan.find(id).is_none() { s.plan.open = .None }
+    if s.plan.open.is_none() { s.plan.details = .None }
+    assert s.plan.open.is_none() || !s.plan.events.is_empty()
+    assert s.plan.events.len() <= core.calendar.EVENTS_COUNT_MAX
+}

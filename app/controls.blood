@@ -1,0 +1,99 @@
+/// Trays to choose from, panels above everything, and the button that matters most.
+namespace app.view
+
+/// Holds [[segment]]s, of which one is picked.
+priv fn tray(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    let style = v.style(ui.Style { radius: 8.0, bg: .Some(look.ground.under(look.active).color()) })
+    v.row(key, ui.Box {
+        w: .Hug, h: .Fixed(30.0), align: .Center, pad: ui.Insets.all(2.0), style,
+    }) { mut v => body(mut v) }
+}
+
+/// What a picked part of a tray is made of.
+priv fn raised(look: app.look.Palette) -> app.look.Ink {
+    app.look.Ink { rgb: if look.is_dark { 0x4a4a4e } else { 0xffffff } }
+}
+
+priv fn segment(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    text: str,
+    is_active: bool,
+    move msg: core.state.Msg,
+) {
+    let color = if is_active { look.text } else { look.text_second }
+    let rest = if is_active { raised(look).color() } else { ui.Color.clear() }
+    let over = look.ground.under(look.nav_active).color()
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
+        color: .Some(color.color()),
+        radius: 6.5,
+        bg: .Some(rest),
+        hover_bg: .Some(if is_active { rest } else { over }),
+        pressed_bg: .Some(if is_active { rest } else { over }),
+    })
+    let width = v.measure_text(text, font(13.0, app.look.MEDIUM)) + 26.0
+    v.button_box(key, text, .Fixed(width), .Fill, style, msg)
+}
+
+/// A panel above everything else, in the middle of the window. A click beside it is
+/// `close`, and one on it is `hold`.
+priv fn modal(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    width: f32,
+    move close: core.state.Msg,
+    move hold: core.state.Msg,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    let shade = v.style(ui.Style {
+        overlay: true, bg: .Some(ui.Color.from_rgb(0, 0.22)), fade_enter: true,
+    })
+    let sheet = v.style(ui.Style {
+        bg: .Some(look.ground.color()),
+        radius: 15.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        clip_children: true,
+        shadow_blur: 24.0,
+        shadow_dy: 10.0,
+        shadow_alpha: 0.24,
+        fade_enter: true,
+        enter_dy: 10.0,
+    })
+    v.stack(key, ui.Box { h: .Fill, style: shade }) { mut v =>
+        v.on_click(close)
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(width), h: .Hug, style: sheet }) { mut v =>
+                v.on_click(hold)
+                body(mut v)
+            }
+        }
+    }
+}
+
+priv fn strong_button(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    text: str,
+    move msg: core.state.Msg,
+) {
+    let width = v.measure_text(text, font(13.0, app.look.MEDIUM)) + 32.0
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
+        color: .Some(look.ground.color()),
+        radius: 8.0,
+        bg: .Some(look.text.color()),
+        hover_bg: .Some(look.text_second.color()),
+        pressed_bg: .Some(look.text_muted.color()),
+    })
+    v.button_box(key, text, .Fixed(width), .Fixed(30.0), style, msg)
+}

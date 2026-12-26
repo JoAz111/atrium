@@ -36,6 +36,7 @@ press s
 server Re: Tickets: SENT STARRED
 look side
 
+    mail | Mail | calendar | Calendar
     search | Search mail | ⌘K
     Mailboxes
     inbox_selected | Inbox
@@ -68,7 +69,7 @@ look
     Today | Sun, 20 Dec
     MC | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
-    HJ | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
 press cmd+k
 type example
 wait Show more results
@@ -79,7 +80,7 @@ look
     Mail
     MC | Maya Chen | Are we still on? | 12:00
     MC | Maya Chen | Lunch on Friday | 11:00
-    HJ | Hill, Jonah | Rent | 10:00
+    JH | Hill, Jonah | Rent | 10:00
     S | Shop | Your order | 9:00
     AE | Ada Example | Re: Tickets | 8:00
 press escape

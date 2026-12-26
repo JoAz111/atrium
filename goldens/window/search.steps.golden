@@ -1,5 +1,6 @@
 look side
 
+    mail | Mail | calendar | Calendar
     search | Search mail | ⌘K
     Mailboxes
     inbox_selected | Inbox | 9
@@ -23,7 +24,7 @@ look side
     demo@swiftmail.example
 press cmd+k
 look
-    picked: row 1 of 10
+    picked: row 1 of 11
     search | Search mail or type a command
     Commands
     inbox | Go to Inbox
@@ -34,8 +35,8 @@ look
     drafts | Go to Drafts
     spam | Go to Spam
     trash | Go to Trash
+    calendar | Go to Calendar
     compose | Compose
-    archive | Archive conversation
 picture search-commands
 type press
 look

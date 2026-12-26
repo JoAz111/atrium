@@ -1,0 +1,15 @@
+small
+click Calendar
+look
+picture calendar-small
+press m
+picture calendar-month-small
+press cmd+s
+press w
+press cmd+f
+type design
+look
+picture calendar-small-find
+press escape
+click Boxing Day
+picture calendar-event-small

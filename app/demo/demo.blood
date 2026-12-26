@@ -72,7 +72,15 @@ priv fn all_mail(
     })
 }
 
-priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<core.state.News> {
+/// What the invented outside remembers until the app ends.
+pub struct Memory {
+    /// The draft that was written last, which is sent to nobody.
+    pub last: core.draft.Draft = core.draft.Draft { id: 0 }
+    /// Calendars that nobody wants to see.
+    pub hidden: Vec<u64> = []
+}
+
+priv fn answer(effect: core.state.Effect, mut m: Memory) -> Vec<core.state.News> {
     match effect {
         .LoadMail { source, category, deed_number, is_first, .. } => {
             // Nothing is stored, so only the window knows what was decided since.
@@ -88,18 +96,18 @@ priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<cor
         .OpenAddress { .. } | .Scroll { .. } | .Do { .. } | .SignIn { .. } | .SignOut => []
         .StartDraft { kind, thread } => {
             let fresh = started(kind, thread)
-            if fresh.id != last.id { last = fresh }
-            [.Draft { draft: last.clone() }]
+            if fresh.id != m.last.id { m.last = fresh }
+            [.Draft { draft: m.last.clone() }]
         }
         .SaveDraft { draft } | .SendDraft { draft } => {
-            last = draft.clone()
+            m.last = draft.clone()
             []
         }
         .DropDraft { .. } => {
-            last = core.draft.Draft { id: 0 }
+            m.last = core.draft.Draft { id: 0 }
             []
         }
-        .Unsend { .. } => [.Draft { draft: last.clone() }]
+        .Unsend { .. } => [.Draft { draft: m.last.clone() }]
         .Suggest { text } => {
             let everyone = [mime.Person { name: p.0.clone(), address: p.1.clone() } for p in PEOPLE]
             let count_max = core.state.SUGGESTIONS_COUNT_MAX
@@ -116,7 +124,14 @@ priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<cor
         .SearchServer { text } => found(text, .Everywhere)
         // Invented mail stays out of the way of the real system.
         .Alert(_) | .Badge { .. } | .Refresh => []
-        .FocusSearch | .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
+        .LoadPlan { from, to } => [.Plan(known(from, to, m.hidden))]
+        .LoadEvent { event } => [.Event(details(event))]
+        .ShowSource { source, is_shown } => {
+            m.hidden.retain { h => h != source }
+            if !is_shown { m.hidden.push(source) }
+            []
+        }
+        .FocusSearch | .FocusPlanSearch | .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
     }
 }
 
@@ -195,18 +210,17 @@ priv fn picture(address: str, path: str) -> Option<app.Parcel> needs { std.sys.F
     }
 }
 
-/// The invented outside. It answers at once, so nothing has to wake the window. `last` is the draft
-/// that was written last, which is sent to nobody.
+/// The invented outside. It answers at once, so nothing has to wake the window.
 pub layer app.Outside.Demo(
     box: std.sync.Channel<app.Parcel>,
-    last: Mutex<core.draft.Draft>,
+    memory: Mutex<Memory>,
 ): app.Outside needs { std.sys.Fs } {
     fn ask(move effect: core.state.Effect) {
         // The pictures come with the mail.
         if effect is .LoadMail { is_first, .. } && is_first {
             for p in move pictures() { let _ = box.try_send(move p) }
         }
-        let answers = last.with { mut d => answer(effect, mut d) }
+        let answers = memory.with { mut m => answer(effect, mut m) }
         for news in move answers { let _ = box.try_send(.News(move news)) }
     }
     fn minute() -> core.day.Minute { core.day.Minute(NOW) }

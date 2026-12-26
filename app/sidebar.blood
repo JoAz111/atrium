@@ -121,6 +121,11 @@ priv fn sidebar(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let width = app.look.SIDEBAR_WIDTH
     v.col("side", ui.Box { w: .Fixed(width), h: .Fill, style: ground }) { mut v =>
         v.spacer("lights", .Fill, .Fixed(app.look.LIGHTS_HEIGHT))
+        switch_row(mut v, look, desk.state.tab)
+        if desk.state.tab is .Calendar {
+            calendars(mut v, desk)
+            return account(mut v, desk)
+        }
         search_button(mut v, look)
         v.scroll("lists", ui.Box { h: .Fill, pad: spread(8.0, 0.0, 8.0, 8.0) }) { mut v =>
             heading(mut v, look, "Mailboxes")

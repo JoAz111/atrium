@@ -1,0 +1,230 @@
+/// The calendar: its title and buttons, and below them days, weeks, a month or a list.
+namespace app.view
+
+/// Narrower than this, the buttons lose their words.
+priv const CALENDAR_ROOMY_WIDTH: f32 = 760.0
+priv const SEEK_ROW_HEIGHT: f32 = 40.0
+
+priv fn turn(step: core.state.Turn) -> core.state.Msg { .Plan { turn: step.clone() } }
+
+priv fn calendar_id() -> ui.Id { ui.key("root").child("all").child("main").child("calendar") }
+
+pub fn sought_field_id() -> ui.Id { calendar_id().child("seek").child("field") }
+
+priv fn calendar_page(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let p = desk.state.plan
+    let events = p.found()
+    v.col("calendar", ui.Box { w: .Fixed(width), h: .Fill }) { mut v =>
+        calendar_head(mut v, desk, width)
+        rule(mut v, "rule", look.line)
+        let left = v.height() - app.look.HEAD_HEIGHT - 1.0
+        if p.sought is .Some(text) {
+            seek_row(mut v, look, text, events.len())
+            left -= SEEK_ROW_HEIGHT
+        }
+        if !desk.state.status.is_empty() {
+            status(mut v, desk, width)
+            left -= STATUS_HEIGHT
+        }
+        match p.span {
+            .Day | .Week => hours_page(mut v, desk, events, width)
+            .Month => month_page(mut v, desk, events, width, left)
+            .Agenda => agenda_page(mut v, desk, events, width)
+        }
+    }
+}
+
+/// The month in front of its year, or the month of the last day too when there are two.
+priv fn calendar_title(p: core.state.Plan) -> (str, str) {
+    let days = p.days()
+    // A month shows days of its neighbours as well.
+    let is_month = p.span is .Month
+    let first = if is_month { p.day } else { days[0] }
+    let last = if is_month { p.day } else { days[days.len() - 1] }
+    let (from, to) = (core.day.date_of(first), core.day.date_of(last))
+    if from.year != to.year {
+        let start = "${core.day.month_name(first)} ${from.year}"
+        return ("$start – ${core.day.month_name(last)}", "${to.year}")
+    }
+    if from.month == to.month { return (core.day.MONTH_NAMES[from.month - 1], "${from.year}") }
+    let names = "${core.day.month_name(first)} – ${core.day.month_name(last)}"
+    (names, "${to.year}")
+}
+
+priv fn calendar_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let p = desk.state.plan
+    let is_roomy = width >= CALENDAR_ROOMY_WIDTH
+    let left: f32 = if desk.state.has_sidebar { 22.0 } else { 118.0 }
+    v.row("head", ui.Box {
+        h: .Fixed(app.look.HEAD_HEIGHT), align: .Center, pad: spread(left, 0.0, 16.0, 0.0),
+    }) { mut v =>
+        let (month, year) = calendar_title(p)
+        let strong = ink(mut v, font(19.0, app.look.SEMIBOLD), look.text)
+        v.text("month", if is_roomy { month } else { core.day.month_name(p.day) }, strong)
+        v.describe_heading()
+        v.spacer("space", .Fixed(6.0), .Fill)
+        let light = ink(mut v, font(19.0), look.text_muted)
+        v.text("year", year, light)
+        v.spacer("gap", .Fixed(if is_roomy { 14.0 } else { 6.0 }), .Fill)
+        let back = Face { symbol: .Left, label: "Earlier", side: 28.0, size: 12.0 }
+        icon_button(mut v, look, "back", back, look.text_second, turn(.Step { is_forward: false }))
+        plain_button(mut v, look, "today", "Today", turn(.Today))
+        let on = Face { symbol: .Right, label: "Later", side: 28.0, size: 12.0 }
+        icon_button(mut v, look, "on", on, look.text_second, turn(.Step { is_forward: true }))
+        v.space()
+        spans(mut v, look, p.span, is_roomy)
+        v.spacer("after", .Fixed(8.0), .Fill)
+        let again = Face { symbol: .Refresh, label: "Refresh", size: 14.0 }
+        icon_button(mut v, look, "refresh", again, look.text_second, turn(.Refresh))
+        let glass = Face { symbol: .Search, label: "Find events", size: 14.0 }
+        icon_button(mut v, look, "seek", glass, look.text_second, turn(.ToggleSearch))
+    }
+}
+
+priv fn spans(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    picked: core.calendar.Span,
+    is_roomy: bool,
+) {
+    tray(mut v, look, "spans") { mut v =>
+        for entry in core.calendar.SPANS {
+            let text = if is_roomy { entry.1 } else { entry.1[0..1] }
+            segment(mut v, look, entry.1, text, entry.0 == picked, turn(.Pick { span: entry.0 }))
+        }
+    }
+}
+
+/// What finds events in the days that are shown.
+priv fn seek_row(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    text: str,
+    count: u64,
+) {
+    let ground = v.style(ui.Style { bg: .Some(look.ground.under(look.hover).color()) })
+    v.row("seek", ui.Box {
+        h: .Fixed(SEEK_ROW_HEIGHT),
+        align: .Center,
+        gap: 8.0,
+        pad: spread(22.0, 0.0, 16.0, 0.0),
+        style: ground,
+    }) { mut v =>
+        symbol(mut v, "glass", .Search, 18.0, 13.0, look.text_muted)
+        let color = if text.is_empty() { look.text_muted } else { look.text }
+        let style = v.style(ui.Style {
+            font: font(13.0), color: .Some(color.color()), bg: .Some(ui.Color.clear()),
+        })
+        let spec = ui.FieldSpec { h: .Fixed(28.0), style }
+        v.field("field", "Find events in these days", text, spec, { move text =>
+            turn(.EditSearch { text })
+        })
+        let quiet = ink(mut v, font(12.0), look.text_muted)
+        let found = match count {
+            0 => "No events"
+            1 => "1 event"
+            _ => "$count events"
+        }
+        v.text("count", if text.trim().is_empty() { "" } else { found }, quiet)
+        let face = Face { symbol: .Close, label: "Stop finding events", side: 26.0, size: 10.0 }
+        icon_button(mut v, look, "close", face, look.text_muted, turn(.ToggleSearch))
+    }
+}
+
+/// How an event looks beside others. An invitation without an answer is only an outline, and one
+/// that was refused steps back.
+@derive(Copy)
+priv struct Tint {
+    bar: app.look.Ink
+    ground: app.look.Ink
+    /// The ground under the pointer.
+    over: app.look.Ink
+    /// For the hours below the title.
+    quiet: app.look.Ink
+}
+
+priv fn tint(desk: Desk, e: core.calendar.Event) -> Tint {
+    let look = desk.look
+    let rgb: u32 = 0x8a8a90
+    if desk.state.plan.source(e.source) is .Some(source) { rgb = source.color }
+    let bar = app.look.label_ink(rgb, look.is_dark)
+    let depth: f32 = if look.is_dark { 0.24 } else { 0.16 }
+    let shade = app.look.Ink { alpha: depth, ..bar }
+    let deeper = app.look.Ink { alpha: depth + 0.07, ..bar }
+    let is_open = e.reply is .Some(.Waiting) || e.reply is .Some(.No)
+    let to_text = app.look.Ink { alpha: if look.is_dark { 0.45 } else { 0.55 }, ..look.text }
+    Tint {
+        bar,
+        ground: if is_open { look.ground } else { look.ground.under(shade) },
+        over: look.ground.under(deeper),
+        quiet: bar.under(to_text),
+    }
+}
+
+/// `body` in a box anywhere in the stack around it.
+priv fn place(
+    mut v: ui.View<core.state.Msg>,
+    key: str,
+    r: ui.Rect,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    assert r.w >= 0.0
+    assert r.h >= 0.0
+    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: spread(r.x, r.y, 0.0, 0.0) }) { mut v =>
+        v.stack("box", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) }) { mut v => body(mut v) }
+    }
+}
+
+/// Narrower than this, the name of an event has no hour beside it.
+priv const HOUR_ROOM: f32 = 96.0
+
+/// An event on one line, with a color behind it when it takes whole days.
+priv fn chip_row(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    e: core.calendar.Event,
+    width: f32,
+) {
+    let look = desk.look
+    let has_hour = !e.is_long() && width >= HOUR_ROOM
+    let hour = if has_hour { core.day.time(e.start) } else { "" }
+    let t = tint(desk, e)
+    let is_filled = e.is_long()
+    let is_waiting = is_filled && e.reply is .Some(.Waiting)
+    let style = v.style(ui.Style {
+        radius: 5.0,
+        bg: .Some(if is_filled { t.ground.color() } else { ui.Color.clear() }),
+        hover_bg: .Some(t.over.color()),
+        border_w: if is_waiting { 1.0 } else { 0.0 },
+        border: .Some(t.bar.color()),
+        opacity: if e.reply is .Some(.No) { 0.5 } else { 1.0 },
+        clip_children: true,
+    })
+    v.row("chip", ui.Box {
+        w: .Fixed(width), h: .Fill, align: .Center, gap: 5.0, pad: ui.Insets.xy(5.0, 0.0), style,
+    }) { mut v =>
+        v.on_click(turn(.Open { event: e.id }))
+        let spot = v.style(ui.Style { radius: 2.0, bg: .Some(t.bar.color()) })
+        let height: f32 = if is_filled { 12.0 } else { 7.0 }
+        let side: f32 = if is_filled { 3.0 } else { 7.0 }
+        let round = v.style(ui.Style { corners: .Circle, bg: .Some(t.bar.color()) })
+        v.rect("spot", ui.Box {
+            w: .Fixed(side), h: .Fixed(height), style: if is_filled { spot } else { round },
+        })
+        let quiet_face = font(11.0)
+        let hour_width = if !has_hour { 0.0 } else { v.measure_text(hour, quiet_face) + 6.0 }
+        let left = std.num.max(width - 16.0 - side - hour_width, 8.0)
+        v.row("name", ui.Box { w: .Fixed(left) }) { mut v =>
+            let f = font(12.0, app.look.MEDIUM)
+            let name = fit_letters(mut v, e.name(), left, f)
+            let style = ink(mut v, f, look.text)
+            v.text("text", name, style)
+        }
+        if has_hour {
+            let quiet = ink(mut v, quiet_face, look.text_muted)
+            v.text("hour", hour, quiet)
+        }
+    }
+}

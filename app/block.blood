@@ -1,0 +1,121 @@
+/// One event among the hours of a day.
+namespace app.view
+
+priv const TITLE_LINE: f32 = 17.0
+/// The edge above the title and below the hours.
+priv const BLOCK_EDGE: f32 = 5.0
+/// Lower than this, there is only room for one line.
+priv const TWO_LINES_HEIGHT: f32 = 40.0
+
+priv fn block(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    e: core.calendar.Event,
+    width: f32,
+    height: f32,
+) {
+    let t = tint(desk, e)
+    let is_waiting = e.reply is .Some(.Waiting)
+    let style = v.style(ui.Style {
+        radius: 6.0,
+        bg: .Some(t.ground.color()),
+        hover_bg: .Some(t.over.color()),
+        border_w: if is_waiting { 1.0 } else { 0.0 },
+        border: .Some(t.bar.color()),
+        opacity: if e.reply is .Some(.No) { 0.5 } else { 1.0 },
+        clip_children: true,
+    })
+    v.row("block", ui.Box { h: .Fill, style }) { mut v =>
+        v.on_click(turn(.Open { event: e.id }))
+        let bar = v.style(ui.Style { bg: .Some(t.bar.color()) })
+        v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
+        // Thin ones are only a color. Their words come with a click.
+        if width < 26.0 { return }
+        block_words(mut v, desk, e, t, width - 3.0, height)
+    }
+}
+
+priv fn block_words(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    e: core.calendar.Event,
+    t: Tint,
+    width: f32,
+    height: f32,
+) {
+    let look = desk.look
+    let is_low = height < TWO_LINES_HEIGHT
+    let small: f32 = if height < 20.0 { 11.0 } else { 12.5 }
+    let strong = font(small, app.look.SEMIBOLD)
+    let edge: f32 = if width < 90.0 { 5.0 } else { 9.0 }
+    let mark: Option<app.icons.Icon> = if e.has_meeting { .Some(.VideoCamera) } else {
+        if e.is_repeated { .Some(.Repeat) } else { .None }
+    }
+    let has_mark = mark.is_some() && width >= 110.0
+    let inner = width - edge - if has_mark { 26.0 } else { 4.0 }
+    let starts = core.day.time(e.start)
+    if is_low {
+        v.row("line", ui.Box { h: .Fill, align: .Center, pad: spread(edge, 0.0, 4.0, 0.0) }) {
+            mut v =>
+            // The place says when it starts, so the hour goes first when both do not fit.
+            let whole = "${e.name()}, $starts"
+            let shown = if v.measure_text(whole, strong) <= inner { whole } else { e.name() }
+            let style = ink(mut v, strong, look.text)
+            v.text("title", fit_letters(mut v, shown, inner, strong), style)
+        }
+        return
+    }
+    v.col("words", ui.Box { w: .Fixed(edge + inner), pad: spread(edge, BLOCK_EDGE, 0.0, 0.0) }) {
+        mut v =>
+        let room = ((height - 2.0 * BLOCK_EDGE - 15.0) / TITLE_LINE).to_u64()
+        let f = ui.Font { line_height: TITLE_LINE, ..strong }
+        title(mut v, e.name(), inner, room, f, look.text)
+        let hours = "$starts – ${core.day.time(e.end)}"
+        let fits = v.measure_text(hours, font(11.5)) <= inner
+        line(mut v, "hours", if fits { hours } else { starts }, inner, font(11.5), t.quiet)
+    }
+    if mark is .Some(name) && has_mark {
+        v.col("mark", ui.Box { w: .Fixed(20.0), pad: spread(0.0, 6.0, 0.0, 0.0) }) { mut v =>
+            symbol(mut v, "symbol", name, 16.0, 11.0, t.quiet)
+        }
+    }
+}
+
+/// A title over as many lines as it needs, or on one that is cut when there are not so many.
+priv fn title(
+    mut v: ui.View<core.state.Msg>,
+    text: str,
+    width: f32,
+    lines_count_max: u64,
+    f: ui.Font,
+    color: app.look.Ink,
+) {
+    let lines = title_lines(mut v, text, width, f)
+    if lines.len() < 2 || lines.len() > lines_count_max {
+        return line(mut v, "title", text, width, f, color)
+    }
+    let style = ink(mut v, f, color)
+    for i in 0..lines.len() { v.text("title$i", lines[i], style) }
+}
+
+/// The lines of a title that is broken between words. Empty when a word has no room for itself.
+priv fn title_lines(
+    mut v: ui.View<core.state.Msg>,
+    text: str,
+    width: f32,
+    f: ui.Font,
+) -> Vec<str> {
+    let out: Vec<str> = []
+    let used: f32 = 0.0
+    for part in words(text) {
+        let part_width = v.measure_text(part.trim(), f)
+        if part_width > width { return [] }
+        if out.is_empty() || used + part_width > width {
+            out.push("")
+            used = 0.0
+        }
+        out[out.len() - 1].push(part)
+        used += v.measure_text(part, f)
+    }
+    out
+}

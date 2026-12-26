@@ -16,13 +16,17 @@ pub fn draw(desk: Desk, mut v: ui.View<core.state.Msg>) {
                 v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
             }
             v.stack("main", ui.Box { w: .Fixed(width), h: .Fill, style: ground }) { mut v =>
-                if s.reading is .Some(reading) && s.find(reading.thread) is .Some(at) {
+                if s.tab is .Calendar { calendar_page(mut v, desk, width) } else if
+                    s.reading is .Some(reading) && s.find(reading.thread) is .Some(at) {
                     thread_page(mut v, desk, reading, s.threads[at], width)
                 } else { inbox(mut v, desk, width) }
             }
         }
         if s.writing is .Some(w) && w.is_panel { panel(mut v, desk, w) }
         toast(mut v, desk)
+        if s.tab is .Calendar && s.plan.open is .Some(id) && s.plan.find(id) is .Some(at) {
+            event_panel(mut v, desk, s.plan.events[at])
+        }
         if s.search is .Some(h) { search_panel(mut v, desk, h) }
     }
 }

@@ -36,6 +36,11 @@ pub struct Palette {
     pub line_row: Ink
     pub unread: Ink
     pub today: Ink
+    /// Below white numbers.
+    pub today_ground: Ink
+    /// Opaque grounds of days in the calendar.
+    pub today_shade: Ink
+    pub weekend_shade: Ink
     pub star: Ink
     pub error: Ink
     pub link: Ink
@@ -58,6 +63,9 @@ pub const LIGHT: Palette = Palette {
     line_row: Ink { rgb: 0, alpha: 0.07 },
     unread: Ink { rgb: 0x505058 },
     today: Ink { rgb: 0xc52d32 },
+    today_ground: Ink { rgb: 0xc83c3f },
+    today_shade: Ink { rgb: 0xf4f9fd },
+    weekend_shade: Ink { rgb: 0xfafafa },
     star: Ink { rgb: 0xfeca32 },
     error: Ink { rgb: 0x9b1c1c },
     link: Ink { rgb: 0x0b57d0 },
@@ -80,10 +88,18 @@ pub const DARK: Palette = Palette {
     line_row: Ink { rgb: 0xffffff, alpha: 0.08 },
     unread: Ink { rgb: 0xffffff },
     today: Ink { rgb: 0xff615d },
+    today_ground: Ink { rgb: 0xc83c3f },
+    today_shade: Ink { rgb: 0x1d2129 },
+    weekend_shade: Ink { rgb: 0x1f1f21 },
     star: Ink { rgb: 0xfeca32 },
     error: Ink { rgb: 0xff8a80 },
     link: Ink { rgb: 0x8ab4f8 },
     code: Ink { rgb: 0x2c2c2e },
+}
+
+/// For days beside the month that matters. Fainter ones could not be read.
+pub fn Palette.aside(look: Palette) -> Ink {
+    look.ground.under(Ink { alpha: 0.75, ..look.text_muted })
 }
 
 pub fn Ink.color(ink: Ink) -> ui.Color { ui.Color.from_rgb(ink.rgb, ink.alpha) }

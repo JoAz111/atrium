@@ -1,0 +1,89 @@
+/// Weeks and months, as calendars lay them out.
+namespace core.day
+
+pub const WEEK_DAYS_COUNT: u64 = 7
+
+pub const MONTH_NAMES: [str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+]
+pub const WEEKDAY_NAMES: [str; 7] = [
+    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+]
+
+/// The midnight that a day starts with. It takes back what [[date_of]] gives.
+/// See Howard Hinnant, `days_from_civil`.
+pub fn start_of(year: u64, month: u64, day: u64) -> Minute {
+    assert year >= 1970
+    assert year <= 9999
+    assert month >= 1
+    assert month <= 12
+    let from_march = if month > 2 { month - 3 } else { month + 9 }
+    let shifted = if month <= 2 { year - 1 } else { year }
+    let era = shifted / 400
+    let year_of_era = shifted % 400
+    let day_of_year = (153 * from_march + 2) / 5 + day - 1
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year
+    Minute((era * 146_097 + day_of_era - 719_468) * MINUTES)
+}
+
+pub fn midnight(minute: Minute) -> Minute {
+    let out = Minute(minute - minute % MINUTES)
+    assert out <= minute
+    assert minute - out < MINUTES
+    out
+}
+
+/// The midnight `count` days later, or earlier. It stops at both ends of time.
+pub fn shift(day: Minute, count: i64) -> Minute {
+    assert day % MINUTES == 0
+    let minutes = count.unsigned_abs() * MINUTES
+    let moved = if count < 0 { day.saturating_sub(minutes) } else { day + minutes }
+    let last = MINUTE_MAX / MINUTES * MINUTES
+    let out = Minute(std.num.min(moved, last))
+    assert out % MINUTES == 0
+    out
+}
+
+/// The first day of the week that `minute` is in. `first_weekday` is 0 for Sunday.
+pub fn week_of(minute: Minute, first_weekday: u64) -> Minute {
+    assert first_weekday < WEEK_DAYS_COUNT
+    let since = (date_of(minute).weekday + WEEK_DAYS_COUNT - first_weekday) % WEEK_DAYS_COUNT
+    // The first week of 1970 started before there were any minutes.
+    Minute(midnight(minute).saturating_sub(since * MINUTES))
+}
+
+/// The same day `count` months later, or the last one of a month that is too short for it.
+pub fn shift_months(minute: Minute, count: i64) -> Minute {
+    let date = date_of(minute)
+    let months = (date.year * 12 + date.month - 1).to_i64() + count
+    let bounded = std.num.min(std.num.max(months, 1970 * 12), 9999 * 12 + 11).to_u64()
+    let (year, month) = (bounded / 12, bounded % 12 + 1)
+    let out = start_of(year, month, std.num.min(date.day, days_in(year, month)))
+    assert date_of(out).month == month
+    assert out % MINUTES == 0
+    out
+}
+
+pub fn days_in(year: u64, month: u64) -> u64 {
+    assert month >= 1
+    assert month <= 12
+    if month == 2 {
+        let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        return if is_leap { 29 } else { 28 }
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+}
+
+/// The days of a month in whole weeks: five of them, or six when it needs that many.
+pub fn month_of(minute: Minute, first_weekday: u64) -> Vec<Minute> {
+    let date = date_of(minute)
+    let first = start_of(date.year, date.month, 1)
+    let start = week_of(first, first_weekday)
+    let needed = (first - start) / MINUTES + days_in(date.year, date.month)
+    let count: u64 = if needed > 35 { 42 } else { 35 }
+    let out = [shift(start, i.to_i64()) for i in 0..count]
+    assert out[0] <= first
+    assert out.len() % WEEK_DAYS_COUNT == 0
+    out
+}

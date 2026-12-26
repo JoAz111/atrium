@@ -33,7 +33,9 @@ pub fn update(mut s: State, move msg: Msg) {
             let count = r.blocks_shown_count + BLOCKS_SHOWN_STEP
             s.reading = .Some(Reading { blocks_shown_count: count, ..r.clone() })
         }
-        .FollowLink { message, link } => follow(mut s, message, link)
+        .FollowLink { message, link } => if message == NOTES { follow_note(mut s, link) } else {
+            follow(mut s, message, link)
+        }
         .ShowOlder => show_older(mut s)
         .EditClient { text } => if s.access is .SignedOut { s.client = text.trim().clone() }
         .SignIn => sign_in(mut s)
@@ -42,6 +44,7 @@ pub fn update(mut s: State, move msg: Msg) {
         .Write { pen } => write(mut s, pen)
         .Fetch { file, keeps } => fetch(mut s, file, keeps)
         .Find { seek: step } => seek(mut s, step)
+        .Plan { turn: step } => turn(mut s, move step)
         .TurnTo { is_in_front } => turn_to(mut s, is_in_front)
     }
     settle_guest(mut s)
@@ -96,6 +99,7 @@ priv fn place_of_selected(s: State, shown: Vec<u64>) -> Option<u64> {
 
 priv fn open(mut s: State, thread: u64) {
     let .Some(at) = s.find(thread) else { return }
+    s.tab = .Mail
     // One that the list does not show leaves the place in it alone.
     let is_shown = s.shows(s.threads[at])
     if is_shown { s.selected = .Some(thread) }
@@ -184,6 +188,7 @@ priv fn move_to(mut s: State, at: u64, place: core.mail.Place) {
 }
 
 priv fn show(mut s: State, source: Source) {
+    s.tab = .Mail
     s.reading = .None
     if s.source == source { return }
     s.source = source
@@ -299,6 +304,8 @@ pub fn receive(mut s: State, move news: News) {
         .FileFailed { file } => if s.fetching is .Some(f) && f.file == file { s.fetching = .None }
         .Found(found) => take_found(mut s, found)
         .Arrived { arrivals } => announce(mut s, arrivals)
+        .Plan(known) => take_plan(mut s, known)
+        .Event(details) => take_details(mut s, details)
         .Called { thread } => answer_call(mut s, thread)
     }
     settle_guest(mut s)

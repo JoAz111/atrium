@@ -1,0 +1,85 @@
+/// Rows of days, as a month and the whole days above a week have them. What takes several days is
+/// one bar across all of them.
+namespace core.calendar
+
+/// Six weeks are the most that anything shows at once, and a day is one bit.
+pub const ROW_DAYS_COUNT_MAX: u64 = 42
+
+/// Where an event stands in a row of days.
+@derive(Copy, Eq, Show)
+pub struct Bar {
+    /// Its place among the events.
+    pub event: u64
+    /// Its first day in the row, from 0.
+    pub from: u64
+    pub days_count: u64
+    /// From the top.
+    pub lane: u64
+}
+
+/// Whether it belongs above the hours, since it would fill them.
+pub fn Event.is_long(e: Event) -> bool {
+    e.is_all_day || e.end.saturating_sub(e.start) >= core.day.MINUTES
+}
+
+/// The events of a row that starts at the midnight `first`. Long ones are above all others, and
+/// `takes_short` says whether there are others. `events` come in order of their start.
+pub fn bars(
+    events: [Event],
+    first: core.day.Minute,
+    days_count: u64,
+    takes_short: bool,
+) -> Vec<Bar> {
+    assert days_count > 0
+    assert days_count <= ROW_DAYS_COUNT_MAX
+    let out: Vec<Bar> = []
+    // The days that are taken in each lane.
+    let lanes: Vec<u64> = []
+    for wants_long in [true, false] {
+        if !wants_long && !takes_short { break }
+        for i in 0..events.len() {
+            if events[i].is_long() != wants_long { continue }
+            let .Some((from, count)) = days_of(events[i], first, days_count) else { continue }
+            let days: u64 = ((1 << count) - 1) << from
+            let lane = lanes.len()
+            for at in 0..lanes.len() { if lanes[at] & days == 0 && at < lane { lane = at } }
+            if lane == lanes.len() { lanes.push(days) } else { lanes[lane] = lanes[lane] | days }
+            out.push(Bar { event: i, from, days_count: count, lane })
+        }
+    }
+    assert out.len() <= events.len()
+    out
+}
+
+/// The first day in the row and how many there are, when there are any. Short events count on the
+/// day they start, even if they end after midnight.
+priv fn days_of(e: Event, first: core.day.Minute, days_count: u64) -> Option<(u64, u64)> {
+    let row_end = first + days_count * core.day.MINUTES
+    if e.start >= row_end || e.end <= first { return .None }
+    if !e.is_long() && e.start < first { return .None }
+    let from = e.start.saturating_sub(first) / core.day.MINUTES
+    if !e.is_long() { return .Some((from, 1)) }
+    let until = (std.num.min(e.end + 0, row_end) - first + core.day.MINUTES - 1) / core.day.MINUTES
+    assert until > from
+    assert until <= days_count
+    .Some((from, until - from))
+}
+
+/// How many lanes there are room for, when the last one may have to say how many are missing.
+pub fn lanes_shown(bars: [Bar], room: u64) -> u64 {
+    assert room > 0
+    let shown = if bars.any({ b => b.lane >= room }) { room - 1 } else { room }
+    assert shown <= room
+    shown
+}
+
+/// How many events of a day have no lane below `lanes_count`.
+pub fn missing(bars: [Bar], day: u64, lanes_count: u64) -> u64 {
+    assert day < ROW_DAYS_COUNT_MAX
+    let count: u64 = 0
+    for b in bars {
+        if b.lane >= lanes_count && b.from <= day && day < b.from + b.days_count { count += 1 }
+    }
+    assert count <= bars.len()
+    count
+}

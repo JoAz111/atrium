@@ -1,0 +1,124 @@
+/// An event that is open, above everything else.
+namespace app.view
+
+priv const EVENT_WIDTH: f32 = 486.0
+priv const EVENT_SIDE: f32 = 22.0
+/// Longer notes scroll.
+priv const NOTES_BLOCKS_COUNT_MAX: u64 = 200
+priv const GUESTS_SHOWN_COUNT: u64 = 40
+priv const DETAIL_MARK_WIDTH: f32 = 34.0
+priv const DETAIL_WIDTH: f32 = EVENT_WIDTH - 2.0 * EVENT_SIDE - DETAIL_MARK_WIDTH
+
+priv fn event_panel(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.Event) {
+    let look = desk.look
+    modal(mut v, look, "event", EVENT_WIDTH, turn(.Close), turn(.Hold)) { mut v =>
+        v.key(.Escape, ui.Mods {}, turn(.Close))
+        event_title(mut v, desk, e)
+        let height_max = v.height() - 220.0
+        v.scroll("details", ui.Box {
+            h: .Hug, max_h: height_max, pad: spread(EVENT_SIDE, 2.0, EVENT_SIDE, 18.0),
+        }) { mut v =>
+            detail(mut v, look, "when", .Clock) { mut v =>
+                detail_text(mut v, look, core.calendar.when(e, desk.state.now))
+                let quiet = ink(mut v, font(12.0), look.text_muted)
+                if e.is_repeated { v.text("again", "Repeats", quiet) }
+            }
+            if !e.place.is_empty() {
+                detail(mut v, look, "place", .MapPin) { mut v => detail_text(mut v, look, e.place) }
+            }
+            if e.has_meeting {
+                detail(mut v, look, "meeting", .VideoCamera) { mut v =>
+                    strong_button(mut v, look, "join", "Join meeting", turn(.Join))
+                }
+            }
+            if desk.state.plan.details is .Some(d) {
+                if !d.guests.is_empty() { guests(mut v, desk, d.guests) }
+                if !d.notes.blocks.is_empty() { notes(mut v, look, d.notes) }
+            }
+            if desk.state.plan.source(e.source) is .Some(source) {
+                detail(mut v, look, "source", .Calendar) { mut v =>
+                    detail_text(mut v, look, "${source.name} · ${source.account}")
+                }
+            }
+        }
+    }
+}
+
+priv fn event_title(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.Event) {
+    let look = desk.look
+    let t = tint(desk, e)
+    v.row("title", ui.Box { pad: spread(EVENT_SIDE, 20.0, 14.0, 10.0) }) { mut v =>
+        let spot = v.style(ui.Style { radius: 4.0, bg: .Some(t.bar.color()) })
+        v.row("side", ui.Box { w: .Fixed(DETAIL_MARK_WIDTH), h: .Fixed(26.0), align: .Center }) {
+            mut v => v.rect("spot", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: spot })
+        }
+        let width = EVENT_WIDTH - EVENT_SIDE - 14.0 - DETAIL_MARK_WIDTH - 34.0
+        let style = v.style(ui.Style {
+            font: ui.Font { line_height: 26.0, ..font(20.0, app.look.SEMIBOLD) },
+            color: .Some(look.text.color()),
+        })
+        v.text_box("text", e.name(), .Fixed(width), .Hug, style)
+        v.describe_heading()
+        v.space()
+        let face = Face { symbol: .Close, label: "Close", side: 28.0, size: 11.0 }
+        icon_button(mut v, look, "close", face, look.text_muted, turn(.Close))
+    }
+}
+
+/// A line of the panel, with a drawing that says what it is about.
+priv fn detail(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    name: app.icons.Icon,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    v.row(key, ui.Box { pad: ui.Insets.xy(0.0, 7.0) }) { mut v =>
+        v.row("mark", ui.Box { w: .Fixed(DETAIL_MARK_WIDTH), h: .Fixed(20.0), align: .Center }) {
+            mut v => symbol(mut v, "symbol", name, 18.0, 15.0, look.text_muted)
+        }
+        v.col("body", ui.Box { w: .Fixed(DETAIL_WIDTH), gap: 4.0 }) { mut v => body(mut v) }
+    }
+}
+
+priv fn detail_text(mut v: ui.View<core.state.Msg>, look: app.look.Palette, text: str) {
+    let style = v.style(ui.Style {
+        font: ui.Font { line_height: 20.0, trim_line_height: false, ..font(13.5) },
+        color: .Some(look.text.color()),
+    })
+    v.text_box("text", text, .Fixed(DETAIL_WIDTH), .Hug, style)
+}
+
+priv fn guests(mut v: ui.View<core.state.Msg>, desk: Desk, all: Vec<core.calendar.Guest>) {
+    let look = desk.look
+    detail(mut v, look, "guests", .People) { mut v =>
+        let count = all.len()
+        detail_text(mut v, look, if count == 1 { "1 guest" } else { "$count guests" })
+        for i in 0..std.num.min(count, GUESTS_SHOWN_COUNT) {
+            let g = all[i]
+            v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 9.0 }) { mut v =>
+                let name = if g.name.is_empty() { g.address.clone() } else { g.name.clone() }
+                avatar(mut v, desk, name, g.address, 22.0)
+                line(mut v, "name", name, DETAIL_WIDTH - 130.0, font(13.0), look.text)
+                v.space()
+                let word = match g.reply {
+                    .Waiting => ""
+                    .Yes => "Yes"
+                    .Maybe => "Maybe"
+                    .No => "No"
+                }
+                let quiet = ink(mut v, font(12.0), look.text_muted)
+                v.text("reply", if g.is_host { "Organizer" } else { word }, quiet)
+            }
+        }
+        if count > GUESTS_SHOWN_COUNT {
+            detail_text(mut v, look, "and ${count - GUESTS_SHOWN_COUNT} more")
+        }
+    }
+}
+
+priv fn notes(mut v: ui.View<core.state.Msg>, look: app.look.Palette, text: reader.Document) {
+    detail(mut v, look, "notes", .Notes) { mut v =>
+        document(mut v, look, text, core.state.NOTES, NOTES_BLOCKS_COUNT_MAX, DETAIL_WIDTH)
+    }
+}

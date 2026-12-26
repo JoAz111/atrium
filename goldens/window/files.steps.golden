@@ -130,6 +130,7 @@ files
     saved plan.pdf: the plan
     keeps 3 here
 click Ada Example
+wait Sign out
 click Sign out
 wait Add an account
 files

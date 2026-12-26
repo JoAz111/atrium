@@ -1,0 +1,132 @@
+/// What comes next, one day after the other. Days without events are left out.
+namespace app.view
+
+priv const AGENDA_ROW_HEIGHT: f32 = 44.0
+priv const AGENDA_DAY_WIDTH: f32 = 96.0
+priv const AGENDA_HOURS_WIDTH: f32 = 118.0
+/// The window cannot hold more at once.
+priv const AGENDA_ROWS_COUNT_MAX: u64 = 300
+
+priv fn agenda_id() -> ui.Id { calendar_id().child("agenda") }
+
+priv fn agenda_page(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    events: Vec<core.calendar.Event>,
+    width: f32,
+) {
+    let look = desk.look
+    let p = desk.state.plan
+    if events.is_empty() {
+        v.col("nothing", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if !(p.load is .Waiting) { app.icons.illustration(mut v, .NoEvents, 96.0, look) }
+            let quiet = ink(mut v, font(14.0), look.text_muted)
+            v.text("text", if p.load is .Waiting { "Loading…" } else { "No events" }, quiet)
+        }
+        return
+    }
+    let inner = std.num.min(width - 48.0, app.look.READING_WIDTH_MAX)
+    let side = (width - inner) / 2.0
+    v.scroll("agenda", ui.Box { h: .Fill, pad: spread(side, 8.0, side, 24.0) }) { mut v =>
+        let left = AGENDA_ROWS_COUNT_MAX
+        for day in p.days() {
+            let here = core.calendar.on_day(events, day)
+            if here.is_empty() { continue }
+            let count = std.num.min(here.len(), left)
+            if count > 0 { agenda_day(mut v, desk, events, here, count, day, inner) }
+            left -= count
+        }
+        if left == 0 {
+            let quiet = ink(mut v, font(12.5), look.text_muted)
+            v.text("more", "There are more events. Go on to see later ones.", quiet)
+        }
+    }
+}
+
+priv fn agenda_day(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    events: Vec<core.calendar.Event>,
+    here: Vec<u64>,
+    count: u64,
+    day: core.day.Minute,
+    width: f32,
+) {
+    assert count <= here.len()
+    let look = desk.look
+    let date = core.day.date_of(day)
+    let is_today = day == core.day.midnight(desk.state.now)
+    let edge = ui.Insets.xy(0.0, 10.0)
+    v.row("day${day / core.day.MINUTES}", ui.Box { w: .Fixed(width), pad: edge }) { mut v =>
+        v.row("date", ui.Box {
+            w: .Fixed(AGENDA_DAY_WIDTH), h: .Fixed(AGENDA_ROW_HEIGHT), align: .Center, gap: 10.0,
+        }) { mut v =>
+            v.on_click(turn(.ShowDay { day }))
+            v.row("spot", ui.Box { w: .Fixed(34.0), justify: .Center }) { mut v =>
+                let f = font(if is_today { 16.0 } else { 20.0 }, app.look.SEMIBOLD)
+                day_number(mut v, look, date.day, is_today, 32.0, f)
+            }
+            v.col("names", ui.Box { w: .Hug }) { mut v =>
+                let color = if is_today { look.today } else { look.text_second }
+                let strong = ink(mut v, font(12.0, app.look.SEMIBOLD), color)
+                v.text("weekday", core.day.WEEKDAY_NAMES[date.weekday][0..3], strong)
+                let quiet = ink(mut v, font(11.0), look.text_muted)
+                v.text("month", core.day.month_name(day), quiet)
+            }
+        }
+        v.col("events", ui.Box { w: .Fixed(width - AGENDA_DAY_WIDTH), gap: 2.0 }) { mut v =>
+            for i in 0..count {
+                let e = events[here[i]]
+                agenda_row(mut v, desk, e, day, width - AGENDA_DAY_WIDTH)
+            }
+        }
+    }
+    rule(mut v, "after${day / core.day.MINUTES}", look.line_row)
+}
+
+priv fn agenda_row(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    e: core.calendar.Event,
+    day: core.day.Minute,
+    width: f32,
+) {
+    let look = desk.look
+    let t = tint(desk, e)
+    let lit = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+        opacity: if e.reply is .Some(.No) { 0.5 } else { 1.0 },
+    })
+    v.row("event${e.id}", ui.Box {
+        w: .Fixed(width),
+        h: .Fixed(AGENDA_ROW_HEIGHT),
+        align: .Center,
+        gap: 12.0,
+        pad: ui.Insets.xy(10.0, 0.0),
+        style: lit,
+    }) { mut v =>
+        v.on_click(turn(.Open { event: e.id }))
+        let bar = v.style(ui.Style { radius: 2.0, bg: .Some(t.bar.color()) })
+        v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fixed(28.0), style: bar })
+        let hours = core.calendar.hours_on(e, day)
+        v.row("hours", ui.Box { w: .Fixed(AGENDA_HOURS_WIDTH) }) { mut v =>
+            line(mut v, "text", hours, AGENDA_HOURS_WIDTH, font(12.5), look.text_second)
+        }
+        let left = width - 20.0 - 4.0 - AGENDA_HOURS_WIDTH - 2.0 * 12.0 - 60.0
+        v.row("words", ui.Box { w: .Fixed(left), align: .Center, gap: 10.0 }) { mut v =>
+            let strong = font(14.0, app.look.MEDIUM)
+            let name_width = std.num.min(v.measure_text(e.name(), strong) + SLACK, left)
+            line(mut v, "title", e.name(), name_width, strong, look.text)
+            let rest = left - name_width - 10.0
+            if rest < 60.0 || e.place.is_empty() { return }
+            line(mut v, "place", e.place, rest, font(12.5), look.text_muted)
+        }
+        v.space()
+        if e.is_repeated { symbol(mut v, "again", .Repeat, 18.0, 12.0, look.text_muted) }
+        if e.has_meeting {
+            symbol(mut v, "camera", .VideoCamera, 18.0, 12.0, look.text_muted)
+        }
+    }
+}
