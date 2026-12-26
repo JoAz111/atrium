@@ -15,6 +15,7 @@ priv const ENDING: str = ".golden"
 /// What the sample `name` gives. The folder and the ending say who has to answer.
 priv fn answer(folder: str, name: str, text: str) -> str {
     if folder == "check" { return describe_findings(text) }
+    if name.ends_with(".names") { return describe_names(text) }
     if name.ends_with(".html") { return describe(reader.from_html(text)) }
     describe(reader.from_text(text))
 }

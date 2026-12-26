@@ -44,3 +44,12 @@ priv fn describe_run(run: reader.Run) -> str {
     let text = run.text.replace("\n", "\\n")
     if looks.is_empty() { text } else { "[${std.text.join(looks, " ")}: $text]" }
 }
+
+/// One name a line, as a sender and as a file.
+priv fn describe_names(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        out.push("[${reader.sender_name(line) ?? "address only"}] [${reader.clean_name(line)}]\n")
+    }
+    out
+}

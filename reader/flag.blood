@@ -1,0 +1,60 @@
+/// Tag characters. A screen draws them as nothing and a machine reads them as letters, so a mail
+/// can carry a second message that its reader never sees. Only three flags are written with them.
+namespace reader
+
+/// What follows the black flag for England, Scotland and Wales, as the letters that are meant.
+priv const FLAG_LETTERS: [str; 3] = ["gbeng", "gbsct", "gbwls"]
+/// The same in tag characters, with the one that ends them.
+priv const FLAGS: [str; 3] = [
+    "\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+    "\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+    "\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}",
+]
+priv const BLACK_FLAG: u32 = 0x1f3f4
+priv const TAG_FIRST: u32 = 0xe0000
+priv const TAG_LAST: u32 = 0xe007f
+
+/// How much of a flag has been read.
+@derive(Copy)
+priv struct Flag {
+    is_open: bool = false
+    letters_count: u64 = 0
+    /// The flag it can still become, a place in [[FLAGS]].
+    row: u64 = 0
+    is_done: bool = false
+}
+
+priv fn is_tag(c: u32) -> bool { c >= TAG_FIRST && c <= TAG_LAST }
+
+/// Whether the last character completed one of the three.
+priv fn is_whole(flag: Flag) -> bool { flag.is_done }
+
+/// Reads one more character.
+priv fn step(mut flag: Flag, c: u32) {
+    assert flag.row < FLAGS.len()
+    assert flag.letters_count <= 5
+    if !is_tag(c) {
+        flag = Flag { is_open: c == BLACK_FLAG }
+        return
+    }
+    flag.is_done = flag.is_open && c == TAG_LAST && flag.letters_count == 5
+    if flag.is_done || !flag.is_open || c == TAG_LAST || flag.letters_count == 5 {
+        flag.is_open = false
+        return
+    }
+    let letter = (c - TAG_FIRST).to_u8()
+    for row in 0..FLAG_LETTERS.len() {
+        if starts_alike(row, flag) && FLAG_LETTERS[row].byte(flag.letters_count) == letter {
+            flag.row = row
+            flag.letters_count += 1
+            return
+        }
+    }
+    flag.is_open = false
+}
+
+/// Whether the flag in `row` starts with what has been read so far.
+priv fn starts_alike(row: u64, flag: Flag) -> bool {
+    let count = flag.letters_count
+    FLAG_LETTERS[row][0..count] == FLAG_LETTERS[flag.row][0..count]
+}

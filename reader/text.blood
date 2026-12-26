@@ -9,7 +9,9 @@ priv const SPACE: u32 = 0x20
 priv fn clean(text: str) -> str {
     let out = std.bytes.Bytes.with_capacity(text.len())
     let is_after_return = false
+    let flag = Flag {}
     for c in text.chars() {
+        step(mut flag, c)
         // `\r\n` is one line end, and so is `\r`.
         if c == LINE_END && is_after_return {
             is_after_return = false
@@ -20,6 +22,8 @@ priv fn clean(text: str) -> str {
             let _ = out.push_scalar(LINE_END)
         } else if is_blank(c) {
             let _ = out.push_scalar(SPACE)
+        } else if is_tag(c) {
+            if is_whole(flag) { out.push_str(FLAGS[flag.row]) }
         } else if !is_unseen(c) {
             let _ = out.push_scalar(c)
         }
@@ -32,6 +36,7 @@ priv fn clean(text: str) -> str {
 
 /// A space of any width.
 priv fn is_blank(c: u32) -> bool {
+    if c == 0x2800 { return true }
     c == SPACE || c == 0x09 || c == 0x0c || c == 0xa0 || c == 0x1680 || c == 0x202f || c == 0x205f
         || c == 0x3000 || (c >= 0x2000 && c <= 0x200a)
 }
@@ -42,6 +47,8 @@ priv fn is_unseen(c: u32) -> bool {
     if c < 0x20 || (c >= 0x7f && c <= 0x9f) { return true }
     if c >= 0x202a && c <= 0x202e { return true }
     if c >= 0x2060 && c <= 0x206f { return true }
+    // The variants of a character. Emoji need only U+FE0E and U+FE0F.
+    if (c >= 0xfe00 && c <= 0xfe0d) || (c >= 0xe0100 && c <= 0xe01ef) { return true }
     c == 0xad || c == 0x34f || c == 0x61c || c == 0x115f || c == 0x1160 || c == 0x17b4
         || c == 0x17b5 || c == 0x180e || c == 0x200b || c == 0x2028 || c == 0x2029 || c == 0x3164
         || c == 0xfeff || c == 0xffa0

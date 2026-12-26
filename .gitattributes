@@ -1,3 +1,5 @@
 # The check reads lines, so they end the same way on every system.
 * text=auto eol=lf
 *.png binary
+# Samples stay as they are, with whatever line ends a mail has.
+goldens/reader/* -text

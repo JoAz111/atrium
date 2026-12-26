@@ -1,0 +1,34 @@
+/// Names that someone outside chose: a sender's, or a file's.
+namespace reader
+
+pub const NAME_CHARACTERS_MAX: u64 = 200
+
+/// A name on one line that reads as it is stored. Without this, "invoice", a character that turns
+/// the direction and "fdp.exe" look like "invoiceexe.pdf".
+pub fn clean_name(text: str) -> str {
+    let kept = ""
+    let count: u64 = 0
+    for c in clean(text).chars() {
+        // In a line of text these belong to a script. In a name they only hide something.
+        if c >= 0x200c && c <= 0x200f { continue }
+        if count == NAME_CHARACTERS_MAX { break }
+        kept.push(std.text.from_scalar(c))
+        count += 1
+    }
+    let name = join_spaces(kept, true).trim()
+    assert !name.contains("\n")
+    assert !name.starts_with(" ")
+    name
+}
+
+/// The name to show for a sender, if it can be trusted to be one. A name with an address in it
+/// reads as the address it was sent from, so then only the real address is shown.
+pub fn sender_name(text: str) -> Option<str> {
+    let name = clean_name(text)
+    // `@`, and the wide and small ones that look like it.
+    for at in ["@", "\u{ff20}", "\u{fe6b}"] { if name.contains(at) { return .None } }
+    if name.is_empty() { return .None }
+    assert name.len() <= NAME_CHARACTERS_MAX * 4
+    assert !name.contains("@")
+    .Some(name)
+}
