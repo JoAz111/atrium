@@ -1,0 +1,92 @@
+/// The part of the desk that looks for mail: at once on this computer, and then on the server.
+namespace app.live
+
+/// What somebody looks for, and what came of it.
+priv struct Hunt {
+    text: str
+    /// What the server found, in its own names.
+    remotes: Vec<str> = []
+    /// Where the server goes on, or empty.
+    position: str = ""
+    reach: core.state.Reach = .Here
+    /// How many of `remotes` are not on this computer yet.
+    missing_count: u64 = 0
+}
+
+priv const HERE_COUNT_MAX: u64 = 50
+/// Whoever wants to see more than this from the server had better look for something else.
+priv const REMOTES_COUNT_MAX: u64 = 300
+
+priv fn search(mut desk: Desk, ways: Ways, text: str) needs { Room } fails { sql.Error } {
+    if text.is_empty() {
+        desk.hunt = .None
+        let _ = ways.nudges.send(.Search { text: "", position: "" })
+        return
+    }
+    desk.hunt = .Some(Hunt { text: text.clone() })
+    show_found(mut desk, ways)?
+}
+
+priv fn search_server(mut desk: Desk, ways: Ways, text: str) {
+    let .Some(h) = desk.hunt else { return }
+    if h.text != text { return }
+    let position = h.position.clone()
+    desk.hunt = .Some(Hunt { reach: .Asking, ..h.clone() })
+    let _ = ways.nudges.send(.Search { text: text.clone(), position })
+    assert desk.hunt.is_some()
+}
+
+/// The server answered, or did not when there are no `finds`.
+priv fn take_finds(
+    mut desk: Desk,
+    ways: Ways,
+    text: str,
+    finds: Option<sync.Finds>,
+) needs { Room } fails { sql.Error } {
+    let .Some(h) = desk.hunt else { return }
+    if h.text != text || !(h.reach is .Asking) { return }
+    let after = h.clone()
+    match finds {
+        .None => after.reach = .Failed
+        .Some(f) => {
+            after.reach = .Everywhere
+            for remote in f.remotes {
+                if after.remotes.len() == REMOTES_COUNT_MAX { break }
+                if !after.remotes.contains(remote) { after.remotes.push(remote.clone()) }
+            }
+            let is_full = after.remotes.len() == REMOTES_COUNT_MAX
+            after.position = if is_full { "" } else { f.position.clone() }
+        }
+    }
+    assert after.remotes.len() <= REMOTES_COUNT_MAX
+    desk.hunt = .Some(after)
+    show_found(mut desk, ways)?
+}
+
+priv fn show_found(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
+    let .Some(h) = desk.hunt else { return }
+    let .Some(engine) = desk.engine else { return }
+    let rows = sync.store.search(engine.account, h.text, HERE_COUNT_MAX)?
+    let here = [row.id for row in rows]
+    for row in move sync.store.threads_of(engine.account, h.remotes)? {
+        if !here.contains(row.id) { rows.push(row) }
+    }
+    let missing_count = sync.store.missing_count(engine.account, h.remotes)?
+    let found = core.state.Found {
+        text: h.text.clone(),
+        threads: sync.store.threads(rows, owner_of(ways).address, { ms => minute_of(ms) })?,
+        here_count: here.len(),
+        // What the server found may still be on its way.
+        reach: if missing_count > 0 && h.reach is .Everywhere { .Asking } else { h.reach },
+        has_more: !h.position.is_empty(),
+    }
+    desk.hunt = .Some(Hunt { missing_count, ..h.clone() })
+    tell(ways, .Found(found))
+    assert here.len() <= HERE_COUNT_MAX
+}
+
+/// Something new was stored, which the search may have waited for.
+priv fn refresh_found(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
+    let .Some(h) = desk.hunt else { return }
+    if h.missing_count > 0 { show_found(mut desk, ways)? }
+}

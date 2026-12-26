@@ -19,7 +19,7 @@ priv const FOLDER: str = "goldens/window"
 
 /// Compare the drawings and each script against their answers unless explicitly updating them.
 priv fn run_all(o: Options) -> u8 needs {
-    app.platform.Rope, hand.Hand, page.Engine, std.sys.Clock, std.sys.Env, std.sys.Fs,
+    app.platform.Rope, hand.Hand, page.Engine, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
     std.sys.Random, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost
 } fails { std.sys.IoError, std.Malformed, Wrong } {
     // Fonts decide where a line is cut and how a picture looks, and each system has its own.
@@ -63,6 +63,7 @@ pub fn main() -> u8 {
         app.platform.Rope,
         hand.Hand,
         page.Engine,
+        stay.App,
         std.sys.Host,
         std.tasks.PoolTasks,
         ui.WindowHost,

@@ -1,0 +1,255 @@
+/// The panel that finds mail and commands, above everything else. The keyboard does all of it.
+namespace app.view
+
+priv const SEARCH_WIDTH: f32 = 600.0
+priv const SEARCH_BAR_HEIGHT: f32 = 52.0
+priv const SEARCH_FIELD_HEIGHT: f32 = 30.0
+priv const SEARCH_LIST_HEIGHT: f32 = 404.0
+priv const SEARCH_ROW_HEIGHT: f32 = 36.0
+
+priv fn search_panel_id() -> ui.Id {
+    ui.key("root").child("search").child("middle").child("panel")
+}
+
+pub fn search_field_id() -> ui.Id { search_panel_id().child("bar").child("field") }
+
+pub fn search_list_id() -> ui.Id { search_panel_id().child("rows") }
+
+pub fn search_row_id(at: u64) -> ui.Id { search_list_id().child(choice_key(at)) }
+
+priv fn choice_key(at: u64) -> str { "choice$at" }
+
+priv fn find(seek: core.state.Seek) -> core.state.Msg { .Find { seek: seek.clone() } }
+
+priv fn command_symbol(command: core.state.Command) -> app.icons.Icon {
+    match command {
+        .Go { mailbox } => mailbox_symbol(mailbox)
+        .Compose => .Compose
+        .Archive => .Archive
+        .MarkUnread => .MarkUnread
+    }
+}
+
+priv fn search_panel(mut v: ui.View<core.state.Msg>, desk: Desk, h: core.state.Search) {
+    let look = desk.look
+    let width = std.num.min(SEARCH_WIDTH, v.width() - 48.0)
+    let rows_height = std.num.min(SEARCH_LIST_HEIGHT, v.height() - SEARCH_BAR_HEIGHT - 80.0)
+    let shade = v.style(ui.Style {
+        overlay: true, bg: .Some(ui.Color.from_rgb(0, 0.22)), fade_enter: true,
+    })
+    let sheet = v.style(ui.Style {
+        bg: .Some(look.ground.color()),
+        radius: 15.0,
+        border_w: 1.0,
+        border: .Some(look.line.color()),
+        clip_children: true,
+        shadow_blur: 24.0,
+        shadow_dy: 10.0,
+        shadow_alpha: 0.24,
+        fade_enter: true,
+        enter_dy: 10.0,
+    })
+    v.stack("search", ui.Box { h: .Fill, style: shade }) { mut v =>
+        v.on_click(find(.Toggle))
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(width), h: .Hug, style: sheet }) { mut v =>
+                // A click beside the rows does nothing, and closes nothing either.
+                v.on_click(find(.Hold))
+                search_keys(mut v)
+                search_bar(mut v, look, h)
+                rule(mut v, "rule", look.line)
+                v.scroll("rows", ui.Box {
+                    h: .Fixed(rows_height), pad: spread(0.0, 0.0, 0.0, 6.0),
+                }) { mut v => search_rows(mut v, desk, h, width) }
+            }
+        }
+    }
+}
+
+priv fn search_bar(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    h: core.state.Search,
+) {
+    v.row("bar", ui.Box {
+        h: .Fixed(SEARCH_BAR_HEIGHT), align: .Center, pad: spread(16.0, 0.0, 12.0, 0.0),
+    }) { mut v =>
+        symbol(mut v, "glass", .Search, 20.0, 15.0, look.text_muted)
+        let color = if h.text.is_empty() { look.text_muted } else { look.text }
+        let style = v.style(ui.Style {
+            font: font(16.0), color: .Some(color.color()), bg: .Some(ui.Color.clear()),
+        })
+        let hint = "Search mail or type a command"
+        let spec = ui.FieldSpec { h: .Fixed(SEARCH_FIELD_HEIGHT), style }
+        v.field("field", hint, h.text, spec, { move text => find(.Edit { text }) })
+        v.on_key(.Down, ui.Mods {}, find(.Step { is_down: true }))
+        v.on_key(.Up, ui.Mods {}, find(.Step { is_down: false }))
+        v.on_key(.Tab, ui.Mods {}, find(.Step { is_down: true }))
+        v.on_key(.Tab, ui.Mods { shift: true }, find(.Step { is_down: false }))
+        v.on_key(.Enter, ui.Mods {}, find(.Pick))
+        if h.text.is_empty() { return }
+        let face = Face { symbol: .Clear, label: "Clear search", side: 26.0 }
+        icon_button(mut v, look, "clear", face, look.text_muted, find(.Edit { text: "" }))
+    }
+}
+
+priv fn search_head(mut v: ui.View<core.state.Msg>, look: app.look.Palette, text: str) {
+    v.row("head$text", ui.Box { pad: spread(16.0, 10.0, 16.0, 4.0) }) { mut v =>
+        let style = ink(mut v, font(11.0, app.look.SEMIBOLD), look.text_muted)
+        v.text("text", text, style)
+        v.describe_heading()
+    }
+}
+
+/// What to say when nothing was found, or not yet.
+priv fn search_hint(h: core.state.Search) -> str {
+    if h.text.trim().len() < core.state.SEEK_BYTES_MIN {
+        return "Type another character to search all mail"
+    }
+    match h.reach {
+        .Here | .Asking => "Searching all mail…"
+        .Everywhere => "No matching mail or commands"
+        .Failed => "No matches in the mail on this computer"
+    }
+}
+
+priv fn search_rows(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    h: core.state.Search,
+    width: f32,
+) {
+    let look = desk.look
+    let commands = desk.state.commands()
+    if h.reach is .Failed {
+        search_head(mut v, look, "The server did not answer. This is the mail on this computer.")
+    }
+    if commands.is_empty() && h.found.is_empty() {
+        v.col("nothing", ui.Box { align: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
+            // Only once everybody has answered is it certain that there is none.
+            if h.reach is .Everywhere | .Failed {
+                app.icons.illustration(mut v, .NoResults, 96.0, look)
+            }
+            let quiet = ink(mut v, font(13.0), look.text_muted)
+            v.text("text", search_hint(h), quiet)
+        }
+        return
+    }
+    if !commands.is_empty() { search_head(mut v, look, "Commands") }
+    for i in 0..commands.len() {
+        let c = commands[i]
+        choice_row(mut v, look, h, i, width) { mut v =>
+            symbol(mut v, "symbol", command_symbol(c), 22.0, 14.0, look.text_second)
+            line(mut v, "title", c.title(), width - 80.0, font(13.0), look.text)
+        }
+    }
+    let count = commands.len()
+    for i in 0..h.found.len() {
+        if i == 0 { search_head(mut v, look, "Mail") } else if i == h.here_count {
+            search_head(mut v, look, "More from the server")
+        }
+        let t = h.found[i]
+        choice_row(mut v, look, h, count + i, width) { mut v => found_mail(mut v, desk, t, width) }
+    }
+    if h.has_more { more_found(mut v, look, h, width) }
+}
+
+/// One thing to choose. `body` draws what is on it.
+priv fn choice_row(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    h: core.state.Search,
+    at: u64,
+    width: f32,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    let is_picked = at == h.picked
+    let rest = if is_picked { look.ground.under(look.active).color() } else { ui.Color.clear() }
+    let over = if is_picked { look.active } else { look.hover }
+    let lit = v.style(ui.Style {
+        radius: 8.0, bg: .Some(rest), hover_bg: .Some(look.ground.under(over).color()),
+    })
+    v.row(choice_key(at), ui.Box { h: .Fixed(SEARCH_ROW_HEIGHT), pad: ui.Insets.xy(6.0, 0.0) }) {
+        mut v => v.row("lit", ui.Box {
+            w: .Fixed(width - 12.0),
+            h: .Fill,
+            align: .Center,
+            gap: 10.0,
+            pad: ui.Insets.xy(10.0, 0.0),
+            style: lit,
+        }) { mut v =>
+            v.on_click(find(.PickAt { at }))
+            v.describe(0, if is_picked { "Selected" } else { "" })
+            body(mut v)
+        }
+    }
+}
+
+priv fn found_mail(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    t: core.mail.Thread,
+    width: f32,
+) {
+    let look = desk.look
+    // The edges, the picture, the date, and the gaps between them.
+    let room = width - 12.0 - 20.0 - 22.0 - DATE_WIDTH - 3.0 * 10.0
+    let sender_face = font(13.0, app.look.SEMIBOLD)
+    let sender_width = std.num.min(v.measure_text(t.sender, sender_face) + 1.0, room * 0.4)
+    avatar(mut v, desk, t.sender, t.address, 22.0)
+    v.row("words", ui.Box { w: .Fixed(room), align: .Center, gap: 10.0 }) { mut v =>
+        line(mut v, "sender", t.sender, sender_width + SLACK, sender_face, look.text)
+        let subject = if t.subject.is_empty() { "(No subject)" } else { t.subject.clone() }
+        let left = room - sender_width - SLACK - 10.0
+        line(mut v, "subject", subject, left, font(13.0), look.text_muted)
+    }
+    let right = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, app.look.REGULAR, .Right),
+        color: .Some(look.text_meta.color()),
+    })
+    // No heading says which day it was, so only today's mail shows its time.
+    let day = core.day.heading(t.minute, desk.state.now)
+    let when = if day == "Today" { core.day.time(t.minute) } else { day }
+    v.text_box("date", when, .Fixed(DATE_WIDTH), .Hug, right)
+}
+
+priv fn more_found(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    h: core.state.Search,
+    width: f32,
+) {
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
+        color: .Some(look.text_second.color()),
+        radius: 8.0,
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+    })
+    let text = if h.reach is .Asking { "Searching all mail…" } else { "Show more results" }
+    v.button_box("more", text, .Fixed(width), .Fixed(SEARCH_ROW_HEIGHT), style, find(.More))
+}
+
+/// The way in for a hand, at the top of the sidebar.
+priv fn search_button(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
+    let lit = v.style(ui.Style {
+        radius: 8.0,
+        border_w: 0.5,
+        border: .Some(look.line.color()),
+        bg: .Some(look.active.veil(look.sidebar).color()),
+        hover_bg: .Some(look.nav_active.veil(look.sidebar).color()),
+    })
+    v.col("find", ui.Box { pad: ui.Insets.xy(12.0, 11.0) }) { mut v =>
+        v.row("lit", ui.Box {
+            h: .Fixed(32.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 0.0), style: lit,
+        }) { mut v =>
+            v.on_click(find(.Toggle))
+            symbol(mut v, "glass", .Search, 18.0, 13.0, look.text_muted)
+            let words = ink(mut v, font(13.0), look.text_muted)
+            v.text("text", "Search mail", words)
+            v.space()
+            let keys = ink(mut v, font(12.0), look.text_muted)
+            v.text("keys", "⌘K", keys)
+        }
+    }
+}

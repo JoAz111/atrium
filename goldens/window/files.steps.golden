@@ -16,8 +16,7 @@ look
     to Ada Example
     Here is the plan.
     [Picture]
-    plan.pdf | _.._fdp.exe
-    pdf | save | program | save
+    pdf | plan.pdf | save | program | _.._fdp.exe | save
     8 bytes | 10 bytes
     reply | Reply | reply_all | Reply All | forward | Forward
 picture files

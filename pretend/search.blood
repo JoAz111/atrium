@@ -1,0 +1,54 @@
+/// How the pretended servers look for mail.
+namespace pretend
+
+priv const FINDS_COUNT: u64 = 10
+
+/// Everything that has `text` in its subject. `position` says how many were listed before.
+pub fn World.search(
+    mut w: World,
+    text: str,
+    position: str,
+    cost: u64,
+) -> sync.Finds fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    let horizon = w.horizon()
+    let aside: Vec<str> = [w.box_of(.Trash), w.box_of(.Spam)]
+    let all: Vec<str> = []
+    for mail in w.mails {
+        let .Some(state) = mail.state(horizon) else { continue }
+        if state.is_gone || state.boxes.any({ box => aside.contains(box) }) { continue }
+        if mail.letter.subject.contains(text) { all.push(mail.letter.remote.clone()) }
+    }
+    w.weather.reply()?
+    let from = std.num.min(std.num.parse_u64(position) ?? 0, all.len())
+    let to = std.num.min(from + FINDS_COUNT, all.len())
+    assert from <= to
+    sync.Finds {
+        remotes: all[from..to].to_vec(),
+        position: if to < all.len() { "$to" } else { "" },
+    }
+}
+
+/// Whether Gmail would find a mail by `question`: each word anywhere in it, or `from:` somebody.
+priv fn Note.has(note: Note, question: str) -> bool {
+    if note.labels.contains("TRASH") || note.labels.contains("SPAM") { return false }
+    let all = "${note.subject} ${note.from} ${note.to} ${note.html}".lower()
+    for word in question.lower().split(" ") {
+        if word.starts_with("from:") {
+            if !note.from.lower().contains(word["from:".len()..word.len()]) { return false }
+        } else if !all.contains(word) { return false }
+    }
+    true
+}
+
+/// Answers a search, a few at a time like every list.
+pub fn Google.look_for(g: Google, question: str, token: str) -> gmail.Answer {
+    assert !question.is_empty()
+    let newest = [
+        n.clone() for n in g.notes if if question.starts_with("rfc822msgid:") {
+            n.mail_id == "<${question.replace("rfc822msgid:", "").replace(" in:sent", "")}>"
+        } else { n.has(question) }
+    ]
+    newest.sort_by { a, b => b.sent_ms.cmp(a.sent_ms) }
+    g.page(newest, token)
+}

@@ -1,0 +1,53 @@
+account
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+alerts
+back
+arrive Are we still on?
+front
+wait Are we still on?
+alerts
+press g
+press t
+wait Re: Tickets
+press cmd+k
+type tick
+answer 1
+wait Shall we say noon?
+look
+alerts
+back
+flood 4
+front
+wait 3
+alerts
+press escape
+look
+answer 3
+wait Shall we say noon?
+look
+back
+flood 12
+front
+wait 8
+alerts
+answer 4
+wait Wave 12
+look
+press cmd+k
+type tick
+wait Mail
+press enter
+wait I have them.
+press cmd+k
+type noon
+press enter
+wait Shall we say noon?
+look
+restart
+wait Wave 11
+alerts

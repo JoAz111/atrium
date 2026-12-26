@@ -23,5 +23,6 @@ pub fn draw(desk: Desk, mut v: ui.View<core.state.Msg>) {
         }
         if s.writing is .Some(w) && w.is_panel { panel(mut v, desk, w) }
         toast(mut v, desk)
+        if s.search is .Some(h) { search_panel(mut v, desk, h) }
     }
 }

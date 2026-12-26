@@ -147,18 +147,6 @@ pub fn Google.send(mut g: Google, r: gmail.Request) -> gmail.Answer {
     fine("{\"id\":\"$id\"}")
 }
 
-/// Looks for a mail by its `Message-ID`, which is all that Atrium searches for.
-pub fn Google.look_for(g: Google, question: str) -> gmail.Answer {
-    let wanted = question.replace("rfc822msgid:", "").replace(" in:sent", "")
-    assert !wanted.contains(" ")
-    for note in g.notes {
-        if note.mail_id == "<$wanted>" {
-            return fine("{\"messages\":[{\"id\":\"${note.id}\",\"threadId\":\"${note.thread}\"}]}")
-        }
-    }
-    fine("{\"resultSizeEstimate\":0}")
-}
-
 /// What was sent from Atrium, for a test to read. The names of the mails are random, so it only
 /// says which one an answer belongs to.
 pub fn Google.describe_sent(g: Google) -> str {

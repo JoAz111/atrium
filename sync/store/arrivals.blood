@@ -1,0 +1,42 @@
+/// New mail that somebody should hear of.
+namespace sync.store
+
+/// Mail that is older is no news, such as what came while this computer was off for days.
+priv const NEWS_MS_MAX: u64 = 24 * 60 * 60_000
+
+@derive(sql.Row)
+priv struct ArrivalRow { thread: u64, sender: str, address: str, subject: str }
+
+/// Those of `remotes` that lie unread in the inbox, one for each conversation, the newest first.
+/// They have to be messages that were not known before. Until everything is here, that alone does
+/// not make them new, so mail from before the account was opened here does not count.
+pub fn arrivals(
+    account: u64,
+    shelf: core.replay.Shelf,
+    remotes: [str],
+    now_ms: u64,
+) -> Vec<sync.Arrival> needs { sql.Db } fails { sql.Error } {
+    if remotes.is_empty() { return [] }
+    assert remotes.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    let .Some(inbox) = shelf.find(.Inbox) else { return [] }
+    let names = [r.clone() for r in remotes]
+    let since_ms = now_ms.saturating_sub(NEWS_MS_MAX)
+    let rows = sql"SELECT m.thread, m.sender, m.address, m.subject FROM messages m
+        JOIN accounts a ON a.id = m.account AND m.sent_ms >= a.since_ms
+        JOIN message_boxes b ON b.message = m.id AND b.box = $inbox
+        WHERE m.account = $account AND m.remote IN ${sql.list(names)} AND m.is_unread = 1
+            AND m.sent_ms >= $since_ms
+        ORDER BY m.sent_ms DESC, m.id DESC".query_as<ArrivalRow>()?
+    let out: Vec<sync.Arrival> = []
+    for row in rows {
+        if out.any({ a => a.thread == row.thread }) { continue }
+        out.push(sync.Arrival {
+            thread: row.thread,
+            sender: row.sender.clone(),
+            address: row.address.clone(),
+            subject: row.subject.clone(),
+        })
+    }
+    assert out.len() <= remotes.len()
+    out
+}

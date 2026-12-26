@@ -46,6 +46,9 @@ pub enum Msg {
     ToggleLeaving
     SignOut
     Write { pen: Pen }
+    /// In the panel that finds mail and commands.
+    Find { seek: Seek }
+    TurnTo { is_in_front: bool }
     /// Looks at a file that came with a mail, or keeps it among the downloads.
     Fetch { file: u64, keeps: bool }
 }
@@ -87,7 +90,17 @@ pub enum Effect {
     /// Shows a file above the window, or where it is in its folder.
     Preview { path: str }
     Reveal { path: str }
-    /// These three are for the window itself.
+    /// Brings [[News.Found]] with what is on this computer. An empty text ends the search.
+    Search { text: str }
+    /// Brings it once more with what the server found, and each time after that with more.
+    SearchServer { text: str }
+    Alert(Alert)
+    /// The number on the icon of the app, or none when it is 0.
+    Badge { count: u64 }
+    /// Asks the server at once what is new.
+    Refresh
+    /// These are for the window itself.
+    FocusSearch
     Focus { draft: u64, field: Field }
     Format { draft: u64, mark: Mark }
     MakeLink { draft: u64, address: str }
@@ -109,6 +122,8 @@ pub struct Mail {
     pub has_more: bool = false
     /// The number of the last decision that is in it.
     pub deed_number: u64 = 0
+    /// The conversation that was opened last, when `threads` does not have it.
+    pub guest: Option<core.mail.Thread> = .None
 }
 
 /// A mail that did not go out.
@@ -141,6 +156,10 @@ pub enum News {
     /// Where a file is that was asked for.
     File { file: u64, path: str }
     FileFailed { file: u64 }
+    Found(Found)
+    Arrived { arrivals: Vec<Arrival> }
+    /// Somebody clicked on an [[Alert]].
+    Called { thread: Option<core.mail.Thread> }
 }
 
 @derive(Copy, Eq, Show) pub enum Load { Waiting, Ready, Failed }
@@ -189,6 +208,9 @@ pub struct State {
     pub status: str = ""
     /// Unread conversations in the inbox.
     pub unread_count: u64 = 0
+    /// The number that the icon has.
+    pub badge_count: u64 = 0
+    pub is_in_front: bool = false
     /// As many conversations as were asked for.
     pub count_max: u64 = core.mail.THREADS_PAGE_COUNT
     /// Whether there are older ones.
@@ -206,6 +228,9 @@ pub struct State {
     pub undo_s: u64 = 0
     pub unsent: Vec<Unsent> = []
     pub fetching: Option<Fetching> = .None
+    pub search: Option<Search> = .None
+    /// The conversation that is open, when the list does not have it. It is the last of `threads`.
+    pub guest: Option<u64> = .None
     pub has_sidebar: bool = true
     pub outbox: Vec<Effect> = []
 }
@@ -248,6 +273,7 @@ pub fn State.find(s: State, thread: u64) -> Option<u64> {
 pub fn State.has_tabs(s: State) -> bool { s.source is .Mailbox { mailbox: .Inbox } }
 
 pub fn State.shows(s: State, thread: core.mail.Thread) -> bool {
+    if s.guest == .Some(thread.id) { return false }
     match s.source {
         .Mailbox { mailbox } => {
             if !mailbox.holds(thread) { return false }
@@ -302,7 +328,8 @@ pub fn State.is_sound(s: State) -> bool {
     if s.count_max > core.mail.THREADS_COUNT_MAX { return false }
     if s.selected is .Some(id) && s.find(id).is_none() { return false }
     if s.writing is .Some(w) && s.undoable == .Some(w.draft.id) { return false }
-    let .Some(reading) = s.reading else { return true }
+    let .Some(reading) = s.reading else { return s.guest.is_none() }
+    if s.guest is .Some(id) && id != reading.thread { return false }
     if s.find(reading.thread).is_none() { return false }
     reading.unfolded.len() == reading.messages.len()
 }

@@ -15,6 +15,8 @@ pub struct Desk {
     pub pages: Vec<Page> = []
     /// Where the keyboard goes once it is drawn.
     pub focus: Option<core.state.Field> = .None
+    /// Whether it goes to the field of the search instead.
+    pub wants_search: bool = false
     /// Scenarios have a window that never comes onto the screen.
     pub is_hidden: bool = false
     portraits: Vec<Portrait> = []

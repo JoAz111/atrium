@@ -12,6 +12,28 @@ pub struct Done {
     pub notices: Vec<sync.Notice>
 }
 
+/// What came of the messages that one answer was about.
+priv struct Heard {
+    /// The conversations that have to be put together again.
+    touched: Vec<u64> = []
+    /// The names of those that nobody here knew before, unless they are only old.
+    fresh: Vec<str> = []
+}
+
+/// Ends the transaction of an answer. Returns what the window should know of.
+priv fn conclude(
+    account: u64,
+    shelf: core.replay.Shelf,
+    move heard: Heard,
+    now_ms: u64,
+) -> Vec<sync.Notice> needs { sql.Db } fails { sql.Error } {
+    let Heard { touched, fresh } = move heard
+    sync.store.refresh_all(touched, shelf)?
+    let arrivals = sync.store.arrivals(account, shelf, fresh, now_ms)?
+    assert arrivals.len() <= fresh.len()
+    if arrivals.is_empty() { [.Changed] } else { [.Changed, .Arrived { arrivals }] }
+}
+
 /// Returns the streams to read, in their order.
 pub fn learn_boxes(
     account: u64,
@@ -38,29 +60,31 @@ pub fn pull(
     shelf: core.replay.Shelf,
     id: u64,
     now_ms: u64,
-) -> bool needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
-    let .Some(stream) = sync.store.stream(id)? else { return false }
+) -> Done needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    let .Some(stream) = sync.store.stream(id)? else {
+        return Done { has_more: false, notices: [.Changed] }
+    }
     let page = sync.Endpoint.pull(stream.remote, stream.position)?
     assert page.items.len() <= sync.PAGE_ITEMS_COUNT_MAX
     assert !page.position.is_empty()
-    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
-        let touched: Vec<u64> = []
-        for item in page.items { take(account, stream, item, mut touched, now_ms)? }
+    let notices = sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let heard = Heard {}
+        for item in page.items { take(account, stream, item, mut heard, now_ms)? }
         let is_listed = stream.is_listed || !page.has_more
         sync.store.move_on(id, page.position, is_listed)?
         if is_listed && !stream.is_listed {
             let _ = sync.store.sweep(account, stream, now_ms, now_ms + SETTLED_MS)?
         }
-        sync.store.refresh_all(touched, shelf)?
+        conclude(account, shelf, move heard, now_ms)?
     } }?
-    page.has_more || !stream.is_listed
+    Done { has_more: page.has_more || !stream.is_listed, notices }
 }
 
 priv fn take(
     account: u64,
     stream: sync.store.Stream,
     item: sync.Item,
-    mut touched: Vec<u64>,
+    mut heard: Heard,
     now_ms: u64,
 ) needs { sql.Db } fails { sql.Error } {
     match item {
@@ -74,8 +98,10 @@ priv fn take(
                 return sync.store.want(account, w, now_ms)?
             }
             let written = sync.store.write(account, letter)?
-            for thread in written.touched { touched.push(thread) }
+            for thread in written.touched { heard.touched.push(thread) }
             if written.touched.is_empty() { return }
+            // While a box is read for the first time, everything in it is new and nothing is news.
+            if written.is_new && stream.is_listed { heard.fresh.push(letter.remote.clone()) }
             // A folder that describes a message is the one it is in, and we know that folder.
             assert written.knows_boxes
             sync.store.unwant(account, letter.remote)?
@@ -98,7 +124,9 @@ priv fn take(
         }
         .Gone { remote } => {
             sync.store.unwant(account, remote)?
-            if sync.store.remove(account, remote)? is .Some(thread) { touched.push(thread) }
+            if sync.store.remove(account, remote)? is .Some(thread) {
+                heard.touched.push(thread)
+            }
         }
     }
 }
@@ -129,17 +157,17 @@ pub fn fetch(
     shelf: core.replay.Shelf,
     asked: [sync.store.Wanted],
     now_ms: u64,
-) needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+) -> Vec<sync.Notice> needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
     assert asked.len() > 0
     let answers = sync.Endpoint.fetch([w.remote.clone() for w in asked])?
     assert answers.len() <= asked.len()
     sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
-        let touched: Vec<u64> = []
+        let heard = Heard {}
         for each in asked {
             let at = answers.find_index { answer => answer.remote() == each.remote }
             let w = if at is .Some(i) { doubted(each, answers[i], now_ms) } else { each.clone() }
             let is_settled = match at {
-                .Some(i) => settle(account, w, answers[i], mut touched, now_ms)?
+                .Some(i) => settle(account, w, answers[i], mut heard, now_ms)?
                 .None => false
             }
             if !is_settled { sync.store.postpone(account, w, now_ms)? } else {
@@ -148,7 +176,7 @@ pub fn fetch(
                 }
             }
         }
-        sync.store.refresh_all(touched, shelf)?
+        conclude(account, shelf, move heard, now_ms)?
     } }?
 }
 
@@ -171,7 +199,7 @@ priv fn settle(
     account: u64,
     w: sync.store.Wanted,
     answer: sync.Answer,
-    mut touched: Vec<u64>,
+    mut heard: Heard,
     now_ms: u64,
 ) -> bool needs { sql.Db } fails { sql.Error } {
     assert answer.remote() == w.remote
@@ -181,14 +209,17 @@ priv fn settle(
             let is_old = letter.version < w.version || letter.boxes.contains(w.left_box)
             if is_old && !is_last_try { return false }
             let written = sync.store.write(account, letter)?
-            for thread in written.touched { touched.push(thread) }
+            for thread in written.touched { heard.touched.push(thread) }
+            if written.is_new && !w.is_backlog { heard.fresh.push(letter.remote.clone()) }
             written.knows_boxes || is_last_try
         }
         .Missing { remote } => {
             assert w.settled_ms > 0
             // A change that was just named is asked for again soon, and all else when it settled.
             if now_ms < w.settled_ms { return w.version == 0 || is_last_try }
-            if sync.store.remove(account, remote)? is .Some(thread) { touched.push(thread) }
+            if sync.store.remove(account, remote)? is .Some(thread) {
+                heard.touched.push(thread)
+            }
             true
         }
     }
@@ -227,6 +258,25 @@ pub fn fetch_file(
     }
     assert file > 0
     .File { file, data: sync.Endpoint.file(source.mail, source.remote, source.size)? }
+}
+
+/// Asks the server what `text` finds. What is not here yet is fetched right after.
+pub fn search(
+    account: u64,
+    text: str,
+    position: str,
+    now_ms: u64,
+) -> sync.Notice needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    assert !text.is_empty()
+    let finds = sync.Endpoint.search(text, position)?
+    assert finds.remotes.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        for remote in finds.remotes {
+            if sync.store.is_held(account, remote)? { continue }
+            sync.store.want(account, wanted(remote, 0, ""), now_ms)?
+        }
+    } }?
+    .Found { text: text.clone(), remotes: finds.remotes.clone(), position: finds.position.clone() }
 }
 
 /// Fetches a file that a draft takes along.

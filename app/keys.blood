@@ -31,7 +31,10 @@ priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
         for jump in JUMPS { on_char(mut v, jump.0, .ShowMailbox { mailbox: jump.1 }) }
         return
     }
+    // The panel has its own keys, since nothing beneath it gets any.
+    if s.search.is_some() { return }
     if s.writing is .Some(w) { return writing_keys(mut v, w) }
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, find(.Toggle))
     if s.undoable.is_some() { v.key(.Char { ch: 'z' }, ui.Mods { cmd: true }, pen(.Undo)) }
     v.key(.Char { ch: 'c' }, ui.Mods {}, pen(.New))
     v.key(.Char { ch: 'g' }, ui.Mods {}, .StartJump)
@@ -52,6 +55,12 @@ priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
     v.key(.Up, ui.Mods {}, .Step { is_down: false })
     v.key(.Tab, ui.Mods {}, .CycleCategory { is_forward: true })
     v.key(.Tab, ui.Mods { shift: true }, .CycleCategory { is_forward: false })
+}
+
+/// The rest is only for the field, which has the keyboard while the panel is open.
+priv fn search_keys(mut v: ui.View<core.state.Msg>) {
+    v.key(.Escape, ui.Mods {}, find(.Toggle))
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, find(.Toggle))
 }
 
 /// While something is written, letters are only letters. These come from the fields, and the web

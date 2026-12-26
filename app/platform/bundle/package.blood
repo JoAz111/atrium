@@ -1,0 +1,7 @@
+/// Makes the app that the system knows by its name and icon.
+Package {
+    name: "bundle"
+    version: "0.0.1"
+    entry: "bundle.main"
+    caps: [.Fs, .Stdio, .Env, .Process]
+}

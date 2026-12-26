@@ -18,7 +18,8 @@ pub fn Day.happen(
         world.with { mut w => arrive(mut w, mut dice, name) }
         return
     }
-    if roll < 84 { return d.open_one()? }
+    if roll < 82 { return d.open_one()? }
+    if roll < 85 { return d.seek_one() }
     if roll < 88 {
         // Everything that was not written down is lost.
         // Half of the time it ends in good order, and sends what still waits.
@@ -26,6 +27,7 @@ pub fn Day.happen(
         d.note(if is_calm { "ends and starts" } else { "breaks down and starts" })
         if is_calm { sync.finish(mut d.engine, d.now_ms)? }
         d.engine = sync.Engine.start("you@example.com", d.now_ms)?
+        d.sought = .None
         return
     }
     if roll < 92 {

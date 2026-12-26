@@ -1,0 +1,117 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+alerts
+    on the icon: 1
+back
+arrive Are we still on?
+front
+wait Are we still on?
+alerts
+    on the icon: 2
+    Maya Chen | Are we still on?
+press g
+press t
+wait Re: Tickets
+press cmd+k
+type tick
+answer 1
+wait Shall we say noon?
+look
+    selected: Re: Tickets
+    left | Sent | star | archive | unread | trash | reply
+    Are we still on?
+    Maya Chen | maya@example.com
+    MC | 20 Dec at 12:00
+    to Ada Example
+    Shall we say noon?
+    reply | Reply | reply_all | Reply All | forward | Forward
+alerts
+    on the icon: 1
+    Maya Chen | Are we still on?
+back
+flood 4
+front
+wait 3
+alerts
+    on the icon: 3
+    Maya Chen | Are we still on?
+    Maya Chen | Wave 3
+    Maya Chen | Wave 1
+press escape
+look
+    selected: Re: Tickets
+    Sent | compose
+    Today | Sun, 20 Dec
+    AE | Ada Example | Re: Tickets | — It's about Re: Tickets | 8:00 | star
+answer 3
+wait Shall we say noon?
+look
+    selected: Re: Tickets
+    left | Sent | star | archive | unread | trash | reply
+    Wave 1
+    Maya Chen | maya@example.com
+    MC | 20 Dec at 12:00
+    to Ada Example
+    Shall we say noon?
+    reply | Reply | reply_all | Reply All | forward | Forward
+back
+flood 12
+front
+wait 8
+alerts
+    on the icon: 8
+    Maya Chen | Are we still on?
+    Maya Chen | Wave 3
+    Maya Chen | Wave 1
+    6 new emails | Maya Chen
+answer 4
+wait Wave 12
+look
+    selected: Wave 12
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    HJ | Hill, Jonah | Wave 12 | — It's about Wave 12 | Receipts | 12:00 | star
+    MC | Maya Chen | Wave 11 | — It's about Wave 11 | 12:00 | star
+    HJ | Hill, Jonah | Wave 10 | — It's about Wave 10 | Receipts | 12:00 | star
+    MC | Maya Chen | Wave 9 | — It's about Wave 9 | 12:00 | star
+    HJ | Hill, Jonah | Wave 8 | — It's about Wave 8 | Receipts | 12:00 | star
+    MC | Maya Chen | Wave 7 | — It's about Wave 7 | 12:00 | star
+    HJ | Hill, Jonah | Wave 6 | — It's about Wave 6 | Receipts | 12:00 | star
+    MC | Maya Chen | Wave 5 | — It's about Wave 5 | 12:00 | star
+    HJ | Hill, Jonah | Wave 4 | — It's about Wave 4 | Receipts | 12:00 | star
+    HJ | Hill, Jonah | Wave 4 | — It's about Wave 4 | Receipts | 12:00 | star
+    MC | Maya Chen | Wave 3 | — It's about Wave 3 | 12:00 | star
+    MC | Maya Chen | Wave 3 | — It's about Wave 3 | 12:00 | star
+    HJ | Hill, Jonah | Wave 2 | — It's about Wave 2 | Receipts | 12:00 | star
+    HJ | Hill, Jonah | Wave 2 | — It's about Wave 2 | Receipts | 12:00 | star
+    MC | Maya Chen | Wave 1 | — It's about Wave 1 | 12:00 | star
+    MC | Maya Chen | Wave 1 | — It's about Wave 1 | 12:00 | star
+    MC | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    HJ | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+press cmd+k
+type tick
+wait Mail
+press enter
+wait I have them.
+press cmd+k
+type noon
+press enter
+wait Shall we say noon?
+look
+    selected: Wave 1
+    left | Inbox | star | archive | unread | trash | reply
+    Wave 1
+    Maya Chen | maya@example.com
+    MC | 20 Dec at 12:00
+    to Ada Example
+    Shall we say noon?
+    reply | Reply | reply_all | Reply All | forward | Forward
+restart
+wait Wave 11
+alerts
+    on the icon: 8

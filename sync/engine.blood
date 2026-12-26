@@ -31,8 +31,14 @@ pub struct Engine {
     priv opening: Vec<u64> = []
     /// Files that are wanted, the latest one last.
     priv files: Vec<u64> = []
+    /// Only the last search counts.
+    priv search: Option<Search> = .None
     pub needs_sign_in: bool = false
 }
+
+/// What the server is to look for, and where to go on.
+@derive(Eq, Show)
+priv struct Search { text: str, position: str }
 
 /// When to call [[step]] again.
 @derive(Copy, Eq, Show)
@@ -62,6 +68,11 @@ pub enum Notice {
     FileFailed { file: u64, why: str }
     /// The server no longer has a file that this draft was to take along.
     Lost { draft: u64 }
+    /// What the server found. `position` is where a next search goes on, or empty.
+    Found { text: str, remotes: Vec<str>, position: str }
+    SearchFailed { text: str }
+    /// Mail that nobody here has seen yet.
+    Arrived { arrivals: Vec<Arrival> }
     /// Something else went wrong. The engine tries again by itself.
     Failed { trouble: Trouble }
 }
@@ -78,6 +89,7 @@ priv enum Job {
     Send(sync.store.Outgoing)
     Act(sync.store.Due)
     File { file: u64 }
+    Search(Search)
     /// Fetches a file for a draft.
     Run(sync.store.Errand)
     /// Learns which boxes there are, which starts a pass.
@@ -91,7 +103,7 @@ pub fn Engine.start(
     address: str,
     now_ms: u64,
 ) -> Engine needs { Endpoint, sql.Db } fails { sql.Error } {
-    let account = sync.store.open_account(address)?
+    let account = sync.store.open_account(address, now_ms)?
     sync.store.wake(account, now_ms)?
     let traits = Endpoint.traits()
     assert traits.units_per_minute >= 100
@@ -119,6 +131,14 @@ pub fn Engine.fetch(mut e: Engine, file: u64) {
     let extra_count = e.files.len().saturating_sub(FILES_COUNT_MAX)
     e.files = [e.files[i] for i in extra_count..e.files.len()]
     assert e.files.len() <= FILES_COUNT_MAX
+}
+
+/// Somebody looks for mail. An empty text ends that.
+pub fn Engine.look_for(mut e: Engine, text: str, position: str) {
+    assert !text.is_empty() || position.is_empty()
+    e.search = if text.is_empty() { .None } else {
+        .Some(Search { text: text.clone(), position: position.clone() })
+    }
 }
 
 /// Asks what is new without waiting, such as when the window comes to the front.
@@ -222,6 +242,7 @@ priv fn choose(
     now_ms: u64,
 ) -> Option<Job> needs { sql.Db } fails { sql.Error } {
     if !e.opening.is_empty() { return .Some(.Open { thread: e.opening[e.opening.len() - 1] }) }
+    if e.search is .Some(s) { return .Some(.Search(s.clone())) }
     if sync.store.next_outgoing(e.account, now_ms)? is .Some(o) { return .Some(.Send(o)) }
     if sync.store.next_action(e.account, e.traits.apply_count_max)? is .Some(due) {
         return .Some(.Act(due))
@@ -249,6 +270,7 @@ priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
         .Send(o) => (if o.stage is .Waiting { t.send_cost } else { t.find_cost }, .Reader)
         .Act(due) => (t.apply_cost * due.targets.len(), .Reader)
         .File { .. } | .Run(_) => (t.file_cost, .Reader)
+        .Search(_) => (t.search_cost, .Reader)
         .StartPass => (t.boxes_cost, .Background)
         .Pull { .. } => (t.pull_cost, .Background)
         .Fetch { wanted } => (t.fetch_cost * wanted.len(), .Background)
@@ -283,6 +305,11 @@ priv fn run(
             e.files.retain { f => f != file }
             [notice]
         }
+        .Search(s) => {
+            let notice = sync.jobs.search(e.account, s.text, s.position, now_ms)?
+            e.search = .None
+            [notice]
+        }
         .Run(errand) => {
             sync.jobs.run_errand(errand)?
             []
@@ -295,13 +322,13 @@ priv fn run(
         }
         .Pull { stream } => {
             e.is_fetch_turn = true
-            if !sync.jobs.pull(e.account, e.shelf()?, stream, now_ms)? { drop_stream(mut e) }
-            [.Changed]
+            let done = sync.jobs.pull(e.account, e.shelf()?, stream, now_ms)?
+            if !done.has_more { drop_stream(mut e) }
+            done.notices
         }
         .Fetch { wanted } => {
             e.is_fetch_turn = false
             sync.jobs.fetch(e.account, e.shelf()?, wanted, now_ms)?
-            [.Changed]
         }
         .EndPass { started_ms } => {
             sync.jobs.end_pass(e.account, e.shelf()?, started_ms)?
@@ -343,6 +370,10 @@ priv fn cope(
         if trouble is .Refused { why: said } { why = said.clone() }
         notices.push(.FileFailed { file, why })
     }
+    if job is .Search(s) {
+        e.search = .None
+        notices.push(.SearchFailed { text: s.text.clone() })
+    }
     if job is .Run(errand) && trouble is .Refused { why } {
         return sync.outgoing.lose(errand, now_ms, why)?
     }
@@ -356,7 +387,7 @@ priv fn cope(
         } else { e.pace.back_off(0, now_ms) }
         .Refused { why } => if job is .Act(due) {
             return sync.jobs.refuse(e.shelf()?, due, why)?
-        } else if job is .Send(_) | .File { .. } && !notices.is_empty() {
+        } else if job is .Send(_) | .File { .. } | .Search(_) && !notices.is_empty() {
             return notices
         } else { e.pace.back_off(0, now_ms) }
     }

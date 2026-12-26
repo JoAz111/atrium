@@ -54,6 +54,8 @@ priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.pla
     desk.viewed = .None
     desk.pictures = []
     desk.asked = []
+    desk.hunt = .None
+    desk.guest = .None
     desk.people = []
     desk.shown = .None
     desk.is_stale = false

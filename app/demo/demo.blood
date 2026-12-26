@@ -112,8 +112,25 @@ priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<cor
             .Status { text: "This mail is invented, and so are its files" },
         ]
         .Preview { .. } | .Reveal { .. } => []
-        .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
+        .Search { text } => found(text, .Here)
+        .SearchServer { text } => found(text, .Everywhere)
+        // Invented mail stays out of the way of the real system.
+        .Alert(_) | .Badge { .. } | .Refresh => []
+        .FocusSearch | .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
     }
+}
+
+priv fn found(text: str, reach: core.state.Reach) -> Vec<core.state.News> {
+    let words = text.lower()
+    if words.is_empty() { return [] }
+    let threads: Vec<core.mail.Thread> = []
+    for id in 1..RECENT.len() + OLDER.len() + 1 {
+        let .Some(s) = seed(id) else { continue }
+        let all = "${s.sender} ${s.address} ${s.subject} ${s.preview}".lower()
+        if all.contains(words) { threads.push(thread(id, s)) }
+    }
+    let here_count = threads.len()
+    [.Found(core.state.Found { text: text.clone(), threads, here_count, reach })]
 }
 
 /// A draft that begins with nothing, or with the last mail of a conversation.
