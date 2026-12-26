@@ -71,6 +71,8 @@ pub enum Notice {
     /// What the server found. `position` is where a next search goes on, or empty.
     Found { text: str, remotes: Vec<str>, position: str }
     SearchFailed { text: str }
+    /// Mail that nobody here has seen yet.
+    Arrived { arrivals: Vec<Arrival> }
     /// Something else went wrong. The engine tries again by itself.
     Failed { trouble: Trouble }
 }
@@ -101,7 +103,7 @@ pub fn Engine.start(
     address: str,
     now_ms: u64,
 ) -> Engine needs { Endpoint, sql.Db } fails { sql.Error } {
-    let account = sync.store.open_account(address)?
+    let account = sync.store.open_account(address, now_ms)?
     sync.store.wake(account, now_ms)?
     let traits = Endpoint.traits()
     assert traits.units_per_minute >= 100
@@ -320,13 +322,13 @@ priv fn run(
         }
         .Pull { stream } => {
             e.is_fetch_turn = true
-            if !sync.jobs.pull(e.account, e.shelf()?, stream, now_ms)? { drop_stream(mut e) }
-            [.Changed]
+            let done = sync.jobs.pull(e.account, e.shelf()?, stream, now_ms)?
+            if !done.has_more { drop_stream(mut e) }
+            done.notices
         }
         .Fetch { wanted } => {
             e.is_fetch_turn = false
             sync.jobs.fetch(e.account, e.shelf()?, wanted, now_ms)?
-            [.Changed]
         }
         .EndPass { started_ms } => {
             sync.jobs.end_pass(e.account, e.shelf()?, started_ms)?

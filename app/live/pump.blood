@@ -13,6 +13,8 @@ pub enum Nudge {
     Search { text: str, position: str }
     /// There is something to tell the server.
     Hurry
+    /// Somebody wants to see what is new.
+    Refresh
 }
 
 /// What comes after serving one account.
@@ -66,6 +68,7 @@ priv fn serve(
                 .Ok(.File { file }) => engine.fetch(file)
                 .Ok(.Search { text, position }) => engine.look_for(text, position)
                 .Ok(.Hurry) => {}
+                .Ok(.Refresh) => engine.hurry()
                 .Err(.Timeout) => break
                 .Err(.Closed) => {
                     // A mail that still could be taken back goes out now, as nobody can any more.

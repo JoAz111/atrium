@@ -35,6 +35,8 @@ pub struct Day {
     priv carried: Vec<(str, str)> = []
     /// The last search, until it is answered.
     priv sought: Option<str> = .None
+    /// The subjects of the mails that somebody was told of. Each mail has its own.
+    priv announced: Vec<str> = []
 }
 
 /// The roles that every account starts with, and two boxes of its own.
@@ -188,6 +190,7 @@ priv fn Day.hear(
     if notice is .Changed { return }
     d.note("engine: $notice")
     d.hear_found(notice)
+    d.hear_arrived(notice)?
     let .Undone { thread, message, deed, .. } = notice else { return }
     let now_ms = d.now_ms
     let kept_count = sql"SELECT count(*) FROM action_targets t JOIN actions a ON a.id = t.action

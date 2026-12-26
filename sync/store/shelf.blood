@@ -8,9 +8,13 @@ pub const BOXES_COUNT_MAX: u64 = 10_000
 priv struct BoxRow { id: u64, remote: str, role: str }
 
 /// The account with this address, which is made when it is new.
-pub fn open_account(address: str) -> u64 needs { sql.Db } fails { sql.Error } {
+pub fn open_account(
+    address: str,
+    now_ms: u64,
+) -> u64 needs { sql.Db } fails { sql.Error } {
     assert !address.is_empty()
-    let _ = sql"INSERT INTO accounts (address) VALUES ($address) ON CONFLICT DO NOTHING".exec()?
+    let _ = sql"INSERT INTO accounts (address, since_ms) VALUES ($address, $now_ms)
+        ON CONFLICT DO NOTHING".exec()?
     let id = sql"SELECT id FROM accounts WHERE address = $address".scalar<u64>()?
     assert id > 0
     id

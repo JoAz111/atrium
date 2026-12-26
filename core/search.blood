@@ -281,7 +281,11 @@ priv fn take_found(mut s: State, move found: Found) {
 /// Opens a conversation that the list may not have. It is then only here to be read.
 priv fn open_found(mut s: State, thread: core.mail.Thread) {
     assert thread.id > 0
-    if s.find(thread.id).is_some() { return open(mut s, thread.id) }
+    if s.find(thread.id).is_some() {
+        open(mut s, thread.id)
+        // The one that was open may have been such a guest.
+        return settle_guest(mut s)
+    }
     s.visit += 1
     s.reading = .Some(Reading { thread: thread.id })
     welcome(mut s, thread)

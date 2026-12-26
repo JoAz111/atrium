@@ -42,8 +42,10 @@ pub fn update(mut s: State, move msg: Msg) {
         .Write { pen } => write(mut s, pen)
         .Fetch { file, keeps } => fetch(mut s, file, keeps)
         .Find { seek: step } => seek(mut s, step)
+        .TurnTo { is_in_front } => turn_to(mut s, is_in_front)
     }
     settle_guest(mut s)
+    settle_badge(mut s)
     settle_draft(mut s)
     settle_fetching(mut s)
     assert s.is_sound()
@@ -296,8 +298,11 @@ pub fn receive(mut s: State, move news: News) {
         .File { file, path } => take_file(mut s, file, path)
         .FileFailed { file } => if s.fetching is .Some(f) && f.file == file { s.fetching = .None }
         .Found(found) => take_found(mut s, found)
+        .Arrived { arrivals } => announce(mut s, arrivals)
+        .Called { thread } => answer_call(mut s, thread)
     }
     settle_guest(mut s)
+    settle_badge(mut s)
     settle_draft(mut s)
     settle_fetching(mut s)
     assert s.is_sound()

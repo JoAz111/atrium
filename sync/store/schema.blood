@@ -239,11 +239,17 @@ CREATE TRIGGER words_gone AFTER DELETE ON messages BEGIN
 END;
 "
 
-priv const MIGRATIONS: [sql.Migration; 4] = [
+priv const FIFTH: str = r"
+-- When this account was opened here for the first time. Mail from before that is no news.
+ALTER TABLE accounts ADD COLUMN since_ms INTEGER NOT NULL DEFAULT 0;
+"
+
+priv const MIGRATIONS: [sql.Migration; 5] = [
     sql.Migration { version: 1, name: "mail", up: FIRST },
     sql.Migration { version: 2, name: "writing", up: SECOND },
     sql.Migration { version: 3, name: "files", up: THIRD },
     sql.Migration { version: 4, name: "search", up: FOURTH },
+    sql.Migration { version: 5, name: "news", up: FIFTH },
 ]
 
 /// The id of a row that was just added.

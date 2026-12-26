@@ -1,4 +1,5 @@
-/// Searches in the middle of everything else, and whether the index knows what it should.
+/// Searches in the middle of everything else, whether the index knows what it should, and whether
+/// new mail is announced only once.
 namespace simulation
 
 /// Somebody looks for some of the mail, or goes on to something else before the answer came.
@@ -22,8 +23,22 @@ pub fn Day.hear_found(mut d: Day, notice: sync.Notice) {
     if d.sought is .Some(last) && last == text { d.sought = .None }
 }
 
+/// Nobody wants to hear twice of the same mail, or of one that was here from the start.
+pub fn Day.hear_arrived(mut d: Day, notice: sync.Notice) fails { Broken } {
+    let .Arrived { arrivals } = notice else { return }
+    if arrivals.is_empty() { fail Broken { why: "nothing was announced" } }
+    for a in arrivals {
+        if a.subject.starts_with("About old") { fail Broken { why: "${a.subject} is no news" } }
+        if d.announced.contains(a.subject) { fail Broken { why: "${a.subject} came twice" } }
+        d.announced.push(a.subject.clone())
+    }
+    assert d.announced.len() >= arrivals.len()
+}
+
 /// The index has exactly the words of the mail that is here, and every search was answered.
-pub fn Day.check_index(d: Day) needs { sql.Db } fails { sql.Error, Broken } {
+pub fn Day.check_index(mut d: Day) needs { sql.Db } fails { sql.Error, Broken } {
+    // A day with new mail in it that nobody was told of would mean that this checks nothing.
+    d.note("announced: ${d.announced.len()}")
     if d.sought is .Some(text) { fail Broken { why: "nobody answered the search for $text" } }
     let (words, mails) = (
         sql"SELECT count(*) FROM words".scalar<u64>()?,

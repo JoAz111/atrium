@@ -32,6 +32,7 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
         theme: if desk.look.is_dark { .Dark } else { .Light }
         capacity: 4_096
     })
+    sh.on_change({ info => core.state.Msg.TurnTo { is_in_front: info.focused } })
     if desk.state.is_jumping { sh.every("jump", std.time.millis(JUMP_WAIT_MS), .EndJump) }
     if desk.state.writing is .Some(w) && w.is_dirty {
         sh.every("save", std.time.millis(SAVE_WAIT_MS), .Write { pen: .Save })

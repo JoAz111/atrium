@@ -1,0 +1,98 @@
+/// What the system says about new mail while the window is elsewhere, and the number on the icon.
+namespace core.state
+
+/// More conversations than this at once are announced together.
+priv const ALERTS_COUNT_MAX: u64 = 4
+/// The system shows less than this of it.
+priv const ALERT_BYTES_MAX: u64 = 300
+
+/// A mail that just came, in a conversation that may be older.
+@derive(Eq, Show)
+pub struct Arrival { pub thread: u64, pub sender: str, pub address: str, pub subject: str }
+
+/// What the system is to show. It replaces the last one of the same conversation.
+@derive(Eq, Show)
+pub struct Alert {
+    /// None when it is about several.
+    pub thread: Option<u64> = .None
+    pub title: str
+    pub body: str
+}
+
+/// One line without what a stranger could use to make it look like something else.
+priv fn alert_text(text: str) -> str {
+    let line = ""
+    for word in text.replace("\n", " ").replace("\r", " ").replace("\t", " ").split(" ") {
+        if word.is_empty() { continue }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    let end = line.floor_char_boundary(std.num.min(line.len(), ALERT_BYTES_MAX))
+    assert end <= ALERT_BYTES_MAX
+    let out = line[0..end].clone()
+    assert !out.contains("\n")
+    out
+}
+
+priv fn announce(mut s: State, arrivals: Vec<Arrival>) {
+    if arrivals.is_empty() || !(s.access is .SignedIn) { return }
+    let names = [name_of(a) for a in arrivals]
+    if arrivals.len() > ALERTS_COUNT_MAX {
+        let senders: Vec<str> = []
+        for name in names { if !senders.contains(name) { senders.push(name.clone()) } }
+        let body = alert_text(std.text.join(senders, ", "))
+        send(mut s, .Alert(Alert { title: "${arrivals.len()} new emails", body }))
+        return
+    }
+    for i in 0..arrivals.len() {
+        let subject = alert_text(arrivals[i].subject)
+        let body = if subject.is_empty() { "(No subject)" } else { subject }
+        let thread = Option.Some(arrivals[i].thread)
+        send(mut s, .Alert(Alert { thread, title: names[i].clone(), body }))
+    }
+    assert names.len() == arrivals.len()
+    assert !s.outbox.is_empty()
+}
+
+priv fn name_of(a: Arrival) -> str {
+    assert a.thread > 0
+    let name = alert_text(a.sender)
+    let address = alert_text(a.address)
+    let out = if !name.is_empty() { name } else if !address.is_empty() { address } else {
+        "New email"
+    }
+    assert !out.is_empty()
+    out
+}
+
+/// Somebody clicked on what the system said. Without a conversation, it was about several.
+priv fn answer_call(mut s: State, thread: Option<core.mail.Thread>) {
+    if !(s.access is .SignedIn) { return }
+    if s.search.is_some() { close_search(mut s) }
+    match thread {
+        .Some(t) => open_found(mut s, t)
+        .None => show(mut s, .Mailbox { mailbox: .Inbox })
+    }
+    settle_guest(mut s)
+    assert s.search.is_none()
+    assert s.is_sound()
+}
+
+/// The icon always has the number that the inbox has.
+priv fn settle_badge(mut s: State) {
+    if s.badge_count == s.unread_count { return }
+    s.badge_count = s.unread_count
+    send(mut s, .Badge { count: s.badge_count })
+    assert s.badge_count == s.unread_count
+    assert !s.outbox.is_empty()
+}
+
+/// The window came to the front or went to the back.
+priv fn turn_to(mut s: State, is_in_front: bool) {
+    let was_in_front = s.is_in_front
+    s.is_in_front = is_in_front
+    // Whoever comes back wants to see what is there now.
+    if is_in_front && !was_in_front && s.access is .SignedIn { send(mut s, .Refresh) }
+    assert s.is_in_front == is_in_front
+    assert s.outbox.len() <= OUTBOX_COUNT_MAX
+}

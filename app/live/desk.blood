@@ -19,6 +19,8 @@ pub enum Order {
     Fetch { file: u64, keeps: bool }
     Search { text: str }
     SearchServer { text: str }
+    /// Somebody clicked on what the system said about this conversation, or about several.
+    Call { thread: Option<u64> }
     Heard(Vec<sync.Notice>)
     /// The database failed.
     Broken { why: str }
@@ -182,6 +184,7 @@ priv fn obey(
         .Fetch { file, keeps } => want_file(mut desk, ways, file, keeps)?
         .Search { text } => search(mut desk, ways, text)?
         .SearchServer { text } => search_server(mut desk, ways, text)
+        .Call { thread } => call(ways, thread)?
         .Heard(notices) => for notice in notices { hear(mut desk, ways, notice)? }
         .Broken { why } => complain(mut desk, ways, "The mail cannot be stored: $why")
     }
@@ -220,6 +223,15 @@ priv fn hear(
             let finds = sync.Finds { remotes: remotes.clone(), position: position.clone() }
             take_finds(mut desk, ways, text, .Some(finds))?
         }
+        .Arrived { arrivals } => tell(ways, .Arrived { arrivals: [
+            core.state.Arrival {
+                thread: a.thread,
+                sender: a.sender.clone(),
+                address: a.address.clone(),
+                subject: a.subject.clone(),
+            }
+            for a in arrivals
+        ] })
         .SearchFailed { text } => take_finds(mut desk, ways, text, .None)?
         .Unsent { .. } => if desk.engine is .Some(e) { tell_unsent(ways, e.account)? }
         .Undone { why, .. } => {

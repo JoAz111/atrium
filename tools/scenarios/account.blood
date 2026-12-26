@@ -4,6 +4,7 @@
 ///     wait TEXT           until the window says so
 ///     server MAIL: LABELS until the server has it like this
 ///     arrive SUBJECT      somebody sends a mail
+///     flood NUMBER        so many mails arrive at once
 ///     offline, online     the network
 ///     sent                writes down what the server was given to send
 ///     lose                the server takes the next mail, but its answer gets lost
@@ -18,6 +19,8 @@ namespace scenarios
 /// Noon on Sunday, 20 December 2026, and then it goes on like any other clock.
 priv const NOON_MS: u64 = 1_797_768_000_000
 priv const HOUR_MS: u64 = 3_600_000
+/// Surely after the start of the app, and still within the same minute.
+priv const LATER_MS: u64 = 45_000
 /// The engine asks for new mail every 30 seconds, and a busy computer takes a while longer.
 priv const WAIT_MS_MAX: u64 = 60_000
 
@@ -272,7 +275,9 @@ priv fn perform(
             out.push(shown_files(kept))
         } else if step == "pictures" { out.push(shown_pictures(stage)) } else if step == "sent" {
             out.push(kept.google.with { mut g => g.describe_sent() })
-        } else if !steer(mut stage, path, step, kept)? { act(mut stage, path, step)? }
+        } else if !heed(mut stage, path, step, mut out)? && !steer(mut stage, path, step, kept)? {
+            act(mut stage, path, step)?
+        }
         settle(mut stage)
     }
     out
@@ -309,7 +314,14 @@ priv fn steer(
         }
         "arrive" => kept.google.with { mut g =>
             let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
-            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS))
+            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
+        }
+        "flood" => kept.google.with { mut g =>
+            let count = std.num.min(std.num.parse_u64(rest) ?? 0, 50)
+            for i in 0..count {
+                let seed = Seed { subject: "Wave ${i + 1}", ..SEEDS[i % 2].clone() }
+                g.deliver(note(100 + g.notes.len(), seed, NOON_MS + LATER_MS + i * 1_000))
+            }
         }
         "parcel" => kept.google.with { mut g => g.deliver(parcel(rest)) }
         "offline" => kept.google.with { mut g => g.is_offline = true }

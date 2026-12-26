@@ -1,0 +1,41 @@
+/// The steps about what the system shows for the app:
+///
+///     alerts              writes down what the system was to show, and the number on the icon
+///     answer NUMBER       clicks on one of them, counted from 1
+///     front, back         the window comes to the front, or another one does
+namespace scenarios
+
+/// Returns whether `step` was one of them.
+priv fn heed(
+    mut stage: Stage,
+    path: str,
+    step: str,
+    mut out: str,
+) -> bool needs { Theatre, ui.desktop.MemoryDesktopCtrl } fails { Wrong } {
+    if step == "alerts" {
+        out.push(shown_alerts())
+        return true
+    }
+    if step == "front" || step == "back" {
+        let kind = if step == "front" { ui.engine.EV_FOCUS } else { ui.engine.EV_BLUR }
+        post(mut stage, kind, 0, 0, 0)
+        return true
+    }
+    if !step.starts_with("answer ") { return false }
+    let number = std.num.parse_u64(step["answer ".len()..step.len()]) ?? 0
+    let all = ui.desktop.MemoryDesktopCtrl.notifications()
+    if number == 0 || number > all.len() { fail Wrong { why: "$path: no such alert: $step" } }
+    let .Some(name) = all[number - 1].identifier else { return true }
+    ui.desktop.MemoryDesktopCtrl.push_notification_click(name)
+    true
+}
+
+priv fn shown_alerts() -> str needs { ui.desktop.MemoryDesktopCtrl } {
+    let out = "    on the icon: ${ui.desktop.MemoryDesktopCtrl.current_badge() ?? "nothing"}\n"
+    for note in ui.desktop.MemoryDesktopCtrl.notifications() {
+        assert note.identifier.is_some()
+        out.push("    ${note.title} | ${note.body}\n")
+    }
+    assert out.ends_with("\n")
+    out
+}

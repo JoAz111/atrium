@@ -137,6 +137,10 @@ pub enum Verdict {
     Refused { why: str }
 }
 
+/// A new mail in the inbox, in a conversation that may be older.
+@derive(Eq, Show)
+pub struct Arrival { pub thread: u64, pub sender: str, pub address: str, pub subject: str }
+
 /// A part of what a search found.
 @derive(Eq, Show)
 pub struct Finds {

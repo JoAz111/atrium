@@ -45,6 +45,9 @@ pub layer app.Outside.Live(
             .Fetch { file, keeps } => { let _ = ways.orders.send(.Fetch { file, keeps }) }
             .Search { text } => { let _ = ways.orders.send(.Search { text }) }
             .SearchServer { text } => { let _ = ways.orders.send(.SearchServer { text }) }
+            .Alert(alert) => show_alert(alert)
+            .Badge { count } => show_badge(count)
+            .Refresh => { let _ = ways.nudges.send(.Refresh) }
             .Preview { path } => if !app.platform.Files.show(ways.bell.window(), path) {
                 reveal(ways, path)
             }
@@ -58,6 +61,7 @@ pub layer app.Outside.Live(
         if attempt.with({ mut a => a.clone() }) is .Some(t) {
             if end_sign_in(ways, t) { attempt.with { mut a => a = .None } }
         }
+        hear_calls(ways)
         let out: Vec<app.Parcel> = []
         for _ in 0..PARCELS_COUNT_MAX {
             match ways.box.try_recv() {

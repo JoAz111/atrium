@@ -48,6 +48,7 @@ pub enum Msg {
     Write { pen: Pen }
     /// In the panel that finds mail and commands.
     Find { seek: Seek }
+    TurnTo { is_in_front: bool }
     /// Looks at a file that came with a mail, or keeps it among the downloads.
     Fetch { file: u64, keeps: bool }
 }
@@ -93,6 +94,11 @@ pub enum Effect {
     Search { text: str }
     /// Brings it once more with what the server found, and each time after that with more.
     SearchServer { text: str }
+    Alert(Alert)
+    /// The number on the icon of the app, or none when it is 0.
+    Badge { count: u64 }
+    /// Asks the server at once what is new.
+    Refresh
     /// These are for the window itself.
     FocusSearch
     Focus { draft: u64, field: Field }
@@ -151,6 +157,9 @@ pub enum News {
     File { file: u64, path: str }
     FileFailed { file: u64 }
     Found(Found)
+    Arrived { arrivals: Vec<Arrival> }
+    /// Somebody clicked on an [[Alert]].
+    Called { thread: Option<core.mail.Thread> }
 }
 
 @derive(Copy, Eq, Show) pub enum Load { Waiting, Ready, Failed }
@@ -199,6 +208,9 @@ pub struct State {
     pub status: str = ""
     /// Unread conversations in the inbox.
     pub unread_count: u64 = 0
+    /// The number that the icon has.
+    pub badge_count: u64 = 0
+    pub is_in_front: bool = false
     /// As many conversations as were asked for.
     pub count_max: u64 = core.mail.THREADS_PAGE_COUNT
     /// Whether there are older ones.

@@ -1,0 +1,57 @@
+/// What the system shows for us: new mail, and the number on the icon. Without its bundle the app
+/// has neither on macOS, and then goes on without them.
+namespace app.live
+
+/// Every click names what it was on.
+priv const ONE: str = "mail-"
+priv const SEVERAL: str = "inbox"
+/// As many clicks are taken at once.
+priv const CALLS_COUNT_MAX: u64 = 16
+
+priv fn alert_name(thread: Option<u64>) -> str {
+    let name = if thread is .Some(id) { "$ONE$id" } else { SEVERAL.clone() }
+    assert !name.is_empty()
+    assert thread.is_none() || name.starts_with(ONE)
+    name
+}
+
+priv fn show_alert(alert: core.state.Alert) needs { ui.desktop.Host } {
+    assert !alert.title.is_empty()
+    let note = ui.desktop.Notification {
+        title: alert.title.clone(),
+        body: alert.body.clone(),
+        identifier: .Some(alert_name(alert.thread)),
+    }
+    // Whoever turned these off in the system wants to hear nothing of it.
+    let _ = (try ui.desktop.notify(note)).is_ok()
+}
+
+priv fn show_badge(count: u64) needs { ui.desktop.Host } {
+    let label: Option<str> = if count == 0 { .None } else { .Some("$count") }
+    assert label.is_some() == (count > 0)
+    let _ = (try ui.desktop.set_dock_badge(label)).is_ok()
+}
+
+/// Passes on what was clicked since the last look.
+priv fn hear_calls(ways: Ways) needs { ui.desktop.Host } {
+    for _ in 0..CALLS_COUNT_MAX {
+        let name = (try ui.desktop.poll_notification_click()).ok() ?? .None
+        let .Some(text) = name else { return }
+        let thread: Option<u64> = if text.starts_with(ONE) {
+            (try std.num.parse_u64(text[ONE.len()..text.len()])).ok()
+        } else { .None }
+        let _ = ways.orders.send(.Call { thread })
+    }
+}
+
+priv fn call(ways: Ways, thread: Option<u64>) needs { Room } fails { sql.Error } {
+    let .Some(id) = thread else { return tell(ways, .Called { thread: .None }) }
+    if id == 0 { return }
+    // It may be gone by now, and then there is nothing to open.
+    let .Some(row) = sync.store.listed(id)? else { return }
+    let me = owner_of(ways).address
+    let found = sync.store.threads([row], me, { ms => minute_of(ms) })?
+    assert found.len() == 1
+    assert found[0].id == id
+    tell(ways, .Called { thread: .Some(found[0].clone()) })
+}

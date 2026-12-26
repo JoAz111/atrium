@@ -114,6 +114,8 @@ priv fn answer(effect: core.state.Effect, mut last: core.draft.Draft) -> Vec<cor
         .Preview { .. } | .Reveal { .. } => []
         .Search { text } => found(text, .Here)
         .SearchServer { text } => found(text, .Everywhere)
+        // Invented mail stays out of the way of the real system.
+        .Alert(_) | .Badge { .. } | .Refresh => []
         .FocusSearch | .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
     }
 }

@@ -12,6 +12,8 @@ pub struct Written {
     pub touched: Vec<u64>
     /// Whether every box it names is known here.
     pub knows_boxes: bool
+    /// Whether nobody here knew of the message before.
+    pub is_new: bool = false
 }
 
 priv fn held(account: u64, remote: str) -> Option<Held> needs { sql.Db } fails { sql.Error } {
@@ -66,7 +68,7 @@ pub fn write(
     if before is .Some(h) && h.thread != thread { touched.push(h.thread) }
     let knows_boxes = put_boxes(account, id, letter.boxes)?
     assert before.is_none() || touched.len() <= 2
-    Written { touched, knows_boxes }
+    Written { touched, knows_boxes, is_new: before.is_none() }
 }
 
 /// The server mentioned a message, so it is not among those that a sweep asks for.
