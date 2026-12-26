@@ -1,0 +1,30 @@
+click Starred
+look
+    selected: nothing
+    Starred | compose
+    empty_mailbox
+    Nothing here
+picture empty-mailbox
+click Trash
+look
+    selected: nothing
+    Trash | compose
+    empty_trash
+    Nothing here
+picture empty-trash
+click Inbox
+click Other
+press e
+look
+    selected: nothing
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    all_done
+    Nothing here
+picture empty-inbox
+click Newsletters
+press #
+look
+    selected: nothing
+    Newsletters | compose
+    empty_mailbox
+    Nothing here

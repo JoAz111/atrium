@@ -17,9 +17,14 @@ static canvas, including in a scrolling row. Blood clips its strokes to the row'
 multiplies the tint by their opacity. It needs no files, texture uploads or cache by colour and
 scale. Keep the leaf present through a fade: exit ghosts only retain text and native icons.
 
-`blood run scenarios.main -- --specimens --update` writes the sheets in `goldens/window/`.
-Read them before committing. `blood bench tools/scenarios/bench.blood` measures the cost of
-declaring the drawings, excluding layout and presentation.
+Add a meaning to `Icon` in `icons.blood`, then add its case to `paint`. The specimen enumerates
+the cases. The scenario name comes from the case (`ReplyAll` becomes `reply_all`); the button's
+spoken label stays at the call site. These drawings are original to Atrium, under the MIT licence.
+
+`blood run scenarios.main -- --specimens` compares the sheets in `goldens/window/`. Add `--update`
+to write new answers. Read them before committing. The sheets check that each icon, file or scene
+costs one node, and each avatar two, at every size. `blood bench tools/scenarios/bench.blood`
+measures the cost of declaring the icons, excluding layout and presentation.
 
 ## Attachments
 
@@ -40,3 +45,12 @@ last initial in display order, keeping each grapheme whole. A bare address gets 
 neither an address nor a name, use a question mark. The colour follows the trimmed address
 with ASCII case folded. Check the smallest disc at 22 points. Every swatch must give the white
 initials and drawings at least 4.5:1 contrast in both appearances.
+
+## Empty places
+
+Use `illustration` at 96 points with the existing sentence below it. Work on the full grid,
+with a half-unit outline, two soft planes of paper and a small violet accent. Keep the common
+baseline at 20.3 and leave the sides clear. The sheets also show the drawings at 180 points.
+Add a case to `Illustration` and draw it in `illustration`. `NoResults` is for search. The
+sign-in window keeps the original logo. The disconnected plugs appear only when the list is
+empty, so a network error leaves cached mail visible.

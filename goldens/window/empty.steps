@@ -1,0 +1,15 @@
+dark
+click Starred
+look
+picture empty-mailbox
+click Trash
+look
+picture empty-trash
+click Inbox
+click Other
+press e
+look
+picture empty-inbox
+click Newsletters
+press #
+look

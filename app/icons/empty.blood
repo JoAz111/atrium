@@ -1,0 +1,218 @@
+/// Small scenes for places with no mail to read. The window supplies its own words below them.
+namespace app.icons
+
+/// Search has a drawing ready for the window that offers it.
+@derive(Copy, std.Name, std.Variants)
+pub enum Illustration { AllDone, EmptyMailbox, EmptyTrash, NoResults, Unreachable, ThreadFailed }
+
+/// One weight, two depths of paper and a little of the logo's violet on either ground.
+priv struct Wash { edge: Pen, paper: Pen, shade: Pen, accent: Pen, ground: Pen }
+
+/// Draw at the window's point size or at specimen size, retaining the same optical margins.
+pub fn illustration(
+    mut v: ui.View<core.state.Msg>,
+    scene: Illustration,
+    side: f32,
+    look: app.look.Palette,
+) {
+    let dark = look.is_dark
+    let p = Pen { middle: side / 2.0, step: side / 24.0, ink: look.ground.color(), weight: 0.51 }
+    let wash = Wash {
+        edge: Pen { ink: ui.Color.from_rgb(if dark { 0xb7b3cb } else { 0x716c87 }, 1.0), ..p },
+        paper: Pen { ink: ui.Color.from_rgb(if dark { 0x33313f } else { 0xf2f0fb }, 1.0), ..p },
+        shade: Pen { ink: ui.Color.from_rgb(if dark { 0x504965 } else { 0xdcd6f4 }, 1.0), ..p },
+        accent: Pen { ink: ui.Color.from_rgb(if dark { 0xb19aff } else { 0x7556d5 }, 1.0), ..p },
+        ground: p,
+    }
+    v.canvas_static("illustration", ui.Size { w: side, h: side }) { mut c =>
+        match scene {
+            .AllDone => finished(mut c, wash)
+            .EmptyMailbox => mailbox(mut c, wash)
+            .EmptyTrash => empty_bin(mut c, wash)
+            .NoResults => missing(mut c, wash)
+            .Unreachable => unplugged(mut c, wash)
+            .ThreadFailed => interrupted(mut c, wash)
+        }
+        assert c.dropped() == 0
+        assert c.len() > 0
+    }
+    // Scenarios read the name. A screen reader already has the sentence beside the picture.
+    v.describe(0, scene.name())
+    v.decorative()
+}
+
+/// Two short lines keep the objects on the same baseline without introducing a frame.
+priv fn baseline(mut c: ui.canvas.Ctx, w: Wash) {
+    line(mut c, w.shade, 2.4, 20.3, 19.6, 20.3)
+    line(mut c, w.shade, 21.0, 20.3, 21.8, 20.3)
+}
+
+/// A four-point glint, with a taller vertical than horizontal axis.
+priv fn glint(mut c: ui.canvas.Ctx, p: Pen, x: f32, y: f32, r: f32) {
+    let middle = r * 0.48
+    let height = r * 1.35
+    solid(mut c, p, [(x - r, y), (x, y - middle), (x + r, y), (x, y + middle)])
+    solid(mut c, p, [(x, y - height), (x + middle, y), (x, y + height), (x - middle, y)])
+}
+
+/// A check floats over the empty well. The dip in the front wall echoes the inbox button.
+priv fn finished(mut c: ui.canvas.Ctx, w: Wash) {
+    baseline(mut c, w)
+    let p = w.edge
+    solid(mut c, w.shade, [(3.5, 14.0), (6.5, 9.0), (17.5, 9.0), (20.5, 14.0)])
+    solid(mut c, w.paper, [
+        (3.5, 14.0), (20.5, 14.0), (20.5, 18.9), (20.0, 20.0),
+        (18.9, 20.3), (5.1, 20.3), (4.0, 20.0), (3.5, 18.9),
+    ])
+    solid(mut c, w.shade, [
+        (7.8, 13.6), (16.2, 13.6), (13.2, 15.9), (12.0, 16.4), (10.8, 15.9),
+    ])
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 6.5, 9.0, 8.0, 9.0)
+        line(mut c, side, 6.5, 9.0, 3.5, 14.0)
+        line(mut c, side, 3.5, 14.0, 8.3, 14.0)
+        line(mut c, side, 8.3, 14.0, 10.8, 15.9)
+        line(mut c, side, 3.5, 14.0, 3.5, 18.6)
+        bend(mut c, side, 3.5, 18.6, 3.5, 20.3, 5.2, 20.3)
+    }
+    bend(mut c, p, 10.8, 15.9, 12.0, 16.8, 13.2, 15.9)
+    line(mut c, p, 5.2, 20.3, 18.8, 20.3)
+    dot(mut c, w.ground, 12.0, 7.3, 9.0)
+    dot(mut c, w.accent, 12.0, 7.3, 8.0)
+    let tick = Pen { weight: 0.76, ..w.ground }
+    line(mut c, tick, 10.2, 7.3, 11.5, 8.6)
+    line(mut c, tick, 11.5, 8.6, 14.0, 5.9)
+    glint(mut c, w.accent, 5.8, 5.7, 0.8)
+    glint(mut c, w.accent, 18.5, 4.6, 1.0)
+    dot(mut c, w.shade, 7.4, 3.0, 0.8)
+    dot(mut c, w.shade, 20.2, 8.1, 1.0)
+}
+
+/// A roadside mailbox, open towards the viewer, with its little door folded down.
+priv fn mailbox(mut c: ui.canvas.Ctx, w: Wash) {
+    baseline(mut c, w)
+    let p = w.edge
+    solid(mut c, w.shade, [(12.7, 15.3), (14.9, 15.3), (14.9, 20.3), (12.7, 20.3)])
+    line(mut c, p, 12.7, 15.3, 12.7, 20.2)
+    line(mut c, p, 14.9, 15.3, 14.9, 20.2)
+    solid(mut c, w.paper, [
+        (9.0, 6.2), (16.4, 6.2), (18.5, 6.9), (19.7, 8.1), (20.1, 9.9),
+        (20.1, 15.3), (9.0, 15.3),
+    ])
+    dot(mut c, w.shade, 9.0, 9.9, 7.4)
+    solid(mut c, w.shade, [(5.3, 9.8), (12.7, 9.8), (12.7, 15.3), (5.3, 15.3)])
+    arc(mut c, p, 9.0, 9.9, 3.7, 180.0, 360.0)
+    arc(mut c, p, 16.4, 9.9, 3.7, -90.0, 0.0)
+    line(mut c, p, 9.0, 6.2, 16.4, 6.2)
+    for x in [5.3f32, 12.7, 20.1] { line(mut c, p, x, 9.9, x, 15.3) }
+    line(mut c, p, 5.3, 15.3, 20.1, 15.3)
+    line(mut c, p, 5.3, 15.3, 2.6, 16.9)
+    line(mut c, p, 2.6, 16.9, 10.0, 16.9)
+    line(mut c, p, 10.0, 16.9, 12.7, 15.3)
+    solid(mut c, w.paper, [(5.3, 15.3), (12.7, 15.3), (10.0, 16.9), (2.6, 16.9)])
+    let flag = Pen { weight: 0.7, ..w.accent }
+    dot(mut c, flag, 16.0, 11.3, 1.6)
+    line(mut c, flag, 16.0, 11.3, 16.0, 3.4)
+    line(mut c, flag, 16.0, 3.4, 19.0, 3.4)
+    line(mut c, flag, 16.0, 4.6, 19.0, 4.6)
+    line(mut c, Pen { weight: 1.9, ..flag }, 16.6, 4.0, 19.0, 4.0)
+    glint(mut c, w.accent, 4.4, 5.9, 0.9)
+    dot(mut c, w.shade, 7.0, 3.8, 0.8)
+}
+
+/// The lid is still in the air. Light on the side of the bin continues behind the two ribs.
+priv fn empty_bin(mut c: ui.canvas.Ctx, w: Wash) {
+    baseline(mut c, w)
+    let p = w.edge
+    solid(mut c, w.paper, [
+        (6.2, 9.1), (17.8, 9.1), (16.8, 18.9), (16.35, 19.95), (15.3, 20.3),
+        (8.7, 20.3), (7.65, 19.95), (7.2, 18.9),
+    ])
+    solid(mut c, w.shade, [
+        (15.7, 9.1), (17.8, 9.1), (16.8, 18.9), (16.35, 19.95), (15.3, 20.3), (14.6, 20.3),
+    ])
+    line(mut c, p, 5.5, 9.1, 18.5, 9.1)
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 6.2, 9.1, 7.2, 18.9)
+        bend(mut c, side, 7.2, 18.9, 7.3, 20.3, 8.7, 20.3)
+        line(mut c, side, 10.1, 12.0, 10.5, 17.3)
+    }
+    line(mut c, p, 8.7, 20.3, 15.3, 20.3)
+    line(mut c, Pen { weight: 1.6, ..w.shade }, 5.8, 7.12, 16.9, 4.28)
+    line(mut c, p, 5.1, 7.3, 17.6, 4.1)
+    line(mut c, p, 9.2, 6.2, 8.9, 4.9)
+    bend(mut c, p, 8.9, 4.9, 8.7, 4.1, 9.5, 3.9)
+    line(mut c, p, 9.5, 3.9, 11.8, 3.3)
+    bend(mut c, p, 11.8, 3.3, 12.6, 3.1, 12.8, 3.9)
+    line(mut c, p, 12.8, 3.9, 13.1, 5.2)
+    glint(mut c, w.accent, 20.0, 6.7, 1.0)
+    glint(mut c, w.accent, 4.0, 13.2, 0.7)
+}
+
+/// A trail of dots crosses the lens, growing as it passes under the glass.
+priv fn missing(mut c: ui.canvas.Ctx, w: Wash) {
+    let p = w.edge
+    baseline(mut c, w)
+    dot(mut c, w.paper, 10.3, 10.2, 12.6)
+    ring(mut c, p, 10.3, 10.2, 6.3)
+    arc(mut c, Pen { weight: 0.8, ..w.shade }, 10.3, 10.2, 4.6, 198.0, 260.0)
+    line(mut c, p, 14.8, 14.7, 16.1, 16.0)
+    line(mut c, Pen { weight: 2.8, ..w.accent }, 16.5, 16.4, 19.0, 18.9)
+    for x in [7.4f32, 10.3, 13.2] { dot(mut c, w.accent, x, 10.2, 1.25) }
+    for x in [1.9f32, 18.7, 20.9] { dot(mut c, w.shade, x, 10.2, 0.76) }
+    glint(mut c, w.accent, 18.7, 5.0, 0.9)
+}
+
+/// A cloud over two disconnected cables. The air between the connectors stays visible.
+priv fn unplugged(mut c: ui.canvas.Ctx, w: Wash) {
+    let p = w.edge
+    dot(mut c, w.paper, 11.7, 8.4, 10.2)
+    line(mut c, Pen { weight: 6.2, ..w.paper }, 6.4, 10.2, 17.6, 10.2)
+    // The arcs meet where the top lobe crosses the end caps of the lower one.
+    arc(mut c, p, 6.4, 10.2, 3.1, 90.0, 276.7)
+    arc(mut c, p, 11.7, 8.4, 5.1, 194.5, 346.9)
+    arc(mut c, p, 17.6, 10.2, 3.1, -107.5, 90.0)
+    line(mut c, p, 17.6, 13.3, 6.4, 13.3)
+    for side in [p, Pen { mirror: true, ..p }] {
+        line(mut c, side, 1.9, 18.0, 6.0, 18.0)
+        let plug = Pen { ink: w.shade.ink, weight: 1.6, ..side }
+        line(mut c, plug, 6.8, 17.2, 8.4, 17.2)
+        line(mut c, plug, 6.8, 18.0, 8.4, 18.0)
+        line(mut c, plug, 6.8, 18.8, 8.4, 18.8)
+        frame(mut c, side, 6.0, 16.3, 9.2, 19.7, 0.8)
+    }
+    for y in [17.2f32, 18.8] { line(mut c, p, 9.2, y, 10.9, y) }
+    line(mut c, Pen { weight: 0.7, ..w.accent }, 13.8, 15.6, 12.0, 20.4)
+    dot(mut c, w.shade, 3.6, 4.8, 0.9)
+    dot(mut c, w.shade, 19.4, 4.0, 1.2)
+}
+
+/// A message left half open with a warning across the upper corner.
+priv fn interrupted(mut c: ui.canvas.Ctx, w: Wash) {
+    let p = w.edge
+    baseline(mut c, w)
+    solid(mut c, w.paper, [
+        (3.4, 8.8), (3.9, 7.5), (5.2, 7.0), (18.3, 7.0), (18.3, 15.9),
+        (17.8, 17.2), (16.5, 17.7), (5.2, 17.7), (3.9, 17.2), (3.4, 15.9),
+    ])
+    solid(mut c, w.shade, [
+        (3.9, 7.9), (5.2, 7.0), (18.3, 7.0), (18.3, 7.6),
+        (12.1, 12.3), (10.9, 12.8), (9.7, 12.3),
+    ])
+    line(mut c, p, 5.2, 7.0, 15.3, 7.0)
+    bend(mut c, p, 5.2, 7.0, 3.4, 7.0, 3.4, 8.8)
+    line(mut c, p, 3.4, 8.8, 3.4, 15.9)
+    bend(mut c, p, 3.4, 15.9, 3.4, 17.7, 5.2, 17.7)
+    line(mut c, p, 5.2, 17.7, 16.5, 17.7)
+    bend(mut c, p, 16.5, 17.7, 18.3, 17.7, 18.3, 15.9)
+    line(mut c, p, 18.3, 15.9, 18.3, 9.9)
+    line(mut c, p, 3.9, 7.9, 9.7, 12.3)
+    bend(mut c, p, 9.7, 12.3, 10.9, 13.2, 12.1, 12.3)
+    line(mut c, p, 12.1, 12.3, 16.5, 9.0)
+    dot(mut c, w.ground, 18.1, 6.9, 8.2)
+    dot(mut c, w.accent, 18.1, 6.9, 7.0)
+    line(mut c, Pen { weight: 0.73, ..w.ground }, 18.1, 5.0, 18.1, 7.1)
+    dot(mut c, w.ground, 18.1, 8.8, 0.83)
+    dot(mut c, w.shade, 6.9, 4.2, 0.95)
+    dot(mut c, w.shade, 2.8, 5.0, 0.56)
+}

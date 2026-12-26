@@ -9,6 +9,7 @@ pub fn reading_id(visit: u64) -> ui.Id {
     ui.key("root").child("all").child("main").child("thread").child("page$visit")
 }
 
+/// The subject remains in place while waiting and when a conversation cannot be opened.
 priv fn thread_page(
     mut v: ui.View<core.state.Msg>,
     desk: Desk,
@@ -37,7 +38,10 @@ priv fn thread_page(
             let quiet = ink(mut v, font(13.0), look.text_muted)
             match reading.load {
                 .Waiting => v.text("waiting", "Loading…", quiet)
-                .Failed => v.text("failed", "This conversation did not load. Open it again.", quiet)
+                .Failed => v.col("failure", ui.Box { w: .Fixed(inner), align: .Center }) { mut v =>
+                    app.icons.illustration(mut v, .ThreadFailed, 96.0, look)
+                    v.text("failed", "This conversation did not load. Open it again.", quiet)
+                }
                 .Ready => {
                     messages(mut v, desk, reading, inner)
                     answer(mut v, desk, inner)

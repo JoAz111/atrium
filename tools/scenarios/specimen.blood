@@ -5,7 +5,9 @@ priv const GUTTER: f32 = 26.0
 
 /// Each row stands for one case of a drawing family. Its largest size gets a square cell.
 @derive(Copy)
-priv enum Sample { Icon(app.icons.Icon), File(core.file.Kind), Avatar(u64) }
+priv enum Sample {
+    Icon(app.icons.Icon), File(core.file.Kind), Avatar(u64), Scene(app.icons.Illustration),
+}
 
 /// Caption, display name and address. Use the same untrusted inputs as the window, including
 /// a combining accent, two names for one address, a bare address and no sender at all.
@@ -53,7 +55,11 @@ priv fn specimens(update: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env }
         name: "avatars", sizes: [22, 24, 26, 28, 36, 72], columns: 2, height: 88.0,
         samples: [Sample.Avatar(i) for i in 0..SENDERS.len()],
     }
-    for sheet in [icons, files, avatars] {
+    let empty = Sheet {
+        name: "empty", sizes: [96, 180], columns: 2, height: 192.0,
+        samples: [Sample.Scene(scene) for scene in app.icons.Illustration.values()],
+    }
+    for sheet in [icons, files, avatars, empty] {
         for scale in [ui.BackingScale.Scale1x, .Retina2x] {
             let density = if scale is .Scale1x { "1x" } else { "2x" }
             specimen(sheet, app.look.LIGHT, scale, "${sheet.name}-light-$density", update)?
@@ -158,6 +164,7 @@ priv fn Sample.name(sample: Sample) -> str {
         .Icon(icon) => icon.name()
         .File(kind) => kind.name()
         .Avatar(i) => SENDERS[i].0.clone()
+        .Scene(scene) => scene.name()
     }
 }
 
@@ -174,6 +181,7 @@ priv fn Sample.draw(
         .Icon(icon) => app.icons.draw(mut v, "icon", icon, cell, side, look.text.color())
         .File(kind) => app.icons.file_picture(mut v, "file", kind, side)
         .Avatar(i) => app.icons.placeholder(mut v, SENDERS[i].1, SENDERS[i].2, side)
+        .Scene(scene) => app.icons.illustration(mut v, scene, side, look)
     }
     let nodes: u64 = if sample is .Avatar { 2 } else { 1 }
     assert v.decl.len() - before == nodes

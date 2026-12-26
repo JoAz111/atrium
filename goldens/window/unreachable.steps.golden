@@ -1,0 +1,34 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+offline
+click Rent
+wait This conversation did not load. Open it again.
+look
+    selected: Rent
+    left | Inbox | star | archive | unread | trash | reply
+    Rent
+    thread_failed
+    This conversation did not load. Open it again.
+picture thread-failed
+press escape
+wait Google cannot be reached. Trying again…
+look
+    selected: Rent
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Google cannot be reached. Trying again…
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    HJ | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+click Trash
+wait Nothing here
+look
+    selected: nothing
+    Trash | compose
+    Google cannot be reached. Trying again…
+    unreachable
+    Nothing here
+picture unreachable

@@ -215,7 +215,7 @@ priv fn hear(
                 app.platform.Vault.clear()
                 leave(mut desk, ways, client, "Google ended the sign-in. Please sign in again.")
             }
-            .Unreachable => complain(mut desk, ways, "Google cannot be reached. Trying again…")
+            .Unreachable => complain(mut desk, ways, app.UNREACHABLE)
             .SlowDown { .. } => complain(mut desk, ways, "Google asked to slow down. Waiting…")
             .Refused { why } => complain(mut desk, ways, "Google said no: $why")
             // The engine reads the mailbox again by itself.

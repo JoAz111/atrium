@@ -2,6 +2,9 @@
 /// and [[Outside.Demo]] in `demo/` is invented. The window cannot tell which one it has.
 namespace app
 
+/// With no mail to show, this status also takes the place of the empty mailbox drawing.
+pub const UNREACHABLE: str = "Google cannot be reached. Trying again…"
+
 /// What comes back from outside.
 pub enum Parcel {
     News(core.state.News)

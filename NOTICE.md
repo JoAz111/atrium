@@ -1,6 +1,7 @@
 # Notices
 
-- The icons in `app/icons/` are Atrium's own drawings, under the MIT licence in `LICENSE`.
+- The icons, attachment pictures, avatar placeholders and illustrations in `app/icons/` are
+  Atrium's own drawings, under the MIT licence in `LICENSE`.
 - The logo in `assets/` comes from SwiftMail, copyright (c) 2026 SwiftMail contributors, under the
   MIT licence in `LICENSE`. So does the invented mail in `app/demo/`.
 - The pictures in `app/demo/avatars/` come from SwiftMail too. The portraits show adults who do not
