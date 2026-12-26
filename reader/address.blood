@@ -1,0 +1,61 @@
+/// Which addresses a mail may lead to.
+namespace reader
+
+pub const ADDRESS_BYTES_MAX: u64 = 8_192
+
+/// What a click may open. `javascript:`, `file:`, `data:` and the rest are not among them.
+priv const LINK_STARTS: [str; 3] = ["https://", "http://", "mailto:"]
+/// `cid:` is a picture inside the mail itself.
+priv const PICTURE_STARTS: [str; 3] = ["https://", "http://", "cid:"]
+
+pub fn is_safe_link(address: str) -> bool { is_plain(address) && has_start(address, LINK_STARTS) }
+
+/// The address in an `href`, if it is one to follow.
+pub fn link_address(value: str) -> Option<str> {
+    let address = tidy_address(value)
+    assert address.len() <= value.len()
+    if !is_safe_link(address) { return .None }
+    assert address.len() <= ADDRESS_BYTES_MAX
+    .Some(address)
+}
+
+/// The address in an `src`, if a picture may come from there.
+pub fn picture_address(value: str) -> Option<str> {
+    let address = tidy_address(value)
+    assert address.len() <= value.len()
+    if !is_plain(address) || !has_start(address, PICTURE_STARTS) { return .None }
+    assert address.len() <= ADDRESS_BYTES_MAX
+    .Some(address)
+}
+
+/// Browsers ignore spaces around an address, and line ends and tabs within it. So `java\nscript:`
+/// is a script to them, and has to be one to us.
+priv fn tidy_address(value: str) -> str {
+    let address = value.trim().replace("\n", "").replace("\r", "").replace("\t", "")
+    assert !address.contains("\n")
+    assert !address.contains("\r")
+    address
+}
+
+priv fn has_start(address: str, starts: [str]) -> bool {
+    assert starts.len() > 0
+    // Long enough for every start, and cheap for an address of any length.
+    let head = address[0..address.floor_char_boundary(std.num.min(address.len(), 8))].clone()
+    let low = std.text.ascii_lower_str(head)
+    for start in starts {
+        assert start.len() <= 8
+        // The start alone leads nowhere.
+        if low.starts_with(start) && address.len() > start.len() { return true }
+    }
+    false
+}
+
+/// Short enough, and without anything that could end the address early for whoever gets it.
+priv fn is_plain(address: str) -> bool {
+    if address.is_empty() || address.len() > ADDRESS_BYTES_MAX { return false }
+    for i in 0..address.len() {
+        let b = address.byte(i)
+        if b <= ' ' || b == 0x7f || b == '"' || b == '<' || b == '>' { return false }
+    }
+    true
+}

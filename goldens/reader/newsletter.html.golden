@@ -1,0 +1,8 @@
+  h1 The week
+~ picture 0 -> 0
+  Three stories. [link 0: Read]
+~ Total
+  $12
+~ You get this because you signed up.
+link 0: https://example.com/story
+picture 0: https://example.com/story.png "A harbour"

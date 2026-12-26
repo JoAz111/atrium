@@ -1,0 +1,46 @@
+/// Writes a document down so that a person can compare it with the mail.
+namespace goldens
+
+/// One line a block: `~` stands apart, `>` is a quote, `*` or `1.` an item.
+priv fn describe(document: reader.Document) -> str {
+    let out = ""
+    for block in document.blocks {
+        out.push(if block.has_gap { "~ " } else { "  " })
+        for _ in 0..block.quote_depth { out.push("> ") }
+        for _ in 0..block.list_depth { out.push("  ") }
+        match block.marker {
+            .None => {}
+            .Bullet => out.push("* ")
+            .Number { value } => out.push("$value. ")
+        }
+        match block.shape {
+            .Paragraph => {}
+            .Heading { level } => out.push("h${level.to_u64()} ")
+            .Preformatted => out.push("pre ")
+            .Rule => out.push("----")
+            .Picture { index } => out.push("picture $index")
+        }
+        if block.link is .Some(link) { out.push(" -> $link") }
+        for run in block.runs { out.push(describe_run(run)) }
+        out.push("\n")
+    }
+    for i in 0..document.links.len() { out.push("link $i: ${document.links[i]}\n") }
+    for i in 0..document.pictures.len() {
+        let picture = document.pictures[i]
+        out.push("picture $i: ${picture.address} \"${picture.description}\"\n")
+    }
+    if document.is_cut { out.push("cut\n") }
+    out
+}
+
+/// `[bold italic: text]`, or the text alone when it has no look.
+priv fn describe_run(run: reader.Run) -> str {
+    let looks: Vec<str> = []
+    if run.look.is_bold { looks.push("bold") }
+    if run.look.is_italic { looks.push("italic") }
+    if run.look.is_struck { looks.push("struck") }
+    if run.look.is_code { looks.push("code") }
+    if run.look.link is .Some(link) { looks.push("link $link") }
+    let text = run.text.replace("\n", "\\n")
+    if looks.is_empty() { text } else { "[${std.text.join(looks, " ")}: $text]" }
+}

@@ -1,0 +1,7 @@
+  Hi there,\nit is ready: [link 0: https://example.com/a_(b)].
+~ > Is it?
+~ > > (see [link 1: http://example.com/x])
+~ > Yes
+~ Bye <b>not bold</b>\n  indented http and https://
+link 0: https://example.com/a_(b)
+link 1: http://example.com/x

@@ -1,0 +1,160 @@
+/// Cuts HTML into tags and text, the way a browser does. It never fails: whatever is no tag is
+/// text, and what is never closed runs to the end.
+namespace reader
+
+priv enum Token {
+    Text { from: u64, to: u64 }
+    /// `name` is lowercase. The attributes are in `from..to`.
+    Open { name: str, from: u64, to: u64 }
+    Close { name: str }
+    /// A comment, a doctype, or a tag that the mail ends in.
+    Nothing
+}
+
+/// A token, and where the next one starts.
+priv struct Step {
+    token: Token
+    next: u64
+}
+
+/// The token at `at`. Always moves ahead, so whoever calls it again and again comes to an end.
+priv fn scan(html: str, at: u64) -> Step requires at < html.len() ensures {
+    r => r.next > at && r.next <= html.len()
+} {
+    let len = html.len()
+    if html.byte(at) != '<' { return text_until(html, at, html.find_from("<", at) ?? len) }
+    if at + 1 == len { return text_until(html, at, len) }
+    let b = html.byte(at + 1)
+    if b == '!' || b == '?' { return Step { token: .Nothing, next: skip_comment(html, at) } }
+    let is_close = b == '/'
+    let from = at + if is_close { 2 } else { 1 }
+    if from >= len || !is_letter(html.byte(from)) {
+        // `a < b` is text, up to the next `<`.
+        return text_until(html, at, html.find_from("<", at + 1) ?? len)
+    }
+    let name_end = from
+    // Ends: moves ahead by one, up to the end of the mail.
+    while name_end < len && !ends_name(html.byte(name_end)) { name_end += 1 }
+    let end = tag_end(html, name_end)
+    if end == len { return Step { token: .Nothing, next: len } }
+    let name = std.text.ascii_lower_str(html[from..name_end].clone())
+    let token = if is_close { Token.Close { name } } else {
+        Token.Open { name, from: name_end, to: end }
+    }
+    Step { token, next: end + 1 }
+}
+
+priv fn text_until(html: str, from: u64, to: u64) -> Step requires from < to ensures {
+    r => r.next == to
+} {
+    assert to <= html.len()
+    Step { token: .Text { from, to }, next: to }
+}
+
+/// Behind the comment or doctype at `at`.
+priv fn skip_comment(html: str, at: u64) -> u64 requires at + 1 < html.len() ensures {
+    r => r > at && r <= html.len()
+} {
+    let mark = if html[at..html.len()].starts_with("<!--") { "-->" } else { ">" }
+    // From `at + 2`, so that `<!-->` is a whole comment, as it is to a browser.
+    let from = std.num.min(at + 2, html.len())
+    let found = html.find_from(mark, from) ?? html.len()
+    std.num.min(found + mark.len(), html.len())
+}
+
+/// The `>` that ends a tag, or the end of the mail. One inside a quoted value does not count.
+priv fn tag_end(html: str, from: u64) -> u64 requires from <= html.len() ensures {
+    r => r >= from && r <= html.len()
+} {
+    // The quote that is open, or 0. Only one behind a `=` opens: `<p it's>` is a whole tag.
+    let quote: u8 = 0
+    let before: u8 = 0
+    for at in from..html.len() {
+        let b = html.byte(at)
+        if quote != 0 {
+            if b == quote { quote = 0 }
+        } else if b == '>' {
+            return at
+        } else if (b == '"' || b == '\'') && before == '=' { quote = b }
+        if !is_space(b) { before = b }
+    }
+    html.len()
+}
+
+/// The value of the attribute `name` in what a tag has behind its name, with `&amp;` and the like
+/// resolved. The first one counts, as in a browser. One without a value is empty.
+priv fn attribute(tag: str, name: str) -> Option<str> requires !name.is_empty() {
+    let at: u64 = 0
+    // Ends: every round moves `at` ahead, by a name at least.
+    while at < tag.len() {
+        let started_at = at
+        at = skip_spaces(tag, at)
+        let name_from = at
+        // Ends: moves ahead by one, up to the end of the tag.
+        while at < tag.len() && !ends_attribute_name(tag.byte(at)) { at += 1 }
+        let is_wanted = std.text.ascii_lower_str(tag[name_from..at].clone()) == name
+        at = skip_spaces(tag, at)
+        let value = Value { from: at, to: at, next: at }
+        if at < tag.len() && tag.byte(at) == '=' { value = value_at(tag, skip_spaces(tag, at + 1)) }
+        if is_wanted {
+            return .Some(html.decode_entities_in(tag[value.from..value.to].clone(), .Attribute))
+        }
+        at = value.next
+        // A stray `/` or quote is neither a name nor a value.
+        if at == started_at { at = skip_character(tag, at) }
+        assert at > started_at
+    }
+    .None
+}
+
+@derive(Copy)
+priv struct Value {
+    from: u64
+    to: u64
+    /// Behind the closing quote, if there is one.
+    next: u64
+}
+
+priv fn value_at(tag: str, at: u64) -> Value requires at <= tag.len() ensures {
+    r => r.from <= r.to && r.to <= r.next && r.next <= tag.len()
+} {
+    if at == tag.len() { return Value { from: at, to: at, next: at } }
+    let quote = tag.byte(at)
+    if quote == '"' || quote == '\'' {
+        let mark = if quote == '"' { "\"" } else { "'" }
+        let to = tag.find_from(mark, at + 1) ?? tag.len()
+        return Value { from: at + 1, to, next: std.num.min(to + 1, tag.len()) }
+    }
+    let to = at
+    // Ends: moves ahead by one, up to the end of the tag.
+    while to < tag.len() && !is_space(tag.byte(to)) { to += 1 }
+    Value { from: at, to, next: to }
+}
+
+priv fn skip_spaces(text: str, from: u64) -> u64 requires from <= text.len() ensures {
+    r => r >= from && r <= text.len()
+} {
+    let at = from
+    // Ends: moves ahead by one, up to the end of the text.
+    while at < text.len() && is_space(text.byte(at)) { at += 1 }
+    at
+}
+
+priv fn skip_character(text: str, at: u64) -> u64 requires at < text.len() ensures {
+    r => r > at && r <= text.len()
+} {
+    let next = at + 1
+    // Ends: moves ahead by one, and the end of the text is a boundary.
+    while !text.is_char_boundary(next) { next += 1 }
+    next
+}
+
+priv fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+priv fn is_space(b: u8) -> bool {
+    b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 0x0c
+}
+
+priv fn ends_name(b: u8) -> bool { is_space(b) || b == '/' || b == '>' }
+
+priv fn ends_attribute_name(b: u8) -> bool { is_space(b) || b == '/' || b == '=' }

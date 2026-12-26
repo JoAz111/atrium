@@ -1,0 +1,110 @@
+/// What is left of a mail once everything that could act or deceive is gone: paragraphs of text,
+/// with links and pictures listed beside them. Nothing in it has been fetched.
+namespace reader
+
+/// A mail longer than this is cut. Gmail itself cuts at 102 KB.
+pub const INPUT_BYTES_MAX: u64 = 4 << 20
+pub const BLOCKS_COUNT_MAX: u64 = 10_000
+pub const RUNS_COUNT_MAX: u64 = 100_000
+pub const LINKS_COUNT_MAX: u64 = 10_000
+pub const PICTURES_COUNT_MAX: u64 = 1_000
+/// Deeper quotes and lists look like this one.
+pub const DEPTH_MAX: u8 = 8
+
+pub type Depth = u8 where self <= DEPTH_MAX
+pub type Level = u8 where self >= 1 && self <= 6
+
+/// How a piece of text looks, and where it leads: a place in [[Document.links]].
+@derive(Copy, Eq, Show)
+pub struct Look {
+    pub is_bold: bool = false
+    pub is_italic: bool = false
+    pub is_struck: bool = false
+    pub is_code: bool = false
+    pub link: Option<u64> = .None
+}
+
+/// Text that looks the same throughout. A `\n` in it starts a new line of the same paragraph.
+@derive(Eq, Show)
+pub struct Run {
+    pub text: str
+    pub look: Look = Look {}
+}
+
+@derive(Copy, Eq, Show) pub enum Marker { None, Bullet, Number { value: u64 } }
+
+@derive(Copy, Eq, Show)
+pub enum Shape {
+    Paragraph
+    Heading { level: Level }
+    /// Spaces and line ends count.
+    Preformatted
+    /// A line across, without text.
+    Rule
+    /// A place in [[Document.pictures]].
+    Picture { index: u64 }
+}
+
+@derive(Eq, Show)
+pub struct Block {
+    pub shape: Shape = .Paragraph
+    pub runs: Vec<Run> = []
+    /// Whether it stands apart from the block above.
+    pub has_gap: bool = false
+    pub quote_depth: Depth = 0
+    pub list_depth: Depth = 0
+    pub marker: Marker = .None
+    /// Where a picture leads. Text says so in its [[Look]].
+    pub link: Option<u64> = .None
+}
+
+/// Where a picture would come from. It is up to the reader of the mail to ask for it.
+@derive(Eq, Show)
+pub struct Picture {
+    pub address: str
+    pub description: str
+}
+
+@derive(Eq, Show)
+pub struct Document {
+    pub blocks: Vec<Block> = []
+    pub links: Vec<str> = []
+    pub pictures: Vec<Picture> = []
+    /// Whether a limit was reached, so that something is missing.
+    pub is_cut: bool = false
+}
+
+pub fn Block.text(block: Block) -> str {
+    let text = ""
+    for run in block.runs { text.push(run.text) }
+    // No run is empty.
+    assert text.len() >= block.runs.len()
+    text
+}
+
+/// Everything that holds for a document, whatever mail it came from.
+pub fn Document.is_sound(document: Document) -> bool {
+    if document.blocks.len() > BLOCKS_COUNT_MAX { return false }
+    if document.links.len() > LINKS_COUNT_MAX { return false }
+    if document.pictures.len() > PICTURES_COUNT_MAX { return false }
+    for link in document.links { if !is_safe_link(link) { return false } }
+    for block in document.blocks {
+        if !block.is_sound(document.links.len(), document.pictures.len()) { return false }
+    }
+    true
+}
+
+priv fn Block.is_sound(block: Block, links_count: u64, pictures_count: u64) -> bool {
+    assert links_count <= LINKS_COUNT_MAX
+    assert pictures_count <= PICTURES_COUNT_MAX
+    if block.link is .Some(link) && link >= links_count { return false }
+    for run in block.runs {
+        if run.text.is_empty() { return false }
+        if run.look.link is .Some(link) && link >= links_count { return false }
+    }
+    match block.shape {
+        .Rule => block.runs.is_empty()
+        .Picture { index } => block.runs.is_empty() && index < pictures_count
+        .Paragraph | .Heading { .. } | .Preformatted => !block.runs.is_empty()
+    }
+}

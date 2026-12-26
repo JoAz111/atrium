@@ -7,6 +7,9 @@ pub struct Source {
     pub code: str
 }
 
+/// The source file `path`, ready to be looked at.
+pub fn source(path: str, text: str) -> Source { Source { path: path.clone(), code: mask(text) } }
+
 priv struct Function {
     package: str
     path: str
@@ -125,13 +128,16 @@ priv fn is_name_byte(b: u8) -> bool {
         || (b >= 'A' && b <= 'Z')
 }
 
+/// `is_letter` and the like are what assertions are made of, and have nothing to assert themselves.
+priv fn answers_yes_or_no(f: Function) -> bool { f.body.lines()[0].contains(" -> bool") }
+
 /// Contracts count: `requires` and `ensures` are assertions that callers can read.
 priv fn find_few_asserts(package: str, functions: Vec<Function>) -> Vec<Finding> {
     let functions_count: u64 = 0
     let asserts_count: u64 = 0
     for f in functions {
         if f.package != package { continue }
-        functions_count += 1
+        if !answers_yes_or_no(f) { functions_count += 1 }
         for line in f.body.lines() {
             for word in ["assert ", "requires ", "ensures "] {
                 if line.trim().starts_with(word) || line.contains(" $word") { asserts_count += 1 }

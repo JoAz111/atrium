@@ -1,0 +1,7 @@
+/// Turns the text of a mail into a simple document. Pure: no files, no network, no scripts.
+Package {
+    name: "reader"
+    version: "0.0.1"
+    caps: []
+    deps: [Dep { name: "html", source: .Blood }]
+}

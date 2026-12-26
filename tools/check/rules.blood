@@ -3,6 +3,7 @@ namespace check
 
 pub const LINE_CHARACTERS_MAX: u64 = 100
 pub const FUNCTION_LINES_MAX: u64 = 70
+pub const FILE_LINES_MAX: u64 = 400
 pub const FILE_BYTES_MAX: u64 = 1 << 20
 /// TigerStyle asks for two assertions for each function, on average.
 pub const ASSERTS_PER_FUNCTION_MIN: u64 = 2
@@ -14,6 +15,7 @@ pub const COMMIT_MESSAGE: str = "commit message"
 pub enum Rule {
     LongLine
     LongFunction
+    LongFile
     CrowdedLine
     UnboundedLoop
     Recursion
@@ -73,6 +75,7 @@ pub fn Rule.advice(rule: Rule) -> str {
     match rule {
         .LongLine => "over $LINE_CHARACTERS_MAX characters. Break the line, or name a part of it"
         .LongFunction => "over $FUNCTION_LINES_MAX lines. Split it where the subject changes"
+        .LongFile => "over $FILE_LINES_MAX lines. Move a subject to a file of its own"
         .CrowdedLine => "two statements on one line. Give each its own"
         .UnboundedLoop => "no stated end. Put `// Ends: ...` above it, or use `for` over a range"
         .Recursion => "it can end up calling itself. Use a loop with a limit"
@@ -145,9 +148,9 @@ priv fn inspect_blood(mut found: Vec<Finding>, path: str, text: str) {
     let lines = text.lines()
     let code = mask(text).lines()
     assert code.len() == lines.len()
-    let is_test = path.ends_with("_tests.blood")
     inspect_catches(mut found, path, code)
-    if !is_test && !text.starts_with("///") { report(mut found, .MissingIntro, path, 0) }
+    if lines.len() > FILE_LINES_MAX { report(mut found, .LongFile, path, 0) }
+    if !text.starts_with("///") { report(mut found, .MissingIntro, path, 0) }
     // Line of the function that is open, or 0.
     let opened: u64 = 0
     for i in 0..lines.len() {
@@ -169,7 +172,7 @@ priv fn inspect_blood(mut found: Vec<Finding>, path: str, text: str) {
         for row in 0..IDIOMS.len() {
             if line.contains(IDIOMS[row].0) { report(mut found, .Unidiomatic { row }, path, at) }
         }
-        if is_logic(path) && !is_test && reaches_outside(line) {
+        if is_logic(path) && reaches_outside(line) {
             report(mut found, .OutsideInCore, path, at)
         }
         if !path.starts_with("app/platform/") && is_for_one_system(line) {

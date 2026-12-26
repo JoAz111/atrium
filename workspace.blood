@@ -1,5 +1,5 @@
-/// The mail logic, the email renderer, the window, and the tool that holds them to our rules.
+/// The email reader, and the tools that hold the repository to our rules and its known answers.
 Workspace {
-    members: ["tools/check"]
+    members: ["reader", "tools/check", "tools/goldens"]
     toolchain: "0.0.23"
 }

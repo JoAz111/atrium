@@ -1,0 +1,91 @@
+/// What each HTML tag means to us. Everything that is not here is plain text around its content.
+namespace reader
+
+@derive(Copy, Eq, Show)
+priv enum Meaning {
+    /// Nothing of its own, such as `span`.
+    Plain
+    /// Starts on a new line, such as `div`.
+    Line
+    /// Stands apart from what is around it, such as `p`.
+    Apart
+    Paragraph
+    Heading { level: Level }
+    List
+    Item
+    Quote
+    Table
+    Row
+    Cell
+    Preformatted
+    Bold
+    Italic
+    Struck
+    Code
+    Link
+    /// Never shown, with everything in it.
+    Hidden
+    /// Never shown, and what is in it is not HTML.
+    Raw
+    Break
+    Rule
+    Picture
+    /// Has no content, and nothing to show.
+    Empty
+}
+
+priv const MEANINGS: [(str, Meaning); 78] = [
+    ("a", .Link), ("address", .Line), ("area", .Empty), ("article", .Line), ("aside", .Line),
+    ("audio", .Hidden), ("b", .Bold), ("base", .Empty), ("blockquote", .Quote), ("body", .Line),
+    ("br", .Break), ("canvas", .Hidden), ("caption", .Line), ("center", .Line), ("code", .Code),
+    ("col", .Empty), ("dd", .Line), ("del", .Struck), ("div", .Line), ("dl", .Apart),
+    ("dt", .Line), ("em", .Italic), ("embed", .Empty), ("fieldset", .Line), ("figcaption", .Line),
+    ("figure", .Apart), ("footer", .Line), ("form", .Line), ("frame", .Empty), ("header", .Line),
+    ("h1", .Heading { level: 1 }), ("h2", .Heading { level: 2 }), ("h3", .Heading { level: 3 }),
+    ("h4", .Heading { level: 4 }), ("h5", .Heading { level: 5 }), ("h6", .Heading { level: 6 }),
+    ("hr", .Rule), ("i", .Italic), ("iframe", .Raw), ("img", .Picture), ("input", .Empty),
+    ("ins", .Plain), ("kbd", .Code), ("li", .Item), ("link", .Empty), ("main", .Line),
+    ("map", .Hidden), ("math", .Hidden), ("menu", .List), ("meta", .Empty), ("nav", .Line),
+    ("noembed", .Raw), ("noframes", .Raw), ("object", .Hidden), ("ol", .List), ("option", .Line),
+    ("p", .Paragraph), ("param", .Empty), ("pre", .Preformatted), ("s", .Struck), ("samp", .Code),
+    ("script", .Raw), ("section", .Line), ("select", .Hidden), ("source", .Empty),
+    ("strike", .Struck), ("strong", .Bold), ("style", .Raw), ("svg", .Hidden), ("table", .Table),
+    ("td", .Cell), ("template", .Hidden), ("textarea", .Raw), ("th", .Cell), ("title", .Raw),
+    ("tr", .Row), ("ul", .List), ("wbr", .Empty),
+]
+
+priv fn meaning_of(name: str) -> Meaning requires !name.is_empty() {
+    for i in 0..MEANINGS.len() { if name == MEANINGS[i].0 { return MEANINGS[i].1 } }
+    .Plain
+}
+
+/// Whether a tag ends where it starts, so that nothing can be in it.
+priv fn is_void(meaning: Meaning) -> bool {
+    meaning is .Break | .Rule | .Picture | .Empty
+}
+
+/// Whether a new line starts before and after it.
+priv fn is_block(meaning: Meaning) -> bool {
+    meaning is .Line | .Apart | .Paragraph | .Heading { .. } | .List | .Item | .Quote | .Table
+        | .Row | .Cell | .Preformatted | .Rule
+}
+
+/// Whether it also keeps its distance.
+priv fn is_apart(meaning: Meaning) -> bool {
+    meaning is .Apart | .Paragraph | .Heading { .. } | .Quote | .Table | .Preformatted | .Rule
+}
+
+/// Whether opening `next` closes an `open` one that was left open: `<li>a<li>b`.
+priv fn closes(next: Meaning, open: Meaning) -> bool {
+    match next {
+        .Item => open is .Item
+        .Cell => open is .Cell
+        .Row => open is .Row | .Cell
+        .Plain | .Line | .Apart | .Paragraph | .Heading { .. } | .List | .Quote | .Table
+        | .Preformatted | .Bold | .Italic | .Struck | .Code | .Link | .Hidden | .Raw | .Break
+        | .Rule | .Picture | .Empty => is_block(next) && open is .Paragraph
+    }
+}
+
+/// Whether what is outside of an `open` one stays open. A list in an item does not end the item.
+priv fn shields(open: Meaning) -> bool { open is .List | .Table }

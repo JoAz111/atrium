@@ -1,0 +1,268 @@
+/// Turns the HTML of a mail into a [[Document]]. Any input gives one, however broken it is.
+namespace reader
+
+/// Tags that may be open at once. Whatever is nested deeper has no meaning of its own.
+pub const OPEN_COUNT_MAX: u64 = 256
+/// How many open tags a new one looks at. Real mail needs a few. Without this, a mail made to be
+/// slow takes three seconds instead of a fraction of one.
+priv const REACH_COUNT_MAX: u64 = 32
+
+/// What applies where we are. Closing a tag brings back what applied before it.
+@derive(Copy)
+priv struct Place {
+    look: Look = Look {}
+    quote_depth: Depth = 0
+    list_depth: Depth = 0
+    heading: Option<Level> = .None
+    is_preformatted: bool = false
+    is_hidden: bool = false
+}
+
+priv struct Open {
+    name: str
+    meaning: Meaning
+    before: Place
+    /// The number of the last item, in a list that counts.
+    number: Option<u64> = .None
+}
+
+priv struct Builder {
+    document: Document = Document {}
+    /// The paragraph that is being written. It starts with its first letter, so none is empty.
+    block: Option<Block> = .None
+    opens: Vec<Open> = []
+    /// How many tags are open beyond [[OPEN_COUNT_MAX]].
+    opens_ignored_count: u64 = 0
+    place: Place = Place {}
+    /// For the next block.
+    marker: Marker = .None
+    has_gap: bool = false
+    /// Whether a space would be the first thing on its line, or follow another.
+    is_after_space: bool = true
+    runs_count: u64 = 0
+}
+
+/// The document in the HTML of a mail.
+pub fn from_html(html: str) -> Document {
+    let len = html.floor_char_boundary(std.num.min(html.len(), INPUT_BYTES_MAX))
+    let input = html[0..len].clone()
+    assert input.len() <= INPUT_BYTES_MAX
+    let b = Builder { document: Document { is_cut: len < html.len() } }
+    let at: u64 = 0
+    // Ends: every token lies ahead of the last one, and `len` is at most INPUT_BYTES_MAX.
+    while at < len && !is_full(b) {
+        let step = scan(input, at)
+        assert step.next > at
+        at = step.next
+        match step.token {
+            .Text { from, to } => write_html(mut b, input[from..to].clone())
+            .Open { name, from, to } => {
+                let meaning = meaning_of(name)
+                open(mut b, name, meaning, input[from..to].clone())
+                if meaning is .Raw { at = skip_raw(input, at, name) }
+            }
+            .Close { name } => close(mut b, name)
+            .Nothing => {}
+        }
+    }
+    finish(move b)
+}
+
+/// The start of the tag that ends a script, a style and the like. What is in between is no HTML.
+priv fn skip_raw(html: str, from: u64, name: str) -> u64 {
+    assert from <= html.len()
+    let end = std.text.find_fold_from(html, "</$name", from) ?? html.len()
+    assert end >= from
+    end
+}
+
+priv fn is_full(b: Builder) -> bool {
+    b.document.blocks.len() >= BLOCKS_COUNT_MAX || b.runs_count >= RUNS_COUNT_MAX
+}
+
+priv fn finish(move b: Builder) -> Document {
+    if is_full(b) { b.document.is_cut = true }
+    end_block(mut b)
+    assert b.block.is_none()
+    let document = b.document
+    // There is nothing above the first one to stand apart from.
+    if !document.blocks.is_empty() { document.blocks[0].has_gap = false }
+    assert document.is_sound()
+    document
+}
+
+priv fn open(mut b: Builder, name: str, meaning: Meaning, attributes: str) {
+    assert !name.is_empty()
+    assert b.opens.len() <= OPEN_COUNT_MAX
+    close_implied(mut b, meaning)
+    if is_block(meaning) { end_block(mut b) }
+    if is_apart(meaning) || starts_outer_list(b, meaning) { b.has_gap = true }
+    if is_void(meaning) {
+        leave_mark(mut b, meaning, attributes)
+        return
+    }
+    if b.opens.len() == OPEN_COUNT_MAX {
+        b.opens_ignored_count += 1
+        return
+    }
+    let before = b.place
+    if meaning is .Item { b.marker = next_marker(mut b) }
+    let number: Option<u64> = if name == "ol" { .Some(first_number(attributes)) } else { .None }
+    b.opens.push(Open { name: name.clone(), meaning, before, number })
+    b.place = inside(mut b, before, meaning, attributes)
+}
+
+/// A list within a list goes on directly below its item.
+priv fn starts_outer_list(b: Builder, meaning: Meaning) -> bool {
+    meaning is .List && b.place.list_depth == 0
+}
+
+/// The number before the first item, so that the first one is `start` or 1.
+priv fn first_number(attributes: str) -> u64 {
+    let start = std.num.parse_u64((attribute(attributes, "start") ?? "1").trim()) ?? 1
+    let number = std.num.clamp(start, 1, 1_000_000) - 1
+    assert number < 1_000_000
+    number
+}
+
+/// What applies within a tag that was opened where `before` applied.
+priv fn inside(mut b: Builder, before: Place, meaning: Meaning, attributes: str) -> Place {
+    assert !is_void(meaning)
+    let place = before
+    if is_hidden(attributes) { place.is_hidden = true }
+    match meaning {
+        .Heading { level } => place.heading = .Some(level)
+        .List => place.list_depth = deeper(place.list_depth)
+        .Quote => place.quote_depth = deeper(place.quote_depth)
+        .Preformatted => place.is_preformatted = true
+        .Bold => place.look.is_bold = true
+        .Italic => place.look.is_italic = true
+        .Struck => place.look.is_struck = true
+        .Code => place.look.is_code = true
+        .Link => if !place.is_hidden { place.look.link = keep_link(mut b, attributes) }
+        .Hidden | .Raw => place.is_hidden = true
+        .Plain | .Line | .Apart | .Paragraph | .Item | .Table | .Row | .Cell => {}
+        .Break | .Rule | .Picture | .Empty => {}
+    }
+    // Nothing shows what is within something hidden.
+    assert place.is_hidden || !before.is_hidden
+    place
+}
+
+priv fn deeper(depth: Depth) -> Depth ensures { r => r >= depth } {
+    if depth < DEPTH_MAX { Depth(depth + 1) } else { depth }
+}
+
+/// Whether the sender hides it. Previews are often put in a mail like this, and so is text that
+/// is meant for filters and not for people.
+priv fn is_hidden(attributes: str) -> bool {
+    if attributes.is_empty() { return false }
+    if attribute(attributes, "hidden").is_some() { return true }
+    let style = std.text.ascii_lower_str(attribute(attributes, "style") ?? "")
+    for declaration in style.split(";") {
+        let at = declaration.find(":") ?? declaration.len()
+        if at == declaration.len() { continue }
+        assert declaration.byte(at) == ':'
+        let value = declaration[at + 1..declaration.len()].clone().replace("!important", "")
+        let name = declaration[0..at].clone().trim()
+        if is_hiding(name, value.trim()) { return true }
+    }
+    false
+}
+
+priv fn is_hiding(name: str, value: str) -> bool {
+    if name == "display" { return value == "none" }
+    if name == "visibility" { return value == "hidden" }
+    if name == "max-height" { return value == "0" || value == "0px" }
+    false
+}
+
+priv fn keep_link(mut b: Builder, attributes: str) -> Option<u64> {
+    let .Some(address) = link_address(attribute(attributes, "href") ?? "") else { return .None }
+    keep_address(mut b, address)
+}
+
+/// The place of a safe address in the list of links.
+priv fn keep_address(mut b: Builder, address: str) -> Option<u64> {
+    assert is_safe_link(address)
+    let count = b.document.links.len()
+    assert count <= LINKS_COUNT_MAX
+    // The same address again, as for a picture and the words below it.
+    if count > 0 && b.document.links[count - 1] == address { return .Some(count - 1) }
+    if count == LINKS_COUNT_MAX {
+        b.document.is_cut = true
+        return .None
+    }
+    b.document.links.push(address.clone())
+    assert b.document.links.len() == count + 1
+    .Some(count)
+}
+
+/// The marker of the next item of the list we are in.
+priv fn next_marker(mut b: Builder) -> Marker {
+    assert b.opens.len() < OPEN_COUNT_MAX
+    let count = b.opens.len()
+    for i in 0..count {
+        let at = count - 1 - i
+        if !(b.opens[at].meaning is .List) { continue }
+        let .Some(number) = b.opens[at].number else { return .Bullet }
+        b.opens[at].number = .Some(number + 1)
+        assert number < 1_000_000 + INPUT_BYTES_MAX
+        return .Number { value: number + 1 }
+    }
+    .Bullet
+}
+
+/// Closes what `next` cannot be in, such as the item before this one.
+priv fn close_implied(mut b: Builder, next: Meaning) {
+    // Within a line, nothing is implied.
+    if !is_block(next) { return }
+    let keep = b.opens.len()
+    for i in 0..std.num.min(b.opens.len(), REACH_COUNT_MAX) {
+        let at = b.opens.len() - 1 - i
+        let open = b.opens[at].meaning
+        if closes(next, open) { keep = at }
+        if shields(open) { break }
+    }
+    assert keep <= b.opens.len()
+    close_to(mut b, keep)
+    assert b.opens.len() == keep
+}
+
+/// Closes the last tag of this name, and with it whatever was left open inside.
+priv fn close(mut b: Builder, name: str) {
+    assert !name.is_empty()
+    if b.opens_ignored_count > 0 {
+        // Which one it was is not known, but as many close as were opened.
+        if !is_void(meaning_of(name)) { b.opens_ignored_count -= 1 }
+        return
+    }
+    let count = b.opens.len()
+    assert count <= OPEN_COUNT_MAX
+    for i in 0..std.num.min(count, REACH_COUNT_MAX) {
+        let at = count - 1 - i
+        if b.opens[at].name == name {
+            close_to(mut b, at)
+            return
+        }
+        // A stray `</div>` in a cell does not end the table around it.
+        if b.opens[at].meaning is .Table { return }
+    }
+}
+
+/// Closes tags until `count` are left.
+priv fn close_to(mut b: Builder, count: u64) {
+    assert count <= b.opens.len()
+    for i in count..b.opens.len() {
+        let meaning = b.opens[i].meaning
+        if is_block(meaning) { end_block(mut b) }
+        if is_apart(meaning) { b.has_gap = true }
+        if meaning is .Item { b.marker = .None }
+        if meaning is .List && b.opens[i].before.list_depth == 0 { b.has_gap = true }
+    }
+    if count < b.opens.len() {
+        b.place = b.opens[count].before
+        b.opens.truncate(count)
+    }
+    assert b.opens.len() == count
+}

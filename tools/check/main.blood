@@ -14,6 +14,7 @@ priv struct Options {
 priv const EXCEPTIONS: str = "tools/check/exceptions.txt"
 /// One lowercase word per line. In Git's own folder, so that it is never published.
 priv const PRIVATE_WORDS: str = "info/private-words"
+priv const SAMPLES: str = "goldens/check/"
 priv const STEP_LIMIT_NS: u64 = 1_200_000_000_000
 
 priv fn git(args: Vec<str>) -> str needs { std.sys.Process } fails {
@@ -42,12 +43,12 @@ pub fn inspect_all(paths: Vec<str>, words: Vec<str>) -> Vec<Finding> needs {
     for path in paths {
         // Git still lists a file that was just deleted.
         if path.is_empty() || !std.sys.Fs.exists(path)? { continue }
+        // These break the rules on purpose.
+        if path.starts_with(SAMPLES) { continue }
         found.append_move(inspect_path(path))
         let text = std.text.from_utf8_lossy(std.sys.Fs.read(path)?)
         found.append_move(inspect(path, text, words))
-        if path.ends_with(".blood") && !path.ends_with("_tests.blood") {
-            sources.push(Source { path: path.clone(), code: mask(text) })
-        }
+        if path.ends_with(".blood") { sources.push(source(path, text)) }
     }
     found.append_move(inspect_together(sources))
     let excuses = if std.sys.Fs.exists(EXCEPTIONS)? {
@@ -94,7 +95,7 @@ priv fn run(o: Options) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Std
     std.sys.Stdio.write_out("our rules: ok\n")?
     if o.quick { return true }
     if !blood_passes(["check"])? || !blood_passes(["lint"])? { return false }
-    blood_passes(["test"])?
+    blood_passes(["run", "goldens.main"])?
 }
 
 pub fn main() -> u8 {

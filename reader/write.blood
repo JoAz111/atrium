@@ -1,0 +1,164 @@
+/// Writes what stands between the tags: paragraphs, line ends, lines across and pictures.
+namespace reader
+
+/// A line end, a line across, or a picture.
+priv fn leave_mark(mut b: Builder, meaning: Meaning, attributes: str) {
+    assert is_void(meaning)
+    if b.place.is_hidden { return }
+    match meaning {
+        .Break => break_line(mut b)
+        .Rule => {
+            add_block(mut b, .Rule)
+            b.has_gap = true
+        }
+        .Picture => add_picture(mut b, attributes)
+        .Empty | .Plain | .Line | .Apart | .Paragraph | .Heading { .. } | .List | .Item => {}
+        .Quote | .Table | .Row | .Cell | .Preformatted | .Bold | .Italic | .Struck => {}
+        .Code | .Link | .Hidden | .Raw => {}
+    }
+    assert b.document.blocks.len() <= BLOCKS_COUNT_MAX
+}
+
+/// One line end starts a new line, two in a row start a new paragraph.
+priv fn break_line(mut b: Builder) {
+    assert !b.place.is_hidden
+    if ends_in_line_end(b) || b.block.is_none() {
+        end_block(mut b)
+        b.has_gap = true
+    } else { append(mut b, "\n") }
+    b.is_after_space = true
+    assert b.is_after_space
+}
+
+priv fn ends_in_line_end(b: Builder) -> bool {
+    let .Some(block) = b.block else { return false }
+    // A block starts with its first letter.
+    assert !block.runs.is_empty()
+    let last = block.runs.len() - 1
+    assert !block.runs[last].text.is_empty()
+    block.runs[last].text.ends_with("\n")
+}
+
+priv fn add_picture(mut b: Builder, attributes: str) {
+    assert !b.place.is_hidden
+    // A picture of one dot is there to tell the sender that the mail was opened.
+    if is_dot(attributes, "width") || is_dot(attributes, "height") { return }
+    let .Some(address) = picture_address(attribute(attributes, "src") ?? "") else { return }
+    let index = b.document.pictures.len()
+    if index == PICTURES_COUNT_MAX {
+        b.document.is_cut = true
+        return
+    }
+    let description = join_spaces(clean(attribute(attributes, "alt") ?? ""), true)
+    b.document.pictures.push(Picture { address, description })
+    end_block(mut b)
+    add_block(mut b, .Picture { index })
+    assert b.document.pictures.len() == index + 1
+}
+
+priv fn is_dot(attributes: str, name: str) -> bool {
+    assert name == "width" || name == "height"
+    let value = (attribute(attributes, name) ?? "").trim()
+    value == "0" || value == "1" || value == "0px" || value == "1px"
+}
+
+/// A block without text of its own.
+priv fn add_block(mut b: Builder, shape: Shape) {
+    assert b.block.is_none()
+    if is_full(b) { return }
+    let block = new_block(mut b, shape)
+    block.link = b.place.look.link
+    b.document.blocks.push(block)
+    assert !b.has_gap
+}
+
+/// An empty block that stands where we are.
+priv fn new_block(mut b: Builder, shape: Shape) -> Block {
+    assert b.block.is_none()
+    let block = Block {
+        shape,
+        has_gap: b.has_gap,
+        quote_depth: b.place.quote_depth,
+        list_depth: b.place.list_depth,
+        marker: b.marker,
+    }
+    b.marker = .None
+    b.has_gap = false
+    assert block.runs.is_empty()
+    block
+}
+
+/// Ends the paragraph that is being written, if there is one.
+priv fn end_block(mut b: Builder) {
+    b.is_after_space = true
+    let taken = std.mem.take(mut b.block)
+    let .Some(block) = move taken else { return }
+    trim_end(mut block)
+    if block.runs.is_empty() { return }
+    if is_full(b) { b.document.is_cut = true }
+    if b.document.blocks.len() < BLOCKS_COUNT_MAX { b.document.blocks.push(block) }
+    assert b.block.is_none()
+    assert b.document.blocks.len() <= BLOCKS_COUNT_MAX
+}
+
+/// Takes away the spaces and line ends that a block ends in, and the runs that were nothing else.
+priv fn trim_end(mut block: Block) {
+    for _ in 0..block.runs.len() {
+        let last = block.runs.len() - 1
+        block.runs[last].text = std.text.trim_end(block.runs[last].text)
+        if !block.runs[last].text.is_empty() { break }
+        block.runs.truncate(last)
+    }
+    for run in block.runs { assert !run.text.is_empty() }
+    if block.runs.is_empty() { return }
+    assert !block.runs[block.runs.len() - 1].text.ends_with(" ")
+}
+
+/// Adds text as it stands in the HTML, with `&amp;` and the like still in it.
+priv fn write_html(mut b: Builder, source: str) {
+    assert !source.is_empty()
+    if b.place.is_hidden { return }
+    let text = clean(html.decode_entities(source))
+    if b.place.is_preformatted {
+        // The line end right behind `<pre>` does not count.
+        let is_first = b.block.is_none() && text.starts_with("\n")
+        append(mut b, if is_first { text[1..text.len()].clone() } else { text })
+    } else {
+        let joined = join_spaces(text, b.is_after_space)
+        if joined.is_empty() { return }
+        append(mut b, joined)
+        b.is_after_space = joined.ends_with(" ")
+    }
+    assert b.document.blocks.len() <= BLOCKS_COUNT_MAX
+}
+
+/// Adds clean text to the paragraph that is being written, or starts one with it.
+priv fn append(mut b: Builder, text: str) {
+    assert !b.place.is_hidden
+    if text.is_empty() { return }
+    let look = b.place.look
+    let current = std.mem.take(mut b.block)
+    let block = match move current {
+        .Some(block) => block
+        .None => {
+            let shape = shape_of(b.place)
+            new_block(mut b, shape)
+        }
+    }
+    let count = block.runs.len()
+    if count > 0 && block.runs[count - 1].look == look {
+        block.runs[count - 1].text.push(text)
+    } else {
+        block.runs.push(Run { text: text.clone(), look })
+        b.runs_count += 1
+    }
+    b.block = .Some(block)
+    assert b.block.is_some()
+}
+
+priv fn shape_of(place: Place) -> Shape {
+    assert !place.is_hidden
+    if place.is_preformatted { return .Preformatted }
+    if place.heading is .Some(level) { return .Heading { level } }
+    .Paragraph
+}
