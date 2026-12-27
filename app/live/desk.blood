@@ -24,6 +24,8 @@ pub enum Order {
     Plan { from: core.day.Minute, to: core.day.Minute }
     ShowSource { source: u64, is_shown: bool }
     Event { event: u64 }
+    /// Somebody writes or changes an event.
+    Book(Deed)
     Heard(Vec<sync.Notice>)
     /// The database failed.
     Broken { why: str }
@@ -31,6 +33,8 @@ pub enum Order {
 
 /// More conversations than this never wait for their text at once.
 priv const WAITING_COUNT_MAX: u64 = 16
+/// How long it says that something was not done.
+priv const ADMIT_MS: u64 = 10_000
 /// While mail pours in, the window gets a new list this often.
 priv const LIST_EVERY_MS: u64 = 400
 priv const IDLE_MS: u64 = 60_000
@@ -62,6 +66,8 @@ priv struct Desk {
     /// Everyone who can be suggested while an address is typed.
     people: Vec<mime.Person> = []
     status: str = ""
+    /// Until when it stays, though everything else goes well.
+    status_until_ms: u64 = 0
     /// The days of the calendar that the window shows, and what it knows of them.
     days: Option<Days> = .None
     planned: Option<core.state.Known> = .None
@@ -112,6 +118,7 @@ pub bundle Room = {
     app.platform.Files,
     app.platform.Rope,
     app.platform.Vault,
+    app.platform.Zone,
     gmail.Keys,
     gmail.Web,
     sql.Db,
@@ -194,16 +201,34 @@ priv fn obey(
         .Plan { from, to } => look_at(mut desk, ways, Days { from, to })?
         .ShowSource { source, is_shown } => show_source(mut desk, ways, source, is_shown)?
         .Event { event } => show_event(ways, event)?
+        .Book(deed) => book(mut desk, ways, deed)?
         .Heard(notices) => for notice in notices { hear(mut desk, ways, notice)? }
         .Broken { why } => complain(mut desk, ways, "The mail cannot be stored: $why")
     }
 }
 
 /// Says what is wrong, or that nothing is when `text` is empty.
-priv fn complain(mut desk: Desk, ways: Ways, text: str) needs { app.platform.Rope } {
+priv fn complain(
+    mut desk: Desk,
+    ways: Ways,
+    text: str,
+) needs { app.platform.Rope, std.sys.Clock } {
     if desk.status == text { return }
+    if text.is_empty() && now_ms() < desk.status_until_ms { return }
     desk.status = text.clone()
     tell(ways, .Status { text: text.clone() })
+    assert desk.status == text
+}
+
+/// Says that something was not done, for long enough to read it.
+priv fn admit(
+    mut desk: Desk,
+    ways: Ways,
+    text: str,
+) needs { app.platform.Rope, std.sys.Clock } {
+    assert !text.is_empty()
+    complain(mut desk, ways, text)
+    desk.status_until_ms = now_ms() + ADMIT_MS
     assert desk.status == text
 }
 
@@ -246,7 +271,10 @@ priv fn hear(
         .Unsent { .. } => if desk.engine is .Some(e) { tell_unsent(ways, e.account)? }
         .Undone { why, .. } => {
             desk.is_stale = true
-            complain(mut desk, ways, "Google did not do that: $why")
+            admit(mut desk, ways, "Google did not do that: $why")
+        }
+        .Unkept { why, .. } => {
+            admit(mut desk, ways, "Google did not change the calendar: $why")
         }
         .Failed { trouble } => match trouble {
             .SignIn => {

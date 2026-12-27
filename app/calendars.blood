@@ -95,16 +95,7 @@ priv fn small_month(mut v: ui.View<core.state.Msg>, desk: Desk) {
         }
     }
     let days = core.day.month_of(p.day, p.first_weekday)
-    v.row("weekdays", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
-        let style = v.style(ui.Style {
-            font: ui.Font.aligned(10.0, app.look.SEMIBOLD, .Center),
-            color: .Some(look.text_muted.color()),
-        })
-        for i in 0..core.day.WEEK_DAYS_COUNT {
-            let name = core.day.WEEKDAY_NAMES[core.day.date_of(days[i]).weekday][0..1]
-            v.text_box("name$i", name, .Fixed(SMALL_DAY_WIDTH), .Hug, style)
-        }
-    }
+    weekday_letters(mut v, look, days, SMALL_DAY_WIDTH)
     for week in 0..days.len() / core.day.WEEK_DAYS_COUNT {
         let from = week * core.day.WEEK_DAYS_COUNT
         let is_lit = p.span is .Week && days[from] == core.day.week_of(p.day, p.first_weekday)
@@ -116,6 +107,25 @@ priv fn small_month(mut v: ui.View<core.state.Msg>, desk: Desk) {
         })
         v.row("week$week", ui.Box { h: .Fixed(SMALL_DAY_HEIGHT), style: band }) { mut v =>
             for i in from..from + core.day.WEEK_DAYS_COUNT { small_day(mut v, desk, days[i]) }
+        }
+    }
+}
+
+priv fn weekday_letters(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    days: Vec<core.day.Minute>,
+    side: f32,
+) {
+    assert days.len() >= core.day.WEEK_DAYS_COUNT
+    v.row("weekdays", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+        let style = v.style(ui.Style {
+            font: ui.Font.aligned(10.0, app.look.SEMIBOLD, .Center),
+            color: .Some(look.text_muted.color()),
+        })
+        for i in 0..core.day.WEEK_DAYS_COUNT {
+            let name = core.day.WEEKDAY_NAMES[core.day.date_of(days[i]).weekday][0..1]
+            v.text_box("name$i", name, .Fixed(side), .Hug, style)
         }
     }
 }
@@ -182,18 +192,7 @@ priv fn source_row(
     }) { mut v =>
         v.on_click(turn(.Toggle { source: source.id }))
         v.describe(0, if source.is_shown { "Shown" } else { "Hidden" })
-        let box = v.style(ui.Style {
-            radius: 4.0,
-            bg: .Some(if source.is_shown { color.color() } else { ui.Color.clear() }),
-            border_w: 1.5,
-            border: .Some(color.color()),
-        })
-        v.row("box", ui.Box {
-            w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center, style: box,
-        }) { mut v =>
-            let mark = app.look.Ink { rgb: if look.is_dark { 0x1c1c1e } else { 0xffffff } }
-            if source.is_shown { symbol(mut v, "check", .Check, 12.0, 9.0, mark) }
-        }
+        check_box(mut v, look, color, source.is_shown)
         let width = SMALL_WIDTH - 14.0 - 15.0 - 9.0 - if source.is_writable { 0.0 } else { 25.0 }
         let ink_now = if source.is_shown { look.text } else { look.text_muted }
         v.row("name", ui.Box { w: .Fixed(width) }) { mut v =>

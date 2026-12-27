@@ -308,6 +308,7 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
             search_cost: 5,
             // The calendar has an allowance of its own, which this never comes near.
             calendar_cost: 5,
+            keep_cost: 5,
             fetch_count_max: 25,
             apply_count_max: 100,
         }
@@ -341,4 +342,10 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
         window: sync.Window,
         position: str,
     ) -> sync.EventPage fails { sync.Trouble } { event_page(calendar, window, position)? }
+    fn keep(
+        calendar: str,
+        name: str,
+        target: sync.EventTarget,
+        wish: sync.Wish,
+    ) -> sync.Kept fails { sync.Trouble } { keep_wish(calendar, name, target, wish)? }
 }

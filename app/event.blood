@@ -37,10 +37,92 @@ priv fn event_panel(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar
             }
             if desk.state.plan.source(e.source) is .Some(source) {
                 detail(mut v, look, "source", .Calendar) { mut v =>
-                    detail_text(mut v, look, "${source.name} · ${source.account}")
+                    detail_text(mut v, look, source_text(source))
                 }
             }
         }
+        if e.is_pending { return }
+        if desk.state.plan.question is .Some(question) {
+            rule(mut v, "rule", look.line)
+            return ask_which(mut v, look, question, e.is_repeated)
+        }
+        if e.reply is .Some(reply) { going(mut v, look, reply) }
+        if e.is_editable { changing(mut v, look) }
+    }
+}
+
+/// What was answered to the invitation, and can be answered instead.
+priv fn going(mut v: ui.View<core.state.Msg>, look: app.look.Palette, reply: core.calendar.Reply) {
+    rule(mut v, "rule", look.line)
+    v.row("going", ui.Box {
+        h: .Fixed(58.0), align: .Center, pad: ui.Insets.xy(EVENT_SIDE, 0.0),
+    }) { mut v =>
+        let strong = ink(mut v, font(13.5, app.look.SEMIBOLD), look.text)
+        v.text("text", "Going?", strong)
+        v.space()
+        tray(mut v, look, "replies") { mut v =>
+            segment(mut v, look, "yes", "Yes", reply is .Yes, turn(.Answer { reply: .Yes }))
+            segment(mut v, look, "maybe", "Maybe", reply is .Maybe, turn(.Answer { reply: .Maybe }))
+            segment(mut v, look, "no", "No", reply is .No, turn(.Answer { reply: .No }))
+        }
+    }
+}
+
+priv fn changing(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
+    rule(mut v, "rule2", look.line)
+    v.row("changing", ui.Box {
+        h: .Fixed(58.0), align: .Center, pad: ui.Insets.xy(EVENT_SIDE, 0.0),
+    }) { mut v =>
+        quiet_button(mut v, look, "delete", "Delete", look.error, turn(.AskDelete))
+        v.space()
+        strong_button(mut v, look, "edit", "Edit event", turn(.Edit))
+    }
+}
+
+/// Asks which times of a series are meant, and before anything is deleted, as nobody can take that
+/// back.
+priv fn ask_which(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    question: core.state.Question,
+    is_repeated: bool,
+) {
+    if is_repeated {
+        let (text, can_split) = match question {
+            .Delete => ("Delete which events?", true)
+            .Move { .. } => ("Move which events?", true)
+            .Answer { .. } => ("Answer for which events?", false)
+        }
+        return reach_question(mut v, look, text, can_split, turn(.Close), { reach =>
+            turn(.Decide { reach })
+        })
+    }
+    let (text, no, yes, color) = match question {
+        .Move { .. } => ("Move it, and tell its guests?", "Cancel", "Move", look.text)
+        _ => ("Delete this event?", "Keep", "Delete", look.error)
+    }
+    v.row("asking", ui.Box {
+        h: .Fixed(58.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(EVENT_SIDE, 0.0),
+    }) { mut v =>
+        let strong = ink(mut v, font(13.5, app.look.SEMIBOLD), look.text)
+        v.text("text", text, strong)
+        v.space()
+        quiet_button(mut v, look, "no", no, look.text, turn(.Close))
+        quiet_button(mut v, look, "yes", yes, color, turn(.Decide { reach: .One }))
+    }
+}
+
+/// An event was dragged, and nothing else is open to ask in.
+priv fn move_panel(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    question: core.state.Question,
+    is_repeated: bool,
+) {
+    let look = desk.look
+    modal(mut v, look, "moving", EVENT_WIDTH, turn(.Close), turn(.Hold)) { mut v =>
+        v.key(.Escape, ui.Mods {}, turn(.Close))
+        ask_which(mut v, look, question, is_repeated)
     }
 }
 

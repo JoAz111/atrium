@@ -1,0 +1,98 @@
+/// Series in the calendars of [[Google]]. Each time is a booking of its own, which is made anew
+/// whenever its series changes.
+namespace pretend
+
+/// No script looks further.
+priv const TIMES_COUNT_MAX: u64 = 60
+priv const HOUR_MS: u64 = 3_600_000
+priv const DAY_MS: u64 = 24 * HOUR_MS
+priv const DAY_NAMES: [str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+
+/// What all times of a series have from it.
+@derive(Eq)
+pub struct Master {
+    /// The first time. Its id is that of the series.
+    pub first: Booking
+    pub rules: Vec<str>
+    /// Whatever the last change left there.
+    pub mark: str = ""
+    changed: u64 = 0
+}
+
+priv fn stamp_ms(text: str) -> u64 {
+    let whole = if text.len() == 10 { "${text}T00:00:00Z" } else { text.clone() }
+    let at = (try std.time.parse_rfc3339(whole)).ok()
+    assert text.len() >= 10
+    if at is .Some(t) { t.ns.to_u64() / 1_000_000 } else { 0 }
+}
+
+priv fn stamp_of(ms: u64, is_all_day: bool) -> str {
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 })
+    assert text.len() >= 19
+    if is_all_day { text[0..10].clone() } else { "${text[0..19]}Z" }
+}
+
+priv fn rule_part(rules: [str], name: str) -> str {
+    for line in rules {
+        let rule = line.replace("RRULE:", "")
+        for part in rule.split(";") {
+            if part.starts_with("$name=") { return part[name.len() + 1..part.len()].clone() }
+        }
+    }
+    ""
+}
+
+/// When each time starts, for series that go by days and weeks.
+priv fn times_of(m: Master) -> Vec<u64> {
+    let first_ms = stamp_ms(m.first.start)
+    let count = std.num.parse_u64(rule_part(m.rules, "COUNT")) ?? TIMES_COUNT_MAX
+    let until = rule_part(m.rules, "UNTIL")
+    let days = rule_part(m.rules, "BYDAY")
+    let is_weekly = rule_part(m.rules, "FREQ") == "WEEKLY"
+    let out: Vec<u64> = []
+    for day in 0..TIMES_COUNT_MAX * 7 {
+        let ms = first_ms + day * DAY_MS
+        // The first of January 1970 was a Thursday.
+        let is_named = days.contains(DAY_NAMES[(ms / DAY_MS + 4) % 7])
+        let is_day = if days.is_empty() { day % 7 == 0 } else { is_named }
+        let text = stamp_of(ms, false).replace("-", "").replace(":", "")
+        if !until.is_empty() && text[0..until.len()] > until { break }
+        if out.len() == std.num.min(count, TIMES_COUNT_MAX) { break }
+        if !is_weekly || is_day { out.push(ms) }
+    }
+    assert out.len() <= TIMES_COUNT_MAX
+    out
+}
+
+/// Writes a series into its calendar, over the one with its id. Without rules it ends.
+pub fn Google.repeat(mut g: Google, move m: Master) {
+    assert !m.first.id.is_empty()
+    let id = m.first.id.clone()
+    for b in [b.clone() for b in g.bookings if b.series == id && !b.is_gone] {
+        g.book(Booking { is_gone: true, ..b })
+    }
+    g.masters.retain { other => other.first.id != id }
+    g.history += 1
+    if m.rules.is_empty() { return }
+    let is_all_day = m.first.start.len() == 10
+    let length_ms = stamp_ms(m.first.end) - stamp_ms(m.first.start)
+    for ms in times_of(m) {
+        let name = stamp_of(ms, is_all_day).replace("-", "").replace(":", "")
+        g.book(Booking {
+            id: "${id}_$name",
+            series: id.clone(),
+            start: stamp_of(ms, is_all_day),
+            end: stamp_of(ms + length_ms, is_all_day),
+            ..m.first.clone()
+        })
+    }
+    g.masters.push(Master { changed: g.history, ..m })
+}
+
+priv fn told_master(m: Master, me: str) -> str {
+    assert !m.rules.is_empty()
+    let whole = told_booking(Booking { changed: m.changed, series: "", ..m.first.clone() }, me)
+    let mark = "\"extendedProperties\":{\"private\":{\"atrium\":\"${m.mark}\"}}"
+    let more = "\"etag\":\"\\\"${m.changed}\\\"\",\"recurrence\":${std.json.encode(m.rules)},$mark"
+    "${whole[0..whole.len() - 1]},$more}"
+}

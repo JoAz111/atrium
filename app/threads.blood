@@ -74,6 +74,7 @@ priv fn beside(
         app.platform.Asking.System,
         app.platform.Files.System,
         app.platform.Vault.System,
+        app.platform.Zone.System,
         gmail.Web.Curl,
         gmail.Keys.Google(ways.book),
     } {

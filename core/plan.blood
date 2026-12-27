@@ -32,6 +32,22 @@ pub enum Turn {
     /// Goes to the day of an event that the window may not show, and opens it.
     Visit { event: u64, day: core.day.Minute }
     Close
+    /// Starts a new event, at the next full hour or where somebody clicked.
+    New
+    NewAt { minute: core.day.Minute }
+    /// The pointer holds an event, or draws a new one.
+    Pull { event: u64, grip: Grip, days: i64, minutes: i64 }
+    Draw { from: core.day.Minute, to: core.day.Minute }
+    LetGo
+    DropPull
+    /// Changes the event that is open.
+    Edit
+    Fill { filling: Filling }
+    /// Answers the invitation that is open.
+    Answer { reply: core.calendar.Reply }
+    AskDelete
+    /// Answers the question that is asked.
+    Decide { reach: core.calendar.Reach }
     /// To the meeting of the event that is open, or to its page at the server.
     Join
     ShowPage
@@ -74,6 +90,9 @@ pub struct Plan {
     pub open: Option<u64> = .None
     /// What is known about it, a moment later.
     pub details: Option<core.calendar.Details> = .None
+    pub question: Option<Question> = .None
+    pub pull: Option<Pull> = .None
+    pub form: Option<Form> = .None
     /// Opens as soon as its day is there.
     pub opening: Option<u64> = .None
     /// What is being looked for.
@@ -165,13 +184,30 @@ priv fn turn(mut s: State, move turn: Turn) {
                 s.plan.folded.push(account.clone())
             }
         }
-        .Open { event } => if s.plan.find(event).is_some() { open_event(mut s, event) }
+        // Right after a drag, a click can still reach what is under the question.
+        .Open { event } => if s.plan.question.is_none() && s.plan.find(event).is_some() {
+            open_event(mut s, event)
+        }
         .Hold => {}
         .Visit { event, day } => {
             go_to(mut s, core.day.midnight(day))
             s.plan.opening = .Some(event)
         }
-        .Close => close_event(mut s)
+        // The first step back only takes back the question.
+        .Close => if s.plan.question.is_some() { s.plan.question = .None } else {
+            close_event(mut s)
+        }
+        .New => new_event(mut s, .None)
+        .NewAt { minute } => click_hour(mut s, minute)
+        .Pull { event, grip, days, minutes } => pull_event(mut s, event, grip, days, minutes)
+        .Draw { from, to } => draw_event(mut s, from, to)
+        .LetGo => let_go(mut s)
+        .DropPull => s.plan.pull = .None
+        .Edit => edit_event(mut s)
+        .Fill { filling } => fill(mut s, filling)
+        .Answer { reply } => answer_event(mut s, reply)
+        .AskDelete => ask_delete(mut s)
+        .Decide { reach } => settle_question(mut s, reach)
         .Join => if s.plan.details is .Some(d) { visit(mut s, d.meeting) }
         .ShowPage => if s.plan.details is .Some(d) { visit(mut s, d.page) }
         .Refresh => {
@@ -212,6 +248,9 @@ priv fn go_to(mut s: State, day: core.day.Minute) {
 priv fn close_event(mut s: State) {
     s.plan.open = .None
     s.plan.details = .None
+    s.plan.question = .None
+    s.plan.pull = .None
+    assert s.plan.pulled().is_none()
     assert s.is_sound()
 }
 
@@ -228,6 +267,8 @@ priv fn open_event(mut s: State, event: u64) {
     assert s.plan.find(event).is_some()
     s.plan.open = .Some(event)
     s.plan.details = .None
+    s.plan.question = .None
+    s.plan.pull = .None
     send(mut s, .LoadEvent { event })
     assert !s.outbox.is_empty()
 }
@@ -303,12 +344,33 @@ priv fn take_plan(mut s: State, move known: Known) {
     s.plan.load = .Ready
     s.plan.is_complete = known.is_complete
     s.plan.sources = known.sources.clone()
-    s.plan.events = known.events.clone()
+    let before = std.mem.replace(mut s.plan.events, known.events.clone())
     s.plan.coming = known.coming.clone()
     let opening = s.plan.opening
     s.plan.opening = .None
     if opening is .Some(id) && s.plan.find(id).is_some() { open_event(mut s, id) }
+    follow_open(mut s, before)
     settle_open(mut s)
+}
+
+/// When a series is split, its events have other numbers afterwards. Whoever has one of them open
+/// goes on with the same one.
+priv fn follow_open(mut s: State, before: Vec<core.calendar.Event>) {
+    let .Some(id) = s.plan.open else { return }
+    if s.plan.find(id).is_some() { return }
+    let .Some(old) = before.find({ e => e.id == id }) else { return }
+    let same = s.plan.events.find { e =>
+        e.source == old.source && e.start + 0 == old.start + 0 && e.title == old.title
+    }
+    let .Some(e) = same else { return }
+    assert e.id != id
+    let question = s.plan.question
+    open_event(mut s, e.id)
+    s.plan.question = question
+    if s.plan.form is .Some(f) && f.event == .Some(id) {
+        s.plan.form = .Some(Form { event: .Some(e.id), ..f.clone() })
+    }
+    assert s.plan.open == .Some(e.id)
 }
 
 /// An event that is gone cannot stay open.

@@ -34,6 +34,8 @@ pub enum Notice {
     /// What the server found. `position` is where a next search goes on, or empty.
     Found { text: str, remotes: Vec<str>, position: str }
     SearchFailed { text: str }
+    /// The server refused a change to a calendar, which no longer shows.
+    Unkept { name: str, why: str }
     /// Mail that nobody here has seen yet.
     Arrived { arrivals: Vec<Arrival> }
     /// Something else went wrong. The engine tries again by itself.

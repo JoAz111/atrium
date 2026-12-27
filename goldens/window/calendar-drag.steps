@@ -1,0 +1,35 @@
+press cmd+2
+pull 0 0 at 1150 640
+drop
+look
+press escape
+pull 0 100 at 1150 560
+picture calendar-drawing
+drop
+look
+press escape
+pull 140 68 Roadmap
+picture calendar-dragging
+drop
+look
+pull 0 50 Team sync
+drop
+look
+picture calendar-move-which
+click This event
+look
+pull 0 34 at 640 280
+drop
+look
+pull 0 -68 Client review
+drop
+tap
+picture calendar-move-guests
+click Cancel
+click Client review
+look
+press escape
+pull 0 -68 Client review
+drop
+click Move
+look

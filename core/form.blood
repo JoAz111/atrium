@@ -1,0 +1,292 @@
+/// An event that is being written: a new one, or other words and hours for one that is there.
+namespace core.state
+
+/// Hours are picked in steps of this many minutes.
+pub const PICK_MINUTES: u64 = 15
+/// How long an event can be made with one click, in minutes.
+pub const LENGTHS: [(u64, str); 4] = [(15, "15m"), (30, "30m"), (60, "1h"), (120, "2h")]
+pub const REPEATS: [(core.calendar.Repeat, str); 5] = [
+    (.Never, "Never"), (.Daily, "Daily"), (.Weekly, "Weekly"), (.Monthly, "Monthly"),
+    (.Yearly, "Yearly"),
+]
+priv const FORM_BYTES_MAX: u64 = 8_192
+
+/// The lines that somebody types into, from top to bottom.
+@derive(Copy, Eq, Show) pub enum Entry { Title, Guests, Place, Notes }
+
+/// What is chosen from a list, which unfolds below its line. Only one is open at a time.
+@derive(Copy, Eq, Show) pub enum Picker { StartDay, StartTime, EndDay, EndTime, Source }
+
+@derive(Eq, Show)
+pub struct Form {
+    /// The one that is changed, or none for a new one.
+    pub event: Option<u64> = .None
+    pub is_repeated: bool = false
+    pub source: u64
+    pub title: str = ""
+    pub start: core.day.Minute
+    /// The first minute after it, so for whole days the midnight after the last one.
+    pub end: core.day.Minute
+    pub is_all_day: bool = false
+    pub repeats: core.calendar.Repeat = .Never
+    /// As typed, with commas between them.
+    pub guests: str = ""
+    pub wants_meeting: bool = false
+    pub place: str = ""
+    pub notes: str = ""
+    pub picker: Option<Picker> = .None
+    /// The month that the picker for a day shows.
+    pub month: core.day.Minute
+    /// What stands in the way, once somebody tried to save it.
+    pub problem: str = ""
+    /// Whether it is being asked how much of a series this is about.
+    pub is_asking: bool = false
+}
+
+/// What somebody does with a form.
+@derive(Eq, Show)
+pub enum Filling {
+    Type { entry: Entry, text: str }
+    /// Unfolds a list, or folds it again.
+    Unfold { picker: Picker }
+    PickDay { day: core.day.Minute }
+    /// In minutes since midnight.
+    PickTime { minutes: u64 }
+    StepMonth { is_forward: bool }
+    PickSource { source: u64 }
+    PickRepeat { repeats: core.calendar.Repeat }
+    PickLength { minutes: u64 }
+    ToggleAllDay
+    ToggleMeeting
+    Save
+    SaveFor { reach: core.calendar.Reach }
+    /// Folds what is open, and otherwise ends the form.
+    Back
+    Cancel
+}
+
+pub fn Form.name_of_action(f: Form) -> str {
+    let name = if f.event.is_some() { "Save" } else if f.guests.trim().is_empty() {
+        "Create event"
+    } else { "Create and invite" }
+    assert !name.is_empty()
+    name
+}
+
+/// Whether hours can become whole days here, or the other way. No server knows what that means for
+/// the other times of a series.
+pub fn Form.can_change_kind(f: Form) -> bool { f.event.is_none() || !f.is_repeated }
+
+/// Notes of several lines cannot be changed here yet, and one line in their place would lose them.
+pub fn Form.can_change_notes(f: Form) -> bool { !f.notes.trim().contains("\n") }
+
+/// The last day of it, which for whole days is not the one that it ends on.
+pub fn Form.last_day(f: Form) -> core.day.Minute {
+    assert f.end > f.start
+    let day = core.day.midnight(core.day.Minute(if f.is_all_day { f.end - 1 } else { f.end + 0 }))
+    assert day <= f.end
+    day
+}
+
+/// Starts a new event. Without a moment it is the next full hour today, or nine on another day.
+priv fn new_event(mut s: State, at: Option<core.day.Minute>) {
+    let .Some(source) = s.plan.home_source() else { return }
+    let today = core.day.midnight(s.now)
+    let hour = std.num.min((s.now % core.day.MINUTES) / 60 + 1, 23)
+    let guess = if s.plan.shows(today) { today + hour * 60 } else { s.plan.day + 9 * 60 }
+    let start = at ?? core.day.Minute(guess)
+    close_event(mut s)
+    s.plan.form = .Some(Form {
+        source, start, end: core.day.Minute(start + 60), month: core.day.midnight(start),
+    })
+    send(mut s, .FocusForm)
+    assert s.plan.form.is_some()
+    assert s.plan.open.is_none()
+}
+
+/// Whether one of the days in the window is this one.
+priv fn Plan.shows(p: Plan, day: core.day.Minute) -> bool {
+    let (from, to) = p.extent()
+    assert from < to
+    day >= from && day < to
+}
+
+/// Where new events go: the calendar of the account, or the first that can be written to.
+pub fn Plan.home_source(p: Plan) -> Option<u64> {
+    let first: Option<u64> = .None
+    for c in p.sources {
+        if !c.is_writable { continue }
+        if c.is_primary { return .Some(c.id) }
+        if first.is_none() { first = .Some(c.id) }
+    }
+    assert first.is_some() || !p.sources.any({ c => c.is_writable })
+    if first is .Some(id) { assert p.source(id).is_some() }
+    first
+}
+
+/// Opens the event in the panel for changes, once its notes are there.
+priv fn edit_event(mut s: State) {
+    let .Some(id) = s.plan.open else { return }
+    let .Some(at) = s.plan.find(id) else { return }
+    let .Some(d) = s.plan.details else { return }
+    let e = s.plan.events[at].clone()
+    if !e.is_editable || e.is_pending { return }
+    s.plan.form = .Some(Form {
+        event: .Some(id),
+        is_repeated: e.is_repeated,
+        source: e.source,
+        title: e.title.clone(),
+        start: e.start,
+        end: e.end,
+        is_all_day: e.is_all_day,
+        place: e.place.clone(),
+        notes: d.notes.plain(),
+        month: core.day.midnight(e.start),
+    })
+    send(mut s, .FocusForm)
+    assert s.plan.form.is_some()
+    assert !s.outbox.is_empty()
+}
+
+priv fn fill(mut s: State, filling: Filling) {
+    let .Some(before) = s.plan.form else { return }
+    let f = before.clone()
+    f.problem = ""
+    match filling {
+        .Type { entry, text } => f.type_into(entry, text)
+        .Unfold { picker } => f.unfold(picker)
+        .PickDay { day } => f.pick_day(core.day.midnight(day))
+        .PickTime { minutes } => f.pick_time(minutes)
+        .StepMonth { is_forward } => {
+            f.month = core.day.shift_months(f.month, if is_forward { 1 } else { -1 })
+        }
+        .PickSource { source } => if s.plan.source(source) is .Some(c) && c.is_writable {
+            f.source = source
+            f.picker = .None
+        }
+        .PickRepeat { repeats } => f.repeats = repeats
+        .PickLength { minutes } => if minutes > 0 { f.end = later(f.start, minutes) }
+        .ToggleAllDay => if f.can_change_kind() { f.toggle_all_day() }
+        .ToggleMeeting => f.wants_meeting = !f.wants_meeting
+        .Save => {
+            f.problem = f.trouble()
+            if f.problem.is_empty() && f.is_repeated { f.is_asking = true } else if
+                f.problem.is_empty() { return save_form(mut s, f, .One) }
+        }
+        .SaveFor { reach } => if f.is_asking { return save_form(mut s, f, reach) }
+        .Back => if f.is_asking { f.is_asking = false } else if f.picker.is_some() {
+            f.picker = .None
+        } else {
+            s.plan.form = .None
+            return
+        }
+        .Cancel => {
+            s.plan.form = .None
+            return
+        }
+    }
+    assert f.end > f.start
+    s.plan.form = .Some(f)
+    assert s.is_sound()
+}
+
+/// Hands the event over. The form closes at once, and so does what it was about.
+priv fn save_form(mut s: State, f: Form, reach: core.calendar.Reach) {
+    assert f.trouble().is_empty()
+    assert f.is_repeated || reach is .One
+    s.plan.form = .None
+    close_event(mut s)
+    send(mut s, .SaveEvent { form: f.clone(), reach })
+    assert s.plan.form.is_none()
+    assert s.plan.open.is_none()
+}
+
+/// Why it cannot be saved like this, or nothing.
+priv fn Form.trouble(f: Form) -> str {
+    assert f.end > f.start
+    if f.title.trim().is_empty() { return "Give the event a title." }
+    for person in mime.people(f.guests) {
+        if !core.draft.is_address(person.address) {
+            return "“${person.shown()}” is not an email address."
+        }
+    }
+    ""
+}
+
+priv fn Form.type_into(mut f: Form, entry: Entry, text: str) {
+    if text.len() > FORM_BYTES_MAX { return }
+    f.is_asking = false
+    match entry {
+        .Title => f.title = text.clone()
+        .Guests => f.guests = text.clone()
+        .Place => f.place = text.clone()
+        .Notes => f.notes = text.clone()
+    }
+    assert text.len() <= FORM_BYTES_MAX
+}
+
+priv fn Form.unfold(mut f: Form, picker: Picker) {
+    let is_open = f.picker == .Some(picker)
+    f.is_asking = false
+    f.picker = if is_open { .None } else { .Some(picker) }
+    if picker is .StartDay { f.month = core.day.midnight(f.start) }
+    if picker is .EndDay { f.month = f.last_day() }
+    assert !f.is_asking
+    assert f.month % core.day.MINUTES == 0
+}
+
+/// A start moves the end along. An end before the start is the shortest event there can be.
+priv fn Form.pick_day(mut f: Form, day: core.day.Minute) {
+    assert day % core.day.MINUTES == 0
+    if f.picker is .Some(.StartDay) {
+        f.move_to(core.day.Minute(day + f.start % core.day.MINUTES))
+    } else if f.is_all_day { f.end_at(core.day.shift(day, 1)) } else {
+        f.end_at(core.day.Minute(day + f.end % core.day.MINUTES))
+    }
+    f.picker = .None
+    assert f.end > f.start
+}
+
+priv fn Form.pick_time(mut f: Form, minutes: u64) {
+    assert !f.is_all_day
+    if minutes >= core.day.MINUTES { return }
+    if f.picker is .Some(.StartTime) {
+        f.move_to(core.day.Minute(core.day.midnight(f.start) + minutes))
+    } else { f.end_at(core.day.Minute(core.day.midnight(f.end) + minutes)) }
+    f.picker = .None
+    assert f.end > f.start
+}
+
+priv fn Form.move_to(mut f: Form, start: core.day.Minute) {
+    let length = f.end - f.start
+    assert length > 0
+    f.start = start
+    f.end = later(start, length)
+    assert f.start < f.end
+}
+
+priv fn Form.end_at(mut f: Form, end: core.day.Minute) {
+    assert !f.is_all_day || end % core.day.MINUTES == 0
+    let shortest = if f.is_all_day { core.day.MINUTES } else { PICK_MINUTES }
+    f.end = if end > f.start { end } else { later(f.start, shortest) }
+    assert f.end > f.start
+}
+
+priv fn later(start: core.day.Minute, minutes: u64) -> core.day.Minute {
+    assert minutes > 0
+    assert start < core.day.MINUTE_MAX
+    let out = core.day.Minute(std.num.min(start + minutes, core.day.MINUTE_MAX))
+    assert start < out
+    out
+}
+
+/// Whole days keep the day, and an event that gets hours starts at nine.
+priv fn Form.toggle_all_day(mut f: Form) {
+    let day = core.day.midnight(f.start)
+    f.is_all_day = !f.is_all_day
+    f.picker = .None
+    f.start = if f.is_all_day { day } else { core.day.Minute(day + 9 * 60) }
+    f.end = later(f.start, if f.is_all_day { core.day.MINUTES } else { 60 })
+    assert !f.is_all_day || f.start % core.day.MINUTES == 0
+    assert f.end > f.start
+}

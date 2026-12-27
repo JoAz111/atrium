@@ -38,15 +38,23 @@ priv fn settings(requests: Vec<gmail.Request>) -> str {
             out.push("header = ${quoted("Authorization: Bearer ${r.pass}")}\n")
             out.push("header = ${quoted("Content-Type: ${r.kind}")}\n")
         }
-        if r.method is .Post { put_body(mut out, r) }
+        if !r.only_if.is_empty() {
+            out.push("header = ${quoted("If-Match: ${r.only_if}")}\n")
+        }
+        match r.method {
+            .Get => {}
+            .Post => put_body(mut out, "POST", r)
+            .Patch => put_body(mut out, "PATCH", r)
+            .Delete => out.push("request = \"DELETE\"\n")
+        }
         out.push("write-out = \"$MARK%{http_code} %{size_upload} %header{retry-after}\\n\"\n")
     }
     out
 }
 
 /// `curl` takes no line of more than 10 MB, so a long body comes in pieces, which it joins.
-priv fn put_body(mut out: str, r: gmail.Request) {
-    out.push("request = \"POST\"\n")
+priv fn put_body(mut out: str, method: str, r: gmail.Request) {
+    out.push("request = \"$method\"\n")
     if r.body.len() <= PIECE_BYTES_MAX { return out.push("data-raw = ${quoted(r.body)}\n") }
     out.push("header = \"Accept:\"\n")
     let from: u64 = 0

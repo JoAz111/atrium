@@ -1,0 +1,115 @@
+/// Events that somebody writes or changes in the window, on their way into the database.
+namespace app.live
+
+pub enum Deed {
+    Save { form: core.state.Form, reach: core.calendar.Reach }
+    Delete { event: u64, reach: core.calendar.Reach }
+    Answer { event: u64, reply: core.calendar.Reply, reach: core.calendar.Reach }
+    Move {
+        event: u64
+        start: core.day.Minute
+        end: core.day.Minute
+        reach: core.calendar.Reach
+    }
+}
+
+priv fn book(mut desk: Desk, ways: Ways, deed: Deed) needs { Room } fails { sql.Error } {
+    let luck = (try std.sys.Random.bytes(16)).ok()
+    let is_kept = if luck is .Some(bytes) {
+        // Google takes names of these letters only.
+        let name = std.enc.hex_str(bytes)
+        assert name.len() == 32
+        keep_deed(deed, name)?
+    } else { false }
+    if !is_kept { admit(mut desk, ways, "The event could not be changed. Please try again.") }
+    let _ = ways.nudges.send(.Hurry)
+    // The window has shown it already, and needs an answer even when nothing came of it.
+    desk.planned = .None
+    show_plan(mut desk, ways)?
+}
+
+priv fn keep_deed(
+    deed: Deed,
+    name: str,
+) -> bool needs { app.platform.Zone, sql.Db, std.sys.Clock } fails { sql.Error } {
+    match deed {
+        .Save { form, reach } => {
+            let .Some(event) = form.event else { return plan_new(form, name)? }
+            let .Some(change) = change_of(form, event)? else { return false }
+            // Saving what is there already is no change.
+            if change == (sync.EventChange {}) { return true }
+            sync.wish(event, name, .Change { change, reach })?
+        }
+        .Delete { event, reach } => sync.wish(event, name, .Delete { reach })?
+        .Answer { event, reply, reach } => {
+            let change = sync.EventChange { reply: .Some(reply) }
+            sync.wish(event, name, .Change { change, reach })?
+        }
+        .Move { event, start, end, reach } => {
+            let .Some(row) = sync.store.event(event)? else { return false }
+            let time = time_of(start, end, row.is_all_day, row.zone)
+            sync.wish(event, name, .Change { change: sync.EventChange { time }, reach })?
+        }
+    }
+}
+
+priv fn time_of(
+    start: core.day.Minute,
+    end: core.day.Minute,
+    is_all_day: bool,
+    zone: str,
+) -> Option<sync.Time> needs { app.platform.Zone, std.sys.Clock } {
+    assert start < end
+    let (start_ms, end_ms) = if is_all_day { (start * MINUTE_MS, end * MINUTE_MS) } else {
+        (moment_of(start), moment_of(end))
+    }
+    // The clock may skip the whole of it in spring.
+    let after_ms = std.num.max(end_ms, start_ms + MINUTE_MS)
+    let name = if zone.is_empty() { app.platform.Zone.name() } else { zone.clone() }
+    assert after_ms > start_ms
+    .Some(sync.Time { start_ms, end_ms: after_ms, is_all_day, zone: name })
+}
+
+priv fn plan_new(
+    f: core.state.Form,
+    name: str,
+) -> bool needs { app.platform.Zone, sql.Db, std.sys.Clock } fails { sql.Error } {
+    assert f.event.is_none()
+    let change = sync.EventChange {
+        title: .Some(f.title.trim().clone()),
+        place: .Some(f.place.trim().clone()),
+        notes: .Some(f.notes.trim().clone()),
+        time: time_of(f.start, f.end, f.is_all_day, ""),
+    }
+    sync.plan_event(f.source, name, change, sync.EventPlan {
+        guests: [person.address.clone() for person in mime.people(f.guests)],
+        repeats: f.repeats,
+        wants_meeting: f.wants_meeting,
+    })?
+}
+
+/// Only what is different, so that nothing is undone that somebody else changed meanwhile.
+priv fn change_of(
+    f: core.state.Form,
+    event: u64,
+) -> Option<sync.EventChange> needs {
+    app.platform.Zone, sql.Db, std.sys.Clock
+} fails { sql.Error } {
+    let .Some(row) = sync.store.event(event)? else { return .None }
+    let (start, end) = placed(row.start_ms, row.end_ms, row.is_all_day)
+    let is_same_kind = row.is_all_day == f.is_all_day
+    let is_same_time = is_same_kind && start + 0 == f.start + 0 && end + 0 == f.end + 0
+    let is_same_text = reader.from_note(row.notes).plain().trim() == f.notes.trim()
+    let out = sync.EventChange {
+        title: differing(f.title, row.title),
+        place: differing(f.place, row.place),
+        notes: if is_same_text { .None } else { .Some(f.notes.trim().clone()) },
+        time: if is_same_time { .None } else { time_of(f.start, f.end, f.is_all_day, row.zone) },
+    }
+    assert out.reply.is_none()
+    .Some(out)
+}
+
+priv fn differing(now: str, before: str) -> Option<str> {
+    if now.trim() == before.trim() { .None } else { .Some(now.trim().clone()) }
+}

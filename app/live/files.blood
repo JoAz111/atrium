@@ -113,10 +113,10 @@ priv fn refuse_file(
     ways: Ways,
     file: u64,
     why: str,
-) needs { app.platform.Rope } {
+) needs { app.platform.Rope, std.sys.Clock } {
     desk.asked.retain { a => a.file != file }
     tell(ways, .FileFailed { file })
-    complain(mut desk, ways, "The file could not be opened: $why")
+    admit(mut desk, ways, "The file could not be opened: $why")
 }
 
 priv fn hand_out(
@@ -125,7 +125,7 @@ priv fn hand_out(
     file: u64,
     path: str,
     keeps: bool,
-) needs { app.platform.Files, app.platform.Rope, std.sys.Fs } {
+) needs { app.platform.Files, app.platform.Rope, std.sys.Clock, std.sys.Fs } {
     if !keeps { return tell(ways, .File { file, path: path.clone() }) }
     let .Some(saved) = save(path, ways.folders.downloads) else {
         return refuse_file(mut desk, ways, file, "it cannot be saved in ${ways.folders.downloads}")

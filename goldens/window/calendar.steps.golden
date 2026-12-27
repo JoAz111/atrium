@@ -1,7 +1,7 @@
 press cmd+2
 look
     selected: The launch plan is ready for Friday
-    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
     GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
     All day | Christmas Eve | Christmas Day | Boxing Day
     7:00
@@ -66,24 +66,26 @@ look
     video_camera | Join meeting
     people | 8 guests
     Maya Chen | Organizer
-    Demo User | Maybe
-    Jonah Williams
-    Priya Raman | Yes
-    Sophie Laurent | Maybe
-    Clara Silva
-    Sarah Chen | Yes
-    Daniel Brooks | Maybe
+    Demo User | Yes
+    Jonah Williams | Maybe
+    Priya Raman
+    Sophie Laurent | Yes
+    Clara Silva | Maybe
+    Sarah Chen
+    Daniel Brooks | Yes
     notes | Bring the last round of comments. We go through these
     first:
     • | Empty places
     • | The | calendar
     The board
+    calendar | Studio · demo@swiftmail.example
+    Going? | Yes | Maybe | No
 picture calendar-event
 press escape
 click 23
 look
     selected: The launch plan is ready for Friday
-    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
     GMT | Wed | 23
     All day
     7:00
@@ -108,7 +110,7 @@ picture calendar-day
 press m
 look
     selected: The launch plan is ready for Friday
-    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
     Sun | Mon | Tue | Wed | Thu | Fri | Sat
     29 | 30 | 1 Dec | 2 | 3 | 4 | 5
     6 | 7 | 8 | 9 | 10 | 11 | 12
@@ -124,7 +126,7 @@ picture calendar-month
 press a
 look
     selected: The launch plan is ready for Friday
-    Dec 2026 – Jan | 2027 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    Dec 2026 – Jan | 2027 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
     23 | Wed | 9:00 – 11:00 | Deep work
     Dec
     10:00 – 11:00 | One to one

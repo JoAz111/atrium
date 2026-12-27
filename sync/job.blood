@@ -10,6 +10,8 @@ priv enum Job {
     Open { thread: u64 }
     Send(sync.store.Outgoing)
     Act(sync.store.Due)
+    /// Changes something in a calendar.
+    Keep(sync.store.Wished)
     File { file: u64 }
     Search(Search)
     /// Fetches a file for a draft.
@@ -29,6 +31,7 @@ priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
         .Open { .. } => (t.conversation_cost, .Reader)
         .Send(o) => (if o.stage is .Waiting { t.send_cost } else { t.find_cost }, .Reader)
         .Act(due) => (t.apply_cost * due.targets.len(), .Reader)
+        .Keep(_) => (t.keep_cost, .Reader)
         .File { .. } | .Run(_) => (t.file_cost, .Reader)
         .Search(_) => (t.search_cost, .Reader)
         .StartPass => (t.boxes_cost, .Background)

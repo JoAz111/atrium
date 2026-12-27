@@ -1,0 +1,80 @@
+/// Events that are written, changed and deleted here, while the server has its random day.
+namespace simulation
+
+/// Somebody does something with an event, or writes a new one.
+pub fn Day.wish_for(mut d: Day) needs { sql.Db } fails { sql.Error, Broken } {
+    let dice = std.rand.seeded(d.dice.pick_any())
+    let window = d.engine.looked_at() ?? sync.Window {
+        from_ms: d.now_ms, to_ms: d.now_ms + 40 * sync.DAY_MS,
+    }
+    let name = d.name("wish")
+    let rows = sync.store.events(d.engine.account, window)?
+    rows.retain { row => !row.is_pending }
+    // Those that repeat are few, and more goes wrong with them.
+    let repeated = [row.clone() for row in rows if row.is_repeated]
+    if !repeated.is_empty() && dice.below(2) == 0 { rows = repeated }
+    if rows.is_empty() || dice.below(3) == 0 { return d.write_event(name, window, mut dice)? }
+    let row = rows[dice.below(rows.len())].clone()
+    let reach: core.calendar.Reach = if !row.is_repeated { .One } else {
+        [core.calendar.Reach.One, .Following, .All][dice.below(3)]
+    }
+    let time = if dice.below(2) == 0 { Option<sync.Time>.None } else {
+        let start_ms = row.start_ms + dice.below(96) * HOUR_MS - 48 * HOUR_MS
+        Option.Some(sync.Time { start_ms, end_ms: start_ms + (1 + dice.below(9)) * HOUR_MS })
+    }
+    let title = "${row.title} $name"
+    let wish: sync.Wish = if dice.below(4) == 0 { .Delete { reach } } else {
+        .Change { change: sync.EventChange { title: .Some(title.clone()), time }, reach }
+    }
+    d.note("here: $wish of ${row.remote}")
+    if !sync.wish(row.id, name, wish)? { fail Broken { why: "a wish was not written down" } }
+    d.wishes.push(name)
+    let there = sync.store.events(d.engine.account, sync.Window {
+        from_ms: 0, to_ms: d.now_ms * 2,
+    })?
+    let now = there.find { r => r.id == row.id }
+    if wish is .Delete { .. } {
+        if now.is_some() { fail Broken { why: "${row.remote} was deleted, and still shows" } }
+        return
+    }
+    let is_shown = if now is .Some(r) { r.title == title && r.is_pending } else { false }
+    if !is_shown { fail Broken { why: "a change of ${row.remote} does not show" } }
+}
+
+priv fn Day.write_event(
+    mut d: Day,
+    name: str,
+    window: sync.Window,
+    mut dice: std.rand.Rng,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    let ids = sql.column<u64>(sql"SELECT id FROM calendars WHERE is_shown = 1 ORDER BY id")?
+    if ids.is_empty() { return }
+    let start_ms = window.from_ms + dice.below(20 * 24) * HOUR_MS
+    let repeats = [core.calendar.Repeat.Never, .Daily, .Weekly][dice.below(3)]
+    d.note("here: $name is written, and repeats: $repeats")
+    let is_made = sync.plan_event(ids[dice.below(ids.len())], name, sync.EventChange {
+        title: .Some(name.clone()),
+        time: .Some(sync.Time { start_ms, end_ms: start_ms + HOUR_MS }),
+    }, sync.EventPlan { repeats })?
+    if !is_made { fail Broken { why: "a new event was not written down" } }
+    d.wishes.push(name.clone())
+}
+
+/// Every wish was either done, or somebody was told that it was not.
+pub fn Day.check_wishes(
+    d: Day,
+    world: Mutex<pretend.World>,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    let left_count = sql"SELECT count(*) FROM wishes".scalar<u64>()?
+    if left_count > 0 { fail Broken { why: "$left_count wishes still wait" } }
+    let kept = world.with { mut w => w.diary.kept.clone() }
+    let calendars_count = world.with { mut w => w.diary.calendars.len() }
+    for name in d.wishes {
+        // Whatever was wished for in a calendar that is gone went with it.
+        if calendars_count < 3 || kept.contains(name) || d.unkept.contains(name) { continue }
+        fail Broken { why: "nobody did $name, and nobody said so" }
+    }
+    for name in d.unkept {
+        if kept.contains(name) { fail Broken { why: "$name was done, and called refused" } }
+    }
+}

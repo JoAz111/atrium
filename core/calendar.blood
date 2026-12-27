@@ -30,7 +30,7 @@ pub struct Source {
 }
 
 /// What somebody said to an invitation.
-@derive(Copy, Eq, Show, std.Name)
+@derive(Copy, Eq, Show, std.Json, std.Name)
 pub enum Reply { Waiting, Yes, Maybe, No }
 
 priv const REPLIES: [Reply; 4] = [.Waiting, .Yes, .Maybe, .No]
@@ -41,8 +41,12 @@ pub fn Reply.named(text: str) -> Option<Reply> {
     .None
 }
 
+/// How much of a series a change is about. An event that happens once only knows `One`.
+@derive(Copy, Eq, Show, std.Json, std.Name)
+pub enum Reach { One, Following, All }
+
 /// How often a new event comes back.
-@derive(Copy, Eq, Show, std.Name)
+@derive(Copy, Eq, Show, std.Json, std.Name)
 pub enum Repeat { Never, Daily, Weekly, Monthly, Yearly }
 
 @derive(Eq, Show)
@@ -84,6 +88,8 @@ pub struct Event {
     pub place: str = ""
     /// Whether it is on the net.
     pub has_meeting: bool = false
+    /// Whether somebody hears of it when it changes.
+    pub has_guests: bool = false
     /// None when it is no invitation.
     pub reply: Option<Reply> = .None
 }

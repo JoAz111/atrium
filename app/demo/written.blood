@@ -1,0 +1,122 @@
+/// What is written in the calendar of the demo. It lasts as long as the window, and of a series
+/// only the one event is changed.
+namespace app.demo
+
+/// An event as somebody wrote it, with what only an open event shows.
+priv struct Written { event: core.calendar.Event, notes: str, guests: Vec<core.calendar.Guest> }
+
+/// Every event of a calendar that is shown.
+pub fn Memory.events(m: Memory) -> Vec<core.calendar.Event> {
+    let out: Vec<core.calendar.Event> = []
+    for i in 0..WEEK.len() {
+        let e = happening(i)
+        if !m.written.any({ w => w.event.id == e.id }) { out.push(e) }
+    }
+    for w in m.written { out.push(w.event.clone()) }
+    out.retain { e => !m.gone.contains(e.id) && !m.hidden.contains(e.source) }
+    assert out.len() <= WEEK.len() + m.written.len()
+    out
+}
+
+/// The days that the window shows, once more.
+pub fn Memory.shown(m: Memory) -> Vec<core.state.News> {
+    let .Some((from, to)) = m.days else { return [] }
+    assert from <= to
+    [.Plan(m.known(from, to))]
+}
+
+pub fn Memory.details(m: Memory, event: u64) -> core.calendar.Details {
+    assert event > 0
+    for w in m.written {
+        if w.event.id != event { continue }
+        return core.calendar.Details {
+            event, notes: reader.from_text(w.notes), guests: w.guests.clone(),
+        }
+    }
+    details(event)
+}
+
+pub fn Memory.save(mut m: Memory, f: core.state.Form) {
+    assert f.end > f.start
+    let id = f.event ?? WEEK.len() + m.written.len() + 1
+    let guests = [
+        core.calendar.Guest { name: p.name.clone(), address: p.address.clone() }
+        for p in mime.people(f.guests)
+    ]
+    let event = core.calendar.Event {
+        id,
+        source: f.source,
+        title: f.title.trim().clone(),
+        start: f.start,
+        end: f.end,
+        is_all_day: f.is_all_day,
+        is_repeated: f.is_repeated || !(f.repeats is .Never),
+        is_editable: true,
+        place: f.place.trim().clone(),
+        has_meeting: f.wants_meeting,
+        has_guests: !f.guests.trim().is_empty(),
+    }
+    m.written.retain { w => w.event.id != id }
+    m.written.push(Written { event, notes: f.notes.clone(), guests })
+    assert !m.gone.contains(id)
+}
+
+pub fn Memory.answer(mut m: Memory, event: u64, reply: core.calendar.Reply) {
+    assert event > 0
+    let .Some(e) = m.events().find({ e => e.id == event }) else { return }
+    m.rewrite(core.calendar.Event { reply: .Some(reply), ..e })
+    assert m.written.any({ w => w.event.id == event })
+}
+
+pub fn Memory.shift(mut m: Memory, event: u64, start: core.day.Minute, end: core.day.Minute) {
+    assert end > start
+    let .Some(e) = m.events().find({ e => e.id == event }) else { return }
+    m.rewrite(core.calendar.Event { start, end, ..e })
+    assert m.written.any({ w => w.event.id == event })
+}
+
+priv fn Memory.rewrite(mut m: Memory, move event: core.calendar.Event) {
+    assert event.end > event.start
+    let d = m.details(event.id)
+    let guests = d.guests.clone()
+    for i in 0..guests.len() {
+        if guests[i].address == ADDRESS && event.reply is .Some(reply) { guests[i].reply = reply }
+    }
+    m.written.retain { w => w.event.id != event.id }
+    m.written.push(Written { notes: d.notes.plain(), guests, event })
+    assert !m.written.is_empty()
+}
+
+/// What the calendar asks for.
+pub fn Memory.answer_plan(mut m: Memory, effect: core.state.Effect) -> Vec<core.state.News> {
+    match effect {
+        .LoadPlan { from, to } => {
+            m.days = .Some((from, to))
+            [.Plan(m.known(from, to))]
+        }
+        .LoadEvent { event } => [.Event(m.details(event))]
+        .SaveEvent { form, .. } => {
+            m.save(form)
+            m.shown()
+        }
+        .DeleteEvent { event, .. } => {
+            m.gone.push(event)
+            m.shown()
+        }
+        .MoveEvent { event, start, end, .. } => {
+            m.shift(event, start, end)
+            m.shown()
+        }
+        .AnswerEvent { event, reply, .. } => {
+            m.answer(event, reply)
+            m.shown()
+        }
+        .ShowSource { source, is_shown } => {
+            m.hidden.retain { h => h != source }
+            if !is_shown { m.hidden.push(source) }
+            []
+        }
+        // Everything else is about mail.
+        _ => []
+    }
+}

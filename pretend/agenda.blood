@@ -21,6 +21,8 @@ pub struct Booking {
     /// The name, the address, and what they answered. The first one invited the others.
     pub guests: Vec<(str, str, str)> = []
     pub is_gone: bool = false
+    /// When its series has it, if that is another time.
+    pub origin: str = ""
     changed: u64 = 0
 }
 
@@ -61,11 +63,16 @@ priv fn calendar_answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
     let query = if halves.len() == 2 { halves[1].clone() } else { "" }
     if halves[0] == "users/me/calendarList" { return fine(calendar_list(g)) }
     let parts = halves[0].split("/")
-    if parts.len() != 3 || parts[0] != "calendars" || parts[2] != "events" {
+    if parts.len() < 3 || parts[0] != "calendars" || parts[2] != "events" {
         return failure(404, "notFound")
     }
     let calendar = field("id=${parts[1]}", "id")
-    for c in CALENDARS { if c.0 == calendar { return bookings(g, c, query) } }
+    for c in CALENDARS {
+        if c.0 != calendar { continue }
+        if r.method is .Get && parts.len() == 3 { return bookings(g, c, query) }
+        if c.3 != "owner" && !(r.method is .Get) { return failure(403, "forbidden") }
+        return change_booking(mut g, r, calendar, [parts[i].clone() for i in 3..parts.len()])
+    }
     failure(404, "notFound")
 }
 
@@ -138,7 +145,8 @@ priv fn told_booking(b: Booking, me: str) -> str {
     if !b.meet.is_empty() { fields.push("\"hangoutLink\":\"${b.meet}\"") }
     if !b.series.is_empty() {
         fields.push("\"recurringEventId\":\"${b.series}\"")
-        fields.push("\"originalStartTime\":${stamp(b.start)}")
+        let origin = if b.origin.is_empty() { b.start.clone() } else { b.origin.clone() }
+        fields.push("\"originalStartTime\":${stamp(origin)}")
     }
     let guests = [
         "{\"email\":\"${b.guests[i].1}\",\"displayName\":\"${b.guests[i].0}\",

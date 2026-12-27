@@ -49,7 +49,8 @@ pub fn Day.turn_page(
     mut d: Day,
     world: Mutex<pretend.World>,
 ) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
-    let roll = d.dice.pick(24)
+    let roll = d.dice.pick(32)
+    if roll >= 24 { return d.wish_for()? }
     if roll >= 20 { return d.delete_at_edge(world)? }
     let dice = std.rand.seeded(d.dice.pick_any())
     if roll < 4 {

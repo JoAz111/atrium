@@ -1,0 +1,114 @@
+/// The rules by which an event repeats, as Google keeps them: lines of RFC 5545, such as
+/// `RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10`. Only what splitting and moving a series needs.
+namespace gmail
+
+priv const RULE: str = "RRULE:"
+priv const RULE_DAYS: [str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+priv const BY_HAND: str = "This series can only be changed on the page of Google"
+
+/// The rule of an event that starts to repeat.
+priv fn rule_of(repeats: core.calendar.Repeat) -> Option<str> {
+    let often = match repeats {
+        .Never => return .None
+        .Daily => "DAILY"
+        .Weekly => "WEEKLY"
+        .Monthly => "MONTHLY"
+        .Yearly => "YEARLY"
+    }
+    .Some("${RULE}FREQ=$often")
+}
+
+/// One part of a rule, such as `COUNT`, or an empty text.
+priv fn part_of(line: str, name: str) -> str {
+    assert !name.is_empty()
+    if !line.starts_with(RULE) { return "" }
+    let rule = line[RULE.len()..line.len()].clone()
+    for part in rule.split(";") {
+        if part.starts_with("$name=") { return part[name.len() + 1..part.len()].clone() }
+    }
+    ""
+}
+
+/// `line` with another value for a part, or without it when that is empty.
+priv fn with_part(line: str, name: str, value: str) -> str {
+    assert line.starts_with(RULE)
+    let rule = line[RULE.len()..line.len()].clone()
+    let parts = [part.clone() for part in rule.split(";") if !part.starts_with("$name=")]
+    if !value.is_empty() { parts.push("$name=$value") }
+    assert !parts.is_empty()
+    "$RULE${std.text.join(parts, ";")}"
+}
+
+/// The rules of a series that has only the times before `end_ms`.
+priv fn ended(lines: [str], end_ms: u64, is_all_day: bool) -> Vec<str> fails { sync.Trouble } {
+    check_lines(lines)?
+    let last = moment(if is_all_day { end_ms - sync.DAY_MS } else { end_ms - 1_000 })
+    let day = last[0..10].clone().replace("-", "")
+    let hour = last[11..19].clone().replace(":", "")
+    let until = if is_all_day { day } else { "${day}T${hour}Z" }
+    let out = [
+        if line.starts_with(RULE) {
+            with_part(with_part(line, "COUNT", ""), "UNTIL", until)
+        } else { line.clone() }
+        for line in lines
+    ]
+    assert out.len() == lines.len()
+    out
+}
+
+/// The rules of what is left of a series after its first `done_count` times.
+priv fn left_over(lines: [str], done_count: u64) -> Vec<str> fails { sync.Trouble } {
+    check_lines(lines)?
+    let out: Vec<str> = []
+    for line in lines {
+        let count = std.num.parse_u64(part_of(line, "COUNT")) ?? 0
+        if count == 0 {
+            out.push(line.clone())
+            continue
+        }
+        if count <= done_count { fail sync.Trouble.Refused { why: BY_HAND } }
+        out.push(with_part(line, "COUNT", "${count - done_count}"))
+    }
+    assert out.len() == lines.len()
+    out
+}
+
+/// The rules of a series that is moved by so many days. A weekly one names its days, and one that
+/// names days of a month or a year would no longer mean the same.
+priv fn shifted(lines: [str], days: i64) -> Vec<str> fails { sync.Trouble } {
+    check_lines(lines)?
+    if days == 0 { return lines.to_vec() }
+    let out: Vec<str> = []
+    for line in lines {
+        // Days that are left out would have to move as well.
+        if !line.starts_with(RULE) { fail sync.Trouble.Refused { why: BY_HAND } }
+        let names = part_of(line, "BYDAY")
+        let is_weekly = part_of(line, "FREQ") == "WEEKLY"
+        let is_plain = !line.contains(";BY") || (is_weekly && !names.is_empty())
+        if !is_plain { fail sync.Trouble.Refused { why: BY_HAND } }
+        if names.is_empty() {
+            out.push(line.clone())
+            continue
+        }
+        let moved: Vec<str> = []
+        for name in names.split(",") {
+            let .Some(at) = RULE_DAYS.find_index({ d => d == name }) else {
+                fail sync.Trouble.Refused { why: BY_HAND }
+            }
+            // Days before the first one come from the end of the week.
+            let to = ((at.to_i64() + days) % 7 + 7) % 7
+            moved.push(RULE_DAYS[to.to_u64()].clone())
+        }
+        out.push(with_part(line, "BYDAY", std.text.join(moved, ",")))
+    }
+    assert out.len() == lines.len()
+    out
+}
+
+/// Splitting a series that has times of its own beside the rule would double them.
+priv fn check_lines(lines: [str]) fails { sync.Trouble } {
+    let rules_count = [1u64 for line in lines if line.starts_with(RULE)].len()
+    if rules_count != 1 || lines.any({ line => line.starts_with("RDATE") }) {
+        fail sync.Trouble.Refused { why: BY_HAND }
+    }
+}

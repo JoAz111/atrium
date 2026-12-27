@@ -111,6 +111,7 @@ priv fn work(
             }
             .Focus { field, .. } => desk.focus = .Some(field)
             .FocusSearch => desk.wanted = .Some(app.view.search_field_id())
+            .FocusForm => desk.wanted = .Some(app.view.form_title_id())
             .FocusPlanSearch => desk.wanted = .Some(app.view.sought_field_id())
             .Format { draft, mark } => order(draft, page.order_script(order_of(mark)))
             .MakeLink { draft, address } => order(draft, page.link_script(address))

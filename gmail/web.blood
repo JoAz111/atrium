@@ -1,7 +1,7 @@
 /// What this package needs from the outside: requests, and a pass that Google accepts.
 namespace gmail
 
-@derive(Copy, Eq, Show) pub enum Method { Get, Post }
+@derive(Copy, Eq, Show) pub enum Method { Get, Post, Patch, Delete }
 
 /// It has no [[std.Show]], because it may hold a pass.
 @derive(Eq)
@@ -13,6 +13,8 @@ pub struct Request {
     /// JSON, or the fields of a form when there is no pass.
     pub body: str = ""
     pub kind: str = "application/json"
+    /// The thing must still be like this, or nothing happens. An `etag`, or empty.
+    pub only_if: str = ""
     /// About how many bytes the answer has, when it may be many. They take time.
     pub size: u64 = 0
 }

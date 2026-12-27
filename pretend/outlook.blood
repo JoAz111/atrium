@@ -22,6 +22,7 @@ priv fn outlook_traits() -> sync.Traits {
         fetch_count_max: 20,
         apply_count_max: 20,
         calendar_cost: 1,
+        keep_cost: 4,
     }
 }
 
@@ -145,5 +146,13 @@ pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
     ) -> sync.EventPage fails { sync.Trouble } {
         let cost = outlook_traits().calendar_cost
         world.with { mut w => w.pull_events(calendar, window, position, cost)? }
+    }
+    fn keep(
+        calendar: str,
+        name: str,
+        target: sync.EventTarget,
+        wish: sync.Wish,
+    ) -> sync.Kept fails { sync.Trouble } {
+        world.with { mut w => w.keep(calendar, name, target, wish, outlook_traits().keep_cost)? }
     }
 }

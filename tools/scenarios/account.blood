@@ -1,7 +1,7 @@
 /// Plays a script against the real outside: its two threads, its database in a file, its sign-in,
 /// and a Google that exists only here. On top of the other steps, it knows these:
 ///
-///     wait TEXT           until the window says so
+///     wait [N] TEXT       until the window says so, N times
 ///     server MAIL: LABELS until the server has it like this
 ///     arrive SUBJECT      somebody sends a mail
 ///     flood NUMBER        so many mails arrive at once
@@ -15,6 +15,11 @@
 ///     pictures            writes down which pictures the open conversation has
 ///     book TITLE          somebody writes an event into the calendar, tomorrow at eleven
 ///     cancel TITLE        somebody deletes the events with this title
+///     refuse              Google does not allow the next change of a calendar
+///     hold, release       keeps back the end of a calendar that is read from its start
+///     held                until somebody waits for that
+///     rest                until nobody asked the server for a moment
+///     asked               writes down which changes of the calendar the server was asked for
 ///     forget              what was read of the calendars is too old for the server to go on from
 ///     restart             closes the app, and opens it again with the same files
 namespace scenarios
@@ -25,6 +30,8 @@ priv const HOUR_MS: u64 = 3_600_000
 /// Surely after the start of the app, and still within the same minute.
 priv const LATER_MS: u64 = 45_000
 /// The engine asks for new mail every 30 seconds, and a busy computer takes a while longer.
+/// The server is asked nothing for this long once everything is done.
+priv const REST_MS: u64 = 700
 priv const WAIT_MS_MAX: u64 = 60_000
 
 priv layer std.sys.Clock.FromNoon(start: std.time.Timestamp): std.sys.Clock needs {
@@ -48,6 +55,8 @@ priv layer app.platform.Vault.Pocket(kept: Mutex<Option<str>>): app.platform.Vau
     }
     fn clear() { kept.with { mut k => k = .None } }
 }
+
+priv layer app.platform.Zone.London: app.platform.Zone { fn name() -> str { "Europe/London" } }
 
 /// Someone who says yes at once. `answer` is the address that Google leads back to.
 priv layer app.platform.Asking.Willing(
@@ -221,6 +230,7 @@ priv fn beside(
     provide {
         app.platform.Files.Noted(kept.notes),
         app.platform.Vault.Pocket(kept.vault),
+        app.platform.Zone.London,
         app.platform.Asking.Willing(kept.google, answer),
         gmail.Web.Pretended(kept.google),
         gmail.Keys.Google(ways.book),
@@ -279,7 +289,10 @@ priv fn perform(
             out.push(shown_files(kept))
         } else if step == "pictures" { out.push(shown_pictures(stage)) } else if step == "sent" {
             out.push(kept.google.with { mut g => g.describe_sent() })
-        } else if !heed(mut stage, path, step, mut out)? && !steer(mut stage, path, step, kept)? {
+        } else if step == "asked" {
+            out.push(kept.google.with { mut g => g.describe_asked() })
+        } else if !heed(mut stage, path, step, mut out)? && !steer(mut stage, path, step, kept)?
+            && !pull(mut stage, path, step)? {
             act(mut stage, path, step)?
         }
         settle(mut stage)
@@ -302,7 +315,12 @@ priv fn steer(
         "choose" => choose(kept, rest)?
         "type" => write(mut stage, rest)
         "wait" => {
-            let is_there = wait(mut stage, { mut s => find(seen(mut s), rest, 1).is_some() })
+            // With a number, that many have to be there.
+            let space = rest.find(" ") ?? 0
+            let number = std.num.parse_u64(rest[0..space]) ?? 0
+            let name = rest[if number == 0 { 0 } else { space }..rest.len()].trim().clone()
+            let count = std.num.max(number, 1)
+            let is_there = wait(mut stage, { mut s => find(seen(mut s), name, count).is_some() })
             if !is_there {
                 fail Wrong { why: "$path: waited for: $rest\n${look(mut stage, false)}" }
             }
@@ -331,6 +349,27 @@ priv fn steer(
         "offline" => kept.google.with { mut g => g.is_offline = true }
         "online" => kept.google.with { mut g => g.is_offline = false }
         "lose" => kept.google.with { mut g => g.loses_answer = true }
+        "refuse" => kept.google.with { mut g => g.refuses = true }
+        "hold" => kept.google.with { mut g => g.is_held = true }
+        "held" => {
+            let is_so = wait(mut stage, { mut _s =>
+                kept.google.with { mut g => g.keeps_waiting }
+            })
+            if !is_so { fail Wrong { why: "$path: nobody waits for the calendar" } }
+        }
+        "rest" => {
+            let (count, since_ns) = (0u64, std.sys.Clock.now())
+            let is_so = wait(mut stage, { mut _s =>
+                let now_count = kept.google.with { mut g => g.requests_count }
+                if now_count != count {
+                    count = now_count
+                    since_ns = std.sys.Clock.now()
+                }
+                std.sys.Clock.now() - since_ns > REST_MS * 1_000_000
+            })
+            if !is_so { fail Wrong { why: "$path: the server never rests" } }
+        }
+        "release" => kept.google.with { mut g => g.is_held = false }
         "revoke" => kept.google.with { mut g => g.is_revoked = true }
         verb => return kept.google.with { mut g => book_there(mut g, verb, rest) }
     }

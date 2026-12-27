@@ -76,10 +76,20 @@ priv fn calendar_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
         v.space()
         spans(mut v, look, p.span, is_roomy)
         v.spacer("after", .Fixed(8.0), .Fill)
-        let again = Face { symbol: .Refresh, label: "Refresh", size: 14.0 }
-        icon_button(mut v, look, "refresh", again, look.text_second, turn(.Refresh))
+        // Without room for it, there is still its key.
+        if is_roomy {
+            let again = Face { symbol: .Refresh, label: "Refresh", size: 14.0 }
+            icon_button(mut v, look, "refresh", again, look.text_second, turn(.Refresh))
+        }
         let glass = Face { symbol: .Search, label: "Find events", size: 14.0 }
         icon_button(mut v, look, "seek", glass, look.text_second, turn(.ToggleSearch))
+        if !p.sources.any({ source => source.is_writable }) { return }
+        v.spacer("last", .Fixed(8.0), .Fill)
+        if is_roomy {
+            return strong_button(mut v, look, "new", "New event", turn(.New))
+        }
+        let plus = Face { symbol: .Plus, label: "New event", size: 14.0 }
+        icon_button(mut v, look, "new", plus, look.text, turn(.New))
     }
 }
 

@@ -1,0 +1,383 @@
+/// The panel that an event is written in. It has the lines of the one that shows an event, each of
+/// which can be changed here. What is allowed is decided in `core/form.blood`.
+namespace app.view
+
+priv const CHOICE_HEIGHT: f32 = 28.0
+priv const PICK_DAY_WIDTH: f32 = 34.0
+priv const PICK_DAY_HEIGHT: f32 = 28.0
+priv const PICK_HOURS_COUNT: u64 = 12
+priv const PICK_HOUR_WIDTH: f32 = DETAIL_WIDTH / PICK_HOURS_COUNT.to_f32()
+
+priv fn fill(f: core.state.Filling) -> core.state.Msg { turn(.Fill { filling: f.clone() }) }
+
+/// The line that somebody types into first.
+pub fn form_title_id() -> ui.Id {
+    let panel = ui.key("root").child("form").child("middle").child("panel")
+    panel.child("title").child("Title")
+}
+
+priv fn form_panel(mut v: ui.View<core.state.Msg>, desk: Desk, f: core.state.Form) {
+    let look = desk.look
+    // A click beside it would throw away what was typed, so it does nothing.
+    modal(mut v, look, "form", EVENT_WIDTH, turn(.Hold), turn(.Hold)) { mut v =>
+        v.key(.Escape, ui.Mods {}, fill(.Back))
+        if !f.is_asking { v.key(.Enter, ui.Mods { cmd: true }, fill(.Save)) }
+        form_title(mut v, desk, f)
+        let height_max = v.height() - 220.0
+        v.scroll("lines", ui.Box {
+            h: .Hug, max_h: height_max, pad: spread(EVENT_SIDE, 2.0, EVENT_SIDE, 14.0),
+        }) { mut v =>
+            form_row(mut v, look, "when", .Clock) { mut v => form_time(mut v, desk, f) }
+            if f.event.is_none() { form_plan(mut v, look, f) }
+            form_line(mut v, look, .Place, .MapPin, f.place)
+            if f.can_change_notes() { form_line(mut v, look, .Notes, .Notes, f.notes) } else {
+                form_row(mut v, look, "notes", .Notes) { mut v =>
+                    form_text(mut v, look, "The notes stay as they are", look.text_muted)
+                }
+            }
+            form_row(mut v, look, "source", .Calendar) { mut v => form_source(mut v, desk, f) }
+        }
+        rule(mut v, "rule", look.line)
+        if f.is_asking { form_question(mut v, look, f) } else { form_end(mut v, look, f) }
+    }
+}
+
+priv fn form_title(mut v: ui.View<core.state.Msg>, desk: Desk, f: core.state.Form) {
+    let look = desk.look
+    let rgb: u32 = 0x8a8a90
+    if desk.state.plan.source(f.source) is .Some(source) { rgb = source.color }
+    let bar = app.look.label_ink(rgb, look.is_dark)
+    v.row("title", ui.Box { align: .Center, pad: spread(EVENT_SIDE, 18.0, 14.0, 8.0) }) { mut v =>
+        let spot = v.style(ui.Style { radius: 4.0, bg: .Some(bar.color()) })
+        v.row("side", ui.Box { w: .Fixed(DETAIL_MARK_WIDTH - FIELD_SIDE) }) { mut v =>
+            v.rect("spot", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: spot })
+        }
+        let style = v.style(ui.Style {
+            font: font(20.0, app.look.SEMIBOLD),
+            color: .Some((if f.title.is_empty() { look.text_muted } else { look.text }).color()),
+            bg: .Some(ui.Color.clear()),
+        })
+        let spec = ui.FieldSpec { h: .Fixed(34.0), style }
+        v.field("Title", "Event title", f.title, spec, { move text =>
+            fill(.Type { entry: .Title, text })
+        })
+        let face = Face { symbol: .Close, label: "Close", side: 28.0, size: 11.0 }
+        icon_button(mut v, look, "close", face, look.text_muted, fill(.Cancel))
+    }
+}
+
+/// As a [[detail]], with room for what is clicked.
+priv fn form_row(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    name: app.icons.Icon,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    v.row(key, ui.Box { pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        v.row("mark", ui.Box {
+            w: .Fixed(DETAIL_MARK_WIDTH), h: .Fixed(CHOICE_HEIGHT), align: .Center,
+        }) { mut v => symbol(mut v, "symbol", name, 18.0, 15.0, look.text_muted) }
+        v.col("body", ui.Box { w: .Fixed(DETAIL_WIDTH), gap: 4.0 }) { mut v => body(mut v) }
+    }
+}
+
+/// A line of text. Its words start where those of the other lines do.
+priv fn form_line(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    entry: core.state.Entry,
+    name: app.icons.Icon,
+    value: str,
+) {
+    let hint = match entry {
+        .Title => "Event title"
+        .Guests => "Add guests by email"
+        .Place => "Location"
+        .Notes => "Notes"
+    }
+    let color = if value.is_empty() { look.text_muted } else { look.text }
+    let style = v.style(ui.Style {
+        font: font(13.5), color: .Some(color.color()), bg: .Some(ui.Color.clear()),
+    })
+    v.row(hint, ui.Box { h: .Fixed(CHOICE_HEIGHT + 6.0), align: .Center }) { mut v =>
+        v.row("mark", ui.Box {
+            w: .Fixed(DETAIL_MARK_WIDTH - FIELD_SIDE), h: .Fixed(CHOICE_HEIGHT), align: .Center,
+        }) { mut v => symbol(mut v, "symbol", name, 18.0, 15.0, look.text_muted) }
+        let spec = ui.FieldSpec { h: .Fixed(CHOICE_HEIGHT), style }
+        v.field("field", hint, value, spec, { move text => fill(.Type { entry, text }) })
+    }
+}
+
+/// What only a new event has.
+priv fn form_plan(mut v: ui.View<core.state.Msg>, look: app.look.Palette, f: core.state.Form) {
+    form_row(mut v, look, "repeat", .Repeat) { mut v =>
+        tray(mut v, look, "repeats") { mut v =>
+            for (repeats, name) in core.state.REPEATS {
+                let msg = fill(.PickRepeat { repeats })
+                small_segment(mut v, look, name, f.repeats == repeats, msg)
+            }
+        }
+    }
+    form_line(mut v, look, .Guests, .People, f.guests)
+    form_row(mut v, look, "meeting", .VideoCamera) { mut v =>
+        check_row(mut v, look, "Add video meeting", f.wants_meeting, fill(.ToggleMeeting))
+    }
+}
+
+/// The days and hours, each of which unfolds what it is picked from.
+priv fn form_time(mut v: ui.View<core.state.Msg>, desk: Desk, f: core.state.Form) {
+    let look = desk.look
+    let now = desk.state.now
+    v.row("times", ui.Box { h: .Fixed(CHOICE_HEIGHT), align: .Center, gap: 6.0 }) { mut v =>
+        choice(mut v, look, "start day", day_text(f.start, now), f.picker, .StartDay)
+        if !f.is_all_day {
+            choice(mut v, look, "start time", core.day.time(f.start), f.picker, .StartTime)
+        }
+        let quiet = ink(mut v, font(13.0), look.text_muted)
+        v.text("to", "–", quiet)
+        if !f.is_all_day {
+            choice(mut v, look, "end time", core.day.time(f.end), f.picker, .EndTime)
+        }
+        choice(mut v, look, "end day", day_text(f.last_day(), now), f.picker, .EndDay)
+    }
+    match f.picker {
+        .Some(.StartDay) => pick_day(mut v, desk, f, core.day.midnight(f.start))
+        .Some(.EndDay) => pick_day(mut v, desk, f, f.last_day())
+        .Some(.StartTime) => pick_time(mut v, look, f.start)
+        .Some(.EndTime) => pick_time(mut v, look, f.end)
+        .Some(.Source) | .None => {}
+    }
+    v.row("lengths", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
+        if f.can_change_kind() {
+            check_row(mut v, look, "All day", f.is_all_day, fill(.ToggleAllDay))
+        }
+        v.space()
+        if f.is_all_day { return }
+        tray(mut v, look, "lengths") { mut v =>
+            for (minutes, name) in core.state.LENGTHS {
+                let is_on = f.end - f.start == minutes
+                small_segment(mut v, look, name, is_on, fill(.PickLength { minutes }))
+            }
+        }
+    }
+}
+
+/// `Sun, 20 Dec`, with the year when it is another one.
+priv fn day_text(day: core.day.Minute, now: core.day.Minute) -> str {
+    let year = core.day.date_of(day).year
+    let text = core.day.long_day(day)
+    assert !text.is_empty()
+    if year == core.day.date_of(now).year { text } else { "$text $year" }
+}
+
+/// Shows what is picked, and unfolds the rest.
+priv fn choice(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    label: str,
+    text: str,
+    open: Option<core.state.Picker>,
+    picker: core.state.Picker,
+) {
+    let is_open = open == .Some(picker)
+    let rest = look.ground.under(if is_open { look.nav_active } else { look.active }).color()
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
+        color: .Some(look.text.color()),
+        radius: 7.0,
+        bg: .Some(rest),
+        hover_bg: .Some(look.ground.under(look.nav_active).color()),
+    })
+    let width = v.measure_text(text, font(13.0, app.look.MEDIUM)) + 22.0
+    let msg = fill(.Unfold { picker })
+    v.button_box(label, text, .Fixed(width), .Fixed(CHOICE_HEIGHT), style, msg)
+    v.describe(0, label)
+}
+
+priv fn pick_day(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    f: core.state.Form,
+    picked: core.day.Minute,
+) {
+    let look = desk.look
+    let date = core.day.date_of(f.month)
+    let days = core.day.month_of(f.month, desk.state.plan.first_weekday)
+    let width = PICK_DAY_WIDTH * core.day.WEEK_DAYS_COUNT.to_f32()
+    v.col("pick day", ui.Box { w: .Fixed(width), pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+        v.row("month", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) {
+            mut v =>
+            let strong = ink(mut v, font(13.0, app.look.SEMIBOLD), look.text)
+            v.text("name", "${core.day.MONTH_NAMES[date.month - 1]} ${date.year}", strong)
+            v.space()
+            let back = Face { symbol: .Left, label: "Month before", side: 24.0, size: 10.0 }
+            let on = Face { symbol: .Right, label: "Month after", side: 24.0, size: 10.0 }
+            let color = look.text_second
+            icon_button(mut v, look, "back", back, color, fill(.StepMonth { is_forward: false }))
+            icon_button(mut v, look, "on", on, color, fill(.StepMonth { is_forward: true }))
+        }
+        weekday_letters(mut v, look, days, PICK_DAY_WIDTH)
+        for week in 0..days.len() / core.day.WEEK_DAYS_COUNT {
+            v.row_ix(week, ui.Box { h: .Fixed(PICK_DAY_HEIGHT) }) { mut v =>
+                for i in 0..core.day.WEEK_DAYS_COUNT {
+                    let day = days[week * core.day.WEEK_DAYS_COUNT + i]
+                    let shown = core.day.date_of(day)
+                    let color = if shown.month == date.month { look.text } else { look.aside() }
+                    let spot = Spot {
+                        key: "day${shown.month}.${shown.day}",
+                        text: "${shown.day}",
+                        is_picked: day == picked,
+                        color,
+                    }
+                    pick_spot(mut v, look, spot, PICK_DAY_WIDTH, fill(.PickDay { day }))
+                }
+            }
+        }
+    }
+}
+
+/// The hour above, and the minutes below. It stays open, since most times need both.
+priv fn pick_time(mut v: ui.View<core.state.Msg>, look: app.look.Palette, at: core.day.Minute) {
+    let (hour, minutes) = (at % core.day.MINUTES / 60, at % 60)
+    assert hour < 24
+    v.col("pick time", ui.Box { pad: ui.Insets.xy(0.0, 4.0), gap: 4.0 }) { mut v =>
+        for half in 0..2u64 {
+            v.row_ix(half, ui.Box { h: .Fixed(PICK_DAY_HEIGHT) }) { mut v =>
+                for i in 0..PICK_HOURS_COUNT {
+                    let each = half * PICK_HOURS_COUNT + i
+                    let spot = Spot {
+                        key: "hour$each", text: "$each", is_picked: each == hour, color: look.text,
+                    }
+                    let msg = fill(.PickTime { minutes: each * 60 + minutes })
+                    pick_spot(mut v, look, spot, PICK_HOUR_WIDTH, msg)
+                }
+            }
+        }
+        tray(mut v, look, "minutes") { mut v =>
+            for i in 0..60 / core.state.PICK_MINUTES {
+                let each = i * core.state.PICK_MINUTES
+                let name = core.day.time(core.day.Minute(hour * 60 + each))
+                let msg = fill(.PickTime { minutes: hour * 60 + each })
+                small_segment(mut v, look, name, each == minutes, msg)
+            }
+        }
+    }
+}
+
+/// A day or an hour to pick.
+priv struct Spot { key: str, text: str, is_picked: bool, color: app.look.Ink }
+
+priv fn pick_spot(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    spot: Spot,
+    width: f32,
+    move msg: core.state.Msg,
+) {
+    assert width >= PICK_DAY_HEIGHT
+    let rest = if spot.is_picked { look.text.color() } else { ui.Color.clear() }
+    let over = look.ground.under(look.active).color()
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
+        color: .Some((if spot.is_picked { look.ground } else { spot.color }).color()),
+        corners: .Circle,
+        pad: ui.Insets.xy(0.0, 6.0),
+        bg: .Some(rest),
+        hover_bg: .Some(if spot.is_picked { rest } else { over }),
+    })
+    v.row(spot.key, ui.Box { w: .Fixed(width), h: .Fill, justify: .Center }) { mut v =>
+        let side = PICK_DAY_HEIGHT
+        v.button_box("hit", spot.text, .Fixed(side), .Fixed(side), style, msg)
+        v.describe(0, if spot.is_picked { "Selected" } else { "" })
+    }
+}
+
+/// Which calendar it goes into. Later on it stays there.
+priv fn form_source(mut v: ui.View<core.state.Msg>, desk: Desk, f: core.state.Form) {
+    let look = desk.look
+    let p = desk.state.plan
+    let .Some(source) = p.source(f.source) else { return }
+    if f.event.is_some() { return form_text(mut v, look, source_text(source), look.text) }
+    choice(mut v, look, "calendar", source_text(source), f.picker, .Source)
+    if f.picker != .Some(.Source) { return }
+    v.scroll("sources", ui.Box { h: .Hug, max_h: 150.0 }) { mut v =>
+        for each in p.sources {
+            if !each.is_writable { continue }
+            let lit = v.style(ui.Style {
+                radius: 7.0,
+                bg: .Some(ui.Color.clear()),
+                hover_bg: .Some(look.ground.under(look.hover).color()),
+            })
+            v.row("source${each.id}", ui.Box {
+                h: .Fixed(30.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(4.0, 0.0), style: lit,
+            }) { mut v =>
+                v.on_click(fill(.PickSource { source: each.id }))
+                dot(mut v, app.look.label_ink(each.color, look.is_dark), 9.0, 20.0)
+                line(mut v, "text", source_text(each), DETAIL_WIDTH - 44.0, font(13.0), look.text)
+            }
+        }
+    }
+}
+
+priv fn form_text(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    text: str,
+    color: app.look.Ink,
+) {
+    v.row("words", ui.Box { h: .Fixed(CHOICE_HEIGHT), align: .Center }) { mut v =>
+        line(mut v, "text", text, DETAIL_WIDTH, font(13.5), color)
+    }
+}
+
+priv fn source_text(source: core.calendar.Source) -> str {
+    assert source.id > 0
+    assert !source.account.is_empty()
+    if source.name == source.account { return source.name.clone() }
+    "${source.name} · ${source.account}"
+}
+
+priv fn form_end(mut v: ui.View<core.state.Msg>, look: app.look.Palette, f: core.state.Form) {
+    v.row("end", ui.Box {
+        h: .Fixed(58.0), align: .Center, gap: 8.0, pad: spread(EVENT_SIDE, 0.0, EVENT_SIDE, 0.0),
+    }) { mut v =>
+        line(mut v, "problem", f.problem, 210.0, font(12.0), look.error)
+        v.space()
+        quiet_button(mut v, look, "cancel", "Cancel", look.text, fill(.Cancel))
+        strong_button(mut v, look, "save", f.name_of_action(), fill(.Save))
+    }
+}
+
+/// How much of the series the change is about.
+priv fn form_question(mut v: ui.View<core.state.Msg>, look: app.look.Palette, f: core.state.Form) {
+    assert f.is_repeated
+    let text = "Change which events?"
+    reach_question(mut v, look, text, true, fill(.Back), { reach => fill(.SaveFor { reach }) })
+}
+
+priv const REACHES: [(core.calendar.Reach, str); 3] = [
+    (.One, "This event"), (.Following, "This and following"), (.All, "All events"),
+]
+
+priv fn reach_question(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    text: str,
+    can_split: bool,
+    move back: core.state.Msg,
+    answer: |core.calendar.Reach| -> core.state.Msg,
+) {
+    v.col("question", ui.Box { gap: 10.0, pad: ui.Insets.xy(EVENT_SIDE, 14.0) }) { mut v =>
+        let strong = ink(mut v, font(13.5, app.look.SEMIBOLD), look.text)
+        v.text("text", text, strong)
+        v.row("answers", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+            for (reach, name) in REACHES {
+                if reach is .Following && !can_split { continue }
+                quiet_button(mut v, look, name, name, look.text, answer(reach))
+            }
+            v.space()
+            quiet_button(mut v, look, "back", "Cancel", look.text_second, back)
+        }
+    }
+}

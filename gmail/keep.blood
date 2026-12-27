@@ -1,0 +1,354 @@
+/// Changes in a Google calendar. Each can be asked for again: a new event has a name of its own,
+/// and a series remembers the last wish that changed it.
+/// See https://developers.google.com/workspace/calendar/api/guides/recurringevents.
+namespace gmail
+
+/// Whoever is invited hears of it, as they do from Google's own page.
+priv const TOLD: str = "sendUpdates=all&conferenceDataVersion=1"
+/// What the later part of a series has from the whole.
+priv const INHERITED: [str; 12] = [
+    "summary", "description", "location", "attendees", "conferenceData", "reminders", "colorId",
+    "visibility", "transparency", "guestsCanInviteOthers", "guestsCanModify",
+    "guestsCanSeeOtherGuests",
+]
+priv const TIMES_COUNT_MAX: u64 = 2_500
+priv const DAY_MINUTES: i64 = 24 * 60
+/// No event is further away than the end of the year 9999.
+priv const DAYS_MAX: i64 = 3_000_000
+
+@derive(std.Json) priv struct Marks { atrium: str = "" }
+@derive(std.Json)
+priv struct Extended {
+    @std.Json(rename: "private")
+    own: Marks = Marks {}
+}
+@derive(std.Json)
+priv struct RawSeries {
+    etag: str = ""
+    start: Stamp = Stamp {}
+    end: Stamp = Stamp {}
+    recurrence: Vec<str> = []
+    @std.Json(rename: "extendedProperties")
+    extended: Extended = Extended {}
+}
+@derive(std.Json)
+priv struct RawTime {
+    @std.Json(rename: "originalStartTime")
+    origin: Stamp = Stamp {}
+}
+@derive(std.Json) priv struct RawTimes { items: Vec<RawTime> = [] }
+
+/// A series, and one time of it.
+priv struct Series { raw: RawSeries, body: str, start_ms: u64, end_ms: u64, turn: sync.Turn }
+
+priv fn events_url(calendar: str) -> str {
+    let url = "$CALENDARS/calendars/"
+    std.url.encode_component(mut url, calendar)
+    url.push("/events")
+    assert !url.contains(" ")
+    url
+}
+
+priv fn event_url(calendar: str, event: str) -> str {
+    let url = "${events_url(calendar)}/"
+    std.url.encode_component(mut url, event)
+    assert !event.is_empty()
+    url
+}
+
+priv fn keep_wish(
+    calendar: str,
+    name: str,
+    target: sync.EventTarget,
+    wish: sync.Wish,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    assert !name.is_empty()
+    match wish {
+        .Create { change, plan } => create(calendar, name, change, plan)?
+        .Change { change, reach } => {
+            let turn = if reach is .One { Option<sync.Turn>.None } else { target.turn.clone() }
+            let .Some(t) = turn else {
+                let fields = fields_of(change, calendar)
+                return patch(calendar, target.remote, Revision { fields })?
+            }
+            change_series(calendar, name, change, reach, t)?
+        }
+        .Delete { reach } => {
+            let turn = if reach is .One { Option<sync.Turn>.None } else { target.turn.clone() }
+            let .Some(t) = turn else { return drop(calendar, target.remote)? }
+            if reach is .All { return as_series(drop(calendar, t.series)?) }
+            end_series(calendar, name, t)?
+        }
+    }
+}
+
+priv fn as_series(kept: sync.Kept) -> sync.Kept { if kept is .Gone { .Series } else { kept } }
+
+/// What is different, as Google names it. What did not change is left out.
+priv fn fields_of(change: sync.EventChange, me: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if change.title is .Some(text) { out.push("\"summary\":${std.json.encode(text)}") }
+    if change.place is .Some(text) { out.push("\"location\":${std.json.encode(text)}") }
+    if change.notes is .Some(text) { out.push("\"description\":${std.json.encode(marked(text))}") }
+    if change.time is .Some(time) { out.append_move(time_fields(time)) }
+    if change.reply is .Some(reply) {
+        let said = match reply {
+            .Yes => "accepted"
+            .Maybe => "tentative"
+            .No => "declined"
+            .Waiting => "needsAction"
+        }
+        // The others stay as they are, though they are not named.
+        let own = "{\"email\":${std.json.encode(me)},\"responseStatus\":\"$said\"}"
+        out.push("\"attendeesOmitted\":true,\"attendees\":[$own]")
+    }
+    assert out.len() <= 6
+    out
+}
+
+/// Google takes notes for HTML.
+priv fn marked(text: str) -> str {
+    let out = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    assert !out.contains("<")
+    assert out.len() >= text.len()
+    out.replace("\n", "<br>")
+}
+
+priv fn time_fields(time: sync.Time) -> Vec<str> {
+    assert time.start_ms < time.end_ms
+    let out: Vec<str> = []
+    let zone = std.json.encode(if time.zone.is_empty() { "UTC" } else { time.zone.clone() })
+    for (name, ms) in [("start", time.start_ms), ("end", time.end_ms)] {
+        let text = moment(ms)
+        if time.is_all_day {
+            let day = "\"date\":\"${text[0..10]}\""
+            out.push("\"$name\":{$day,\"dateTime\":null,\"timeZone\":null}")
+            continue
+        }
+        let clock = "\"dateTime\":\"$text\",\"timeZone\":$zone"
+        out.push("\"$name\":{$clock,\"date\":null}")
+    }
+    assert out.len() == 2
+    out
+}
+
+priv fn create(
+    calendar: str,
+    name: str,
+    change: sync.EventChange,
+    plan: sync.EventPlan,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    let fields = fields_of(change, calendar)
+    fields.push("\"id\":\"$name\"")
+    let guests = ["{\"email\":${std.json.encode(address)}}" for address in plan.guests]
+    if !guests.is_empty() { fields.push("\"attendees\":[${std.text.join(guests, ",")}]") }
+    if rule_of(plan.repeats) is .Some(rule) { fields.push("\"recurrence\":[\"$rule\"]") }
+    if plan.wants_meeting {
+        let kind = "\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}"
+        let asked = "{\"createRequest\":{\"requestId\":\"$name\",$kind}}"
+        fields.push("\"conferenceData\":$asked")
+    }
+    let kept = insert(calendar, name, "{${std.text.join(fields, ",")}}")?
+    if plan.repeats is .Never { kept } else { as_series(kept) }
+}
+
+/// Adds an event. When its name is taken, it was added before and the answer got lost.
+priv fn insert(
+    calendar: str,
+    name: str,
+    body: str,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    let url = "${events_url(calendar)}?$TOLD"
+    let answer = ask([Request {
+        url, method: .Post, body: body.clone(),
+    }])?[0].clone()
+    if answer.status == 409 {
+        answer = ask([Request { url: event_url(calendar, name) }])?[0].clone()
+    }
+    let kept = kept_of(answer)?
+    if answer.body.contains("\"recurrence\"") { .Series } else { kept }
+}
+
+/// Other words for an event, as Google names them.
+priv struct Revision {
+    fields: Vec<str>
+    /// What the event has to be like still, or empty.
+    etag: str = ""
+}
+
+priv fn patch(
+    calendar: str,
+    event: str,
+    revision: Revision,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    assert !revision.fields.is_empty()
+    let answer = ask([Request {
+        url: "${event_url(calendar, event)}?$TOLD",
+        method: .Patch,
+        body: "{${std.text.join(revision.fields, ",")}}",
+        only_if: revision.etag.clone(),
+    }])?[0].clone()
+    // Somebody else was faster. It is read once more, and then tried again.
+    if answer.status == 412 { fail sync.Trouble.Unreachable }
+    kept_of(answer)?
+}
+
+priv fn drop(
+    calendar: str,
+    event: str,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    let url = "${event_url(calendar, event)}?$TOLD"
+    let answer = ask([Request { url, method: .Delete }])?[0].clone()
+    let is_gone = answer.status == 404 || answer.status == 410
+    if is_gone || (answer.status >= 200 && answer.status < 300) { return .Gone }
+    fail trouble(answer)
+}
+
+/// Who may change an event can write to its calendar, which an answer about one does not say.
+priv fn kept_of(answer: Answer) -> sync.Kept fails { sync.Trouble } {
+    if answer.status == 404 || answer.status == 410 { return .Gone }
+    let raw = read<RawEvent>(answer)?
+    match event_item(raw, RawEvents { access: "owner" }) {
+        .Some(.Event(event)) => .Event(event)
+        .Some(.Gone { .. }) => .Gone
+        .None => fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
+    }
+}
+
+/// None when the series is gone, or when this wish was done before.
+priv fn find_series(
+    calendar: str,
+    name: str,
+    turn: sync.Turn,
+) -> Option<Series> needs { Keys, Web } fails { sync.Trouble } {
+    let answer = ask([Request { url: event_url(calendar, turn.series) }])?[0].clone()
+    if answer.status == 404 || answer.status == 410 { return .None }
+    let raw = read<RawSeries>(answer)?
+    if raw.extended.own.atrium == name { return .None }
+    let .Some(start_ms) = ms_of(raw.start) else { return .None }
+    let .Some(end_ms) = ms_of(raw.end) else { return .None }
+    if end_ms <= start_ms || start_ms > turn.origin_ms { return .None }
+    .Some(Series { raw, body: answer.body.clone(), start_ms, end_ms, turn: turn.clone() })
+}
+
+/// Marks a series with the wish that changes it.
+priv fn mark(name: str) -> str {
+    assert !name.is_empty()
+    assert !name.contains("\"")
+    "\"extendedProperties\":{\"private\":{\"atrium\":\"$name\"}}"
+}
+
+priv fn listed(lines: Vec<str>) -> str {
+    assert !lines.is_empty()
+    "\"recurrence\":${std.json.encode(lines)}"
+}
+
+/// Leaves only the times before this one.
+priv fn end_series(
+    calendar: str,
+    name: str,
+    turn: sync.Turn,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    let .Some(s) = find_series(calendar, name, turn)? else { return .Series }
+    if s.start_ms == turn.origin_ms { return as_series(drop(calendar, turn.series)?) }
+    let lines = ended(s.raw.recurrence, turn.origin_ms, s.raw.start.moment.is_empty())?
+    let fields: Vec<str> = [listed(lines), mark(name)]
+    let _ = patch(calendar, turn.series, Revision { fields, etag: s.raw.etag.clone() })?
+    .Series
+}
+
+/// By how many days on the wall a series moves when each of its times moves by `delta_ms`. They all
+/// start at the same time of the day, which is that of its first one.
+priv fn days_moved(first: Stamp, delta_ms: i64) -> i64 {
+    let text = first.moment
+    let hours = if text.len() < 16 { 0u64 } else { std.num.parse_u64(text[11..13]) ?? 0 }
+    let minutes = if text.len() < 16 { 0u64 } else { std.num.parse_u64(text[14..16]) ?? 0 }
+    let from = (hours * 60 + minutes).to_i64()
+    assert from < DAY_MINUTES
+    // Dividing rounds towards zero, so everything is moved to where that is down.
+    (from + delta_ms / 60_000 + DAYS_MAX * DAY_MINUTES) / DAY_MINUTES - DAYS_MAX
+}
+
+/// Changes a whole series, or what is left of it from one time on. For that a new series starts
+/// there, and only then the old one ends, so that a stop between the two loses nothing.
+priv fn change_series(
+    calendar: str,
+    name: str,
+    change: sync.EventChange,
+    reach: core.calendar.Reach,
+    turn: sync.Turn,
+) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+    let .Some(s) = find_series(calendar, name, turn)? else { return .Series }
+    let is_whole = reach is .All || s.start_ms == turn.origin_ms
+    let lines = s.raw.recurrence.clone()
+    if !is_whole { lines = left_over(lines, times_before(calendar, s)?)? }
+    let next = sync.EventChange { ..change.clone() }
+    if change.time is .Some(time) {
+        let delta_ms = time.start_ms.to_i64() - turn.origin_ms.to_i64()
+        lines = shifted(lines, days_moved(s.raw.start, delta_ms))?
+        let first_ms = if is_whole { s.start_ms } else { turn.origin_ms }
+        let start_ms = (first_ms + time.start_ms).saturating_sub(turn.origin_ms)
+        next.time = .Some(sync.Time {
+            start_ms, end_ms: start_ms + time.end_ms - time.start_ms, ..time.clone()
+        })
+    } else if !is_whole {
+        next.time = .Some(sync.Time {
+            start_ms: turn.origin_ms,
+            end_ms: turn.origin_ms + s.end_ms - s.start_ms,
+            is_all_day: s.raw.start.moment.is_empty(),
+            zone: s.raw.start.zone.clone(),
+        })
+    }
+    let fields = fields_of(next, calendar)
+    if is_whole {
+        if change.time.is_some() { fields.push(listed(lines)) }
+        fields.push(mark(name))
+        let _ = patch(calendar, turn.series, Revision { fields, etag: s.raw.etag.clone() })?
+        return .Series
+    }
+    fields.append_move(inherited(s.body, fields)?)
+    fields.push(listed(lines))
+    fields.push("\"id\":\"$name\"")
+    let _ = insert(calendar, name, "{${std.text.join(fields, ",")}}")?
+    try { end_series(calendar, name, turn)? } catch {
+        sync.Trouble.Refused { why } => {
+            // Otherwise both series would have these times.
+            let _ = drop(calendar, name)?
+            fail sync.Trouble.Refused { why }
+        }
+        t => fail t
+    }
+}
+
+/// What the new series has from the old one, apart from what is in `fields` already.
+priv fn inherited(body: str, fields: [str]) -> Vec<str> fails { sync.Trouble } {
+    let whole = (try std.json.decode<std.json.Value>(body)).ok()
+    let .Some(.Object { keys, values }) = whole else {
+        fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
+    }
+    let out: Vec<str> = []
+    for i in 0..keys.len() {
+        let key = keys[i]
+        if !INHERITED.any({ name => name == key }) { continue }
+        if fields.any({ f => f.starts_with("\"$key\":") }) { continue }
+        out.push("\"$key\":${std.json.encode(values[i])}")
+    }
+    assert out.len() <= INHERITED.len()
+    out
+}
+
+/// How many times of a series come before the one that is changed, those left out among them. Only
+/// a series with a number of times needs it.
+priv fn times_before(
+    calendar: str,
+    s: Series,
+) -> u64 needs { Keys, Web } fails { sync.Trouble } {
+    if !s.raw.recurrence.any({ line => !part_of(line, "COUNT").is_empty() }) { return 0 }
+    let query = "showDeleted=true&maxResults=$TIMES_COUNT_MAX&fields=items(originalStartTime)"
+    let url = "${event_url(calendar, s.turn.series)}/instances?$query"
+    let found = read<RawTimes>(ask([Request { url }])?[0])?
+    let count: u64 = 0
+    for t in found.items { if (ms_of(t.origin) ?? std.u64.MAX) < s.turn.origin_ms { count += 1 } }
+    assert count <= TIMES_COUNT_MAX
+    count
+}

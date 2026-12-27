@@ -27,6 +27,11 @@ pub fn draw(desk: Desk, mut v: ui.View<core.state.Msg>) {
         if s.tab is .Calendar && s.plan.open is .Some(id) && s.plan.find(id) is .Some(at) {
             event_panel(mut v, desk, s.plan.events[at])
         }
+        if s.tab is .Calendar && s.plan.question is .Some(.Move { event, start, end }) {
+            let is_repeated = s.plan.events.any({ e => e.id == event && e.is_repeated })
+            move_panel(mut v, desk, .Move { event, start, end }, is_repeated)
+        }
+        if s.tab is .Calendar && s.plan.form is .Some(f) { form_panel(mut v, desk, f) }
         if s.search is .Some(h) { search_panel(mut v, desk, h) }
     }
 }

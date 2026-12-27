@@ -1,0 +1,27 @@
+press cmd+2
+click New event
+look
+picture calendar-new
+type Lunch with Maya
+click Weekly
+click 14:00
+click 15
+picture calendar-new-time
+click Sun, 20 Dec
+picture calendar-new-day
+press cmd+enter
+look
+picture calendar-new-done
+click Lunch with Maya
+picture calendar-own
+click Edit event
+picture calendar-edit
+click Notes
+type Bring the plan
+press cmd+enter
+picture calendar-edit-which
+press escape
+press escape
+press escape
+click Design review
+picture calendar-reply

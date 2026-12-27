@@ -70,7 +70,7 @@ priv const SPAN_KEYS: [(u32, core.calendar.Span); 4] = [
 
 priv fn calendar_keys(mut v: ui.View<core.state.Msg>, p: core.state.Plan) {
     // An open event is a panel, and has its own.
-    if p.open.is_some() { return }
+    if p.open.is_some() || p.form.is_some() || p.question.is_some() { return }
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, turn(.ToggleSearch))
     v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, turn(.Refresh))
     if p.sought.is_some() {
@@ -79,6 +79,9 @@ priv fn calendar_keys(mut v: ui.View<core.state.Msg>, p: core.state.Plan) {
         return
     }
     v.key(.Char { ch: 't' }, ui.Mods {}, turn(.Today))
+    // `n` as in SwiftMail, and `c` as it starts a mail.
+    v.key(.Char { ch: 'n' }, ui.Mods {}, turn(.New))
+    v.key(.Char { ch: 'c' }, ui.Mods {}, turn(.New))
     for entry in SPAN_KEYS {
         v.key(.Char { ch: entry.0 }, ui.Mods {}, turn(.Pick { span: entry.1 }))
     }

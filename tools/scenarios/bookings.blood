@@ -6,14 +6,12 @@ priv const TEAM: str = "team@example.com"
 priv const MOON: str = "moon@example.com"
 
 /// Everything that lasts an hour. The last one is further away than what is always up to date.
-priv const SLOTS: [Slot; 6] = [
-    Slot { id: "standup_a", title: "Standup", day: "2026-12-21", hour: 9, series: "standup" },
-    Slot { id: "standup_b", title: "Standup", day: "2026-12-22", hour: 9, series: "standup" },
-    Slot { id: "standup_c", title: "Standup", day: "2026-12-23", hour: 9, series: "standup" },
+priv const SLOTS: [Slot; 3] = [
     Slot { id: "dinner", title: "Dinner with Jonah", day: "2026-12-20", hour: 19 },
     Slot { id: "review", calendar: TEAM, title: "Team review", day: "2026-12-24", hour: 15 },
     Slot { id: "summer", title: "Summer party", day: "2027-07-15", hour: 17 },
 ]
+priv const STANDUP: Slot = Slot { id: "standup", title: "Standup", day: "2026-12-21", hour: 9 }
 priv const KICKOFF: Slot = Slot { id: "kickoff", title: "Kickoff", day: "2026-12-22", hour: 13 }
 priv const CLOSED: Slot = Slot {
     id: "closed", calendar: TEAM, title: "Office closed", day: "2026-12-25",
@@ -24,6 +22,9 @@ priv const FULL_MOON: Slot = Slot {
 
 priv fn first_bookings(mut g: pretend.Google) {
     for slot in SLOTS { g.book(booking(slot)) }
+    g.repeat(pretend.Master {
+        first: booking(STANDUP), rules: ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE;COUNT=3"],
+    })
     g.book(whole_day(CLOSED, "2026-12-27"))
     g.book(whole_day(FULL_MOON, "2026-12-25"))
     g.book(pretend.Booking {
@@ -36,7 +37,7 @@ priv fn first_bookings(mut g: pretend.Google) {
         ],
         ..booking(KICKOFF)
     })
-    assert g.bookings.len() == SLOTS.len() + 3
+    assert g.bookings.len() == SLOTS.len() + 6
 }
 
 /// What makes an event of an hour.
@@ -46,7 +47,6 @@ priv struct Slot {
     title: str
     day: str
     hour: u64 = 0
-    series: str = ""
 }
 
 priv fn booking(s: Slot) -> pretend.Booking {
@@ -57,7 +57,6 @@ priv fn booking(s: Slot) -> pretend.Booking {
         title: s.title.clone(),
         start: "${s.day}T${two_digits(s.hour)}:00:00Z",
         end: "${s.day}T${two_digits(s.hour + 1)}:00:00Z",
-        series: s.series.clone(),
     }
 }
 

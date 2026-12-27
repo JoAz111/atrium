@@ -8,7 +8,7 @@ wait Standup
 wait Team review
 look
     selected: Lunch on Friday
-    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
     Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
     All day | Office closed
     7:00
@@ -60,6 +60,7 @@ look
     AE | Ada Example
     notes | Bring the | drawings | .
     calendar | Ada Example · ada@example.com
+    Going? | Yes | Maybe | No
 press escape
 click Phases of the moon
 wait Full moon
@@ -87,7 +88,7 @@ press cmd+2
 wait Dentist
 look
     selected: Lunch on Friday
-    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
     Google cannot be reached. Trying again…
     Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
     All day | Full moon | Office closed

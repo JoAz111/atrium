@@ -1,0 +1,109 @@
+/// What the pointer does among the hours: it draws a new event, moves one, or makes it longer.
+/// Which hours come of that is decided in `core/pull.blood`.
+namespace app.view
+
+/// The pointer never stays quite still during a click.
+priv const STILL_DISTANCE: f32 = 4.0
+/// So much at the lower edge of an event makes it longer.
+priv const EDGE_HEIGHT: f32 = 7.0
+/// Lower than this, an event has no edge to hold it by.
+priv const EDGED_HEIGHT: f32 = 24.0
+
+/// The days beside each other, and how wide each of them is.
+priv struct Grid { days: Vec<core.day.Minute>, side: f32 }
+
+/// Where in the grid an event is, for whoever takes hold of it.
+priv struct Hold {
+    r: ui.Rect
+    /// Which of the days it is on.
+    day: u64
+    grid: Grid
+}
+
+priv fn is_still(ev: ui.DragEvent) -> bool {
+    std.f32.abs(ev.dx) < STILL_DISTANCE && std.f32.abs(ev.dy) < STILL_DISTANCE
+}
+
+priv fn minutes_of(height: f32) -> i64 { (height * 60.0 / HOUR_HEIGHT).to_i64() }
+
+priv fn pulling(ev: ui.DragEvent, e: core.calendar.Event, hold: Hold) -> Option<core.state.Msg> {
+    match ev.kind {
+        .Start => .None
+        .Cancel => .Some(turn(.DropPull))
+        .End => .Some(turn(if is_still(ev) { .Open { event: e.id } } else { .LetGo }))
+        .Move => {
+            if is_still(ev) { return .None }
+            let days = hold.grid.days
+            assert hold.day < days.len()
+            let is_low = hold.r.h < EDGED_HEIGHT
+            let is_at_edge = !is_low && ev.start_y > ev.rect.y + ev.rect.h - EDGE_HEIGHT
+            // The end of an event that goes on after midnight is on another day.
+            let ends_here = e.end <= core.day.shift(days[hold.day], 1)
+            let grip: core.state.Grip = if is_at_edge && ends_here { .End } else { .Whole }
+            let from_left = ev.x - (ev.rect.x - hold.r.x) - GUTTER_WIDTH
+            let day = std.num.max(from_left / hold.grid.side, 0.0).to_u64()
+            let days_on = std.num.min(day, days.len() - 1).to_i64() - hold.day.to_i64()
+            .Some(turn(.Pull {
+                event: e.id,
+                grip,
+                days: if grip is .End { 0 } else { days_on },
+                minutes: minutes_of(ev.dy),
+            }))
+        }
+    }
+}
+
+/// The minute of `day` at this height in the window.
+priv fn minute_at(ev: ui.DragEvent, day: core.day.Minute, y: f32) -> core.day.Minute {
+    let height = std.num.max(y - ev.rect.y - HOURS_TOP, 0.0)
+    core.day.Minute(day + std.num.min(minutes_of(height).to_u64(), core.day.MINUTES - 1))
+}
+
+/// In an empty place of a day.
+priv fn drawing(ev: ui.DragEvent, day: core.day.Minute) -> Option<core.state.Msg> {
+    let from = minute_at(ev, day, ev.start_y)
+    match ev.kind {
+        .Start => .None
+        .Cancel => .Some(turn(.DropPull))
+        .End => .Some(turn(if is_still(ev) { .NewAt { minute: from } } else { .LetGo }))
+        .Move => if is_still(ev) { .None } else {
+            .Some(turn(.Draw { from, to: minute_at(ev, day, ev.y) }))
+        }
+    }
+}
+
+/// What the pointer holds, where it would be if it let go now.
+priv fn ghost(mut v: ui.View<core.state.Msg>, desk: Desk, grid: Grid) {
+    let p = desk.state.plan
+    let .Some(pull) = p.pulled() else { return }
+    let known = p.events.find { e => pull.event == .Some(e.id) }
+    let e = if known is .Some(e) {
+        core.calendar.Event { start: pull.start, end: pull.end, ..e.clone() }
+    } else {
+        core.calendar.Event {
+            id: std.u64.MAX, source: p.home_source() ?? 1, title: "New event",
+            start: pull.start, end: pull.end,
+        }
+    }
+    for i in 0..grid.days.len() {
+        let day = grid.days[i]
+        let top = std.num.max(pull.start + 0, day + 0) - day
+        let bottom = std.num.min(pull.end + 0, day + core.day.MINUTES).saturating_sub(day + 0)
+        if top >= bottom { continue }
+        let r = block_place(core.calendar.Block {
+            event: 0, top, bottom, lane: 0, lanes_count: 1,
+        }, GUTTER_WIDTH + i.to_f32() * grid.side, grid.side)
+        let t = tint(desk, e)
+        let style = v.style(ui.Style {
+            radius: 6.0, bg: .Some(t.over.color()), border_w: 1.0, border: .Some(t.bar.color()),
+            clip_children: true,
+        })
+        place(mut v, "ghost$i", r) { mut v =>
+            v.row("block", ui.Box { h: .Fill, style }) { mut v =>
+                let bar = v.style(ui.Style { bg: .Some(t.bar.color()) })
+                v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
+                if r.w >= 26.0 { block_words(mut v, desk, e, t, r.w - 3.0, r.h) }
+            }
+        }
+    }
+}

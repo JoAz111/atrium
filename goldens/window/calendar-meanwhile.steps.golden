@@ -1,0 +1,80 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+press cmd+2
+wait Standup
+hold
+forget
+press cmd+r
+held
+click New event
+type Dentist
+press cmd+enter
+wait Dentist
+offline
+release
+wait Google cannot be reached. Trying again…
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Google cannot be reached. Trying again…
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Office closed
+    7:00
+    8:00
+    9:00
+    Standup | repeat | Standup | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 10:00 | 9:00 – 10:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Dentist | Kickoff | video_camera
+    13:00 – 14:00 | 13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+online
+click Dentist
+wait Edit event
+look
+    selected: Lunch on Friday
+    Dentist | close
+    clock | Sun, 20 Dec · 13:00 – 14:00
+    calendar | Ada Example · ada@example.com
+    Delete | Edit event
+asked
+    Method.Post {"summary":"Dentist","location":"","description":"","start":{"dateTime":"2026-12-20T13:00:00Z","timeZone":"Europe/London","date":null},"end":{"dateTime":"2026-12-20T14:00:00Z","timeZone":"Europe/London","date":null},"id":"name1"}
+press escape
+refuse
+click Kickoff
+wait Going?
+click No
+press escape
+wait Google did not change the calendar: Only its host may do that
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Google did not change the calendar: Only its host may do that
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Office closed
+    7:00
+    8:00
+    9:00
+    Standup | repeat | Standup | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 10:00 | 9:00 – 10:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Dentist | Kickoff | video_camera
+    13:00 – 14:00 | 13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00

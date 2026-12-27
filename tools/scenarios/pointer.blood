@@ -1,0 +1,58 @@
+/// A pointer that takes hold of something and lets go of it somewhere else.
+namespace scenarios
+
+/// It gets from one place to the other in this many moves.
+priv const PULL_MOVES_COUNT: u64 = 4
+
+/// In sixteenths of a point, as systems send it.
+@derive(Copy) priv struct Point { x: i32 = 0, y: i32 = 0 }
+
+/// `pull DX DY NAME` takes hold of a text on the window, or of a point of it with `at X Y` instead
+/// of a name, and moves that far to the right and down. `drop` lets go, and `tap` clicks there
+/// without another move. Returns whether `step` was one of them.
+priv fn pull(mut stage: Stage, path: str, step: str) -> bool needs {
+    app.Outside, page.Engine, ui.WindowHost
+} fails { Wrong } {
+    let Point { x: held_x, y: held_y } = stage.pointer
+    if step == "drop" {
+        post(mut stage, ui.engine.EV_UP, 0, held_x, held_y)
+        return true
+    }
+    if step == "tap" {
+        post(mut stage, ui.engine.EV_DOWN, 0, held_x, held_y)
+        post(mut stage, ui.engine.EV_UP, 0, held_x, held_y)
+        return true
+    }
+    if !step.starts_with("pull ") { return false }
+    let words = step.split(" ")
+    if words.len() < 4 { fail Wrong { why: "$path: no such step: $step" } }
+    let (by_x, by_y) = (number_of(words[1]), number_of(words[2]))
+    let (x, y) = if words[3] == "at" && words.len() == 6 {
+        (number_of(words[4]), number_of(words[5]))
+    } else {
+        let name = std.text.join([words[i].clone() for i in 3..words.len()], " ")
+        let .Some(place) = find(seen(mut stage), name, 1) else {
+            fail Wrong { why: "$path: nothing on the window says: $name" }
+        }
+        (place.x + place.w / 2.0, place.y + place.h / 2.0)
+    }
+    post(mut stage, ui.engine.EV_MOVE, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    post(mut stage, ui.engine.EV_DOWN, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    settle(mut stage)
+    for i in 0..PULL_MOVES_COUNT {
+        let part = (i + 1).to_f32() / PULL_MOVES_COUNT.to_f32()
+        let to = Point {
+            x: ((x + by_x * part) * 16.0).to_i32(), y: ((y + by_y * part) * 16.0).to_i32(),
+        }
+        post(mut stage, ui.engine.EV_MOVE, 0, to.x, to.y)
+        stage.pointer = to
+        settle(mut stage)
+    }
+    true
+}
+
+/// Such as `-68`.
+priv fn number_of(text: str) -> f32 {
+    let size = (std.num.parse_u64(text.replace("-", "")) ?? 0).to_f32()
+    if text.starts_with("-") { -size } else { size }
+}

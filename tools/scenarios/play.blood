@@ -5,6 +5,10 @@
 ///     press cmd+s     a key, as a keyboard sends it
 ///     click 2 Star    the second thing from the top that says so
 ///     hover Stripe
+///     pull 0 68 Lunch     takes hold of it, and moves that far to the right and down
+///     pull 0 68 at 300 400   or of what is at this point of the window
+///     drop                lets go of it
+///     tap                 clicks where the pointer let go
 ///     type TEXT       into the field that has the keyboard
 ///     look            writes down what can be seen beside the sidebar
 ///     look side       writes down the sidebar
@@ -28,12 +32,16 @@ priv struct Wrong { why: str }
 
 /// The window settles within this many turns after each step.
 priv const TURNS_COUNT: u64 = 5
+/// The pointer goes after something that moves so many times, as a hand would.
+priv const FOLLOWS_COUNT_MAX: u64 = 10
 
 priv struct Stage {
     desk: app.view.Desk
     runner: ui.app.Runner<ui.app.Main, core.state.Msg>
     /// The address that was opened last, until a step asks for it.
     opened: Option<str> = .None
+    /// Where the pointer is while it holds something.
+    pointer: Point = Point {}
 }
 
 priv fn is_for_real(script: str) -> bool {
@@ -107,7 +115,7 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
             out.push(close(mut stage)?)
         } else if step.starts_with("type ") {
             write(mut stage, step[5..step.len()])
-        } else {
+        } else if !pull(mut stage, path, step)? {
             act(mut stage, path, step)?
         }
         settle(mut stage)
@@ -173,7 +181,9 @@ priv fn turn(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost }
 }
 
 /// Sends one input to the window the way the system does.
-priv fn act(mut stage: Stage, path: str, step: str) needs { ui.WindowHost } fails { Wrong } {
+priv fn act(mut stage: Stage, path: str, step: str) needs {
+    app.Outside, page.Engine, ui.WindowHost
+} fails { Wrong } {
     let at = step.find(" ") ?? step.len()
     let verb = step[0..at].clone()
     let rest = step[at..step.len()].trim().clone()
@@ -184,13 +194,21 @@ priv fn act(mut stage: Stage, path: str, step: str) needs { ui.WindowHost } fail
     let number = std.num.parse_u64(rest[0..space]) ?? 0
     let name = rest[if number == 0 { 0 } else { space }..rest.len()].trim()
     let count = std.num.max(number, 1)
-    let .Some(place) = find(seen(mut stage), name, count) else {
-        fail Wrong { why: "$path: nothing on the window says: $name" }
+    let (x, y) = (0i32, 0i32)
+    for _ in 0..FOLLOWS_COUNT_MAX {
+        let .Some(place) = find(seen(mut stage), name, count) else {
+            fail Wrong { why: "$path: nothing on the window says: $name" }
+        }
+        let next_x = ((place.x + place.w / 2.0) * 16.0).to_i32()
+        let next_y = ((place.y + place.h / 2.0) * 16.0).to_i32()
+        // It stayed where it was while the window saw the pointer come.
+        if next_x == x && next_y == y { break }
+        x = next_x
+        y = next_y
+        post(mut stage, ui.engine.EV_MOVE, 0, x, y)
+        if verb == "hover" { return }
+        settle(mut stage)
     }
-    let x = ((place.x + place.w / 2.0) * 16.0).to_i32()
-    let y = ((place.y + place.h / 2.0) * 16.0).to_i32()
-    post(mut stage, ui.engine.EV_MOVE, 0, x, y)
-    if verb == "hover" { return }
     post(mut stage, ui.engine.EV_DOWN, 0, x, y)
     post(mut stage, ui.engine.EV_UP, 0, x, y)
 }

@@ -1,0 +1,169 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+press cmd+2
+wait Standup
+click New event
+type Lunch with Maya
+click Add guests by email
+type maya@example
+press cmd+enter
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Office closed
+    7:00
+    8:00
+    Lunch with Maya | close
+    clock | Sun, 20 Dec | 13:00 | – | 14:00 | Sun, 20 Dec
+    9:00
+    Standup | repeat | Standup | repeat | Standup | repeat
+    9:00 – 10:00 | All day | 9:00 – 10:00 | 15m | 9:00 – 10:00 | 30m | 1h | 2h
+    repeat | Never | Daily | Weekly | Monthly | Yearly
+    10:00
+    people | maya@example
+    11:00 | video_camera | Add video meeting
+    map_pin | Location
+    notes | Notes
+    12:00
+    calendar | Ada Example · ada@example.com
+    13:00
+    “maya@example” is not an email… | Kickoff | Cancel | video_camera | Create and invite
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+type .com
+click Add video meeting
+lose
+press cmd+enter
+wait Lunch with Maya
+click Lunch with Maya
+wait Join meeting
+asked
+    Method.Post {"summary":"Lunch with Maya","location":"","description":"","start":{"dateTime":"2026-12-20T13:00:00Z","timeZone":"Europe/London","date":null},"end":{"dateTime":"2026-12-20T14:00:00Z","timeZone":"Europe/London","date":null},"id":"name1","attendees":[{"email":"maya@example.com"}],"conferenceData":{"createRequest":{"requestId":"name1","conferenceSolutionKey":{"type":"hangoutsMeet"}}}}
+    Method.Post {"summary":"Lunch with Maya","location":"","description":"","start":{"dateTime":"2026-12-20T13:00:00Z","timeZone":"Europe/London","date":null},"end":{"dateTime":"2026-12-20T14:00:00Z","timeZone":"Europe/London","date":null},"id":"name1","attendees":[{"email":"maya@example.com"}],"conferenceData":{"createRequest":{"requestId":"name1","conferenceSolutionKey":{"type":"hangoutsMeet"}}}}
+click Edit event
+click 30m
+press cmd+enter
+wait Lunch with…
+click Lunch with…
+wait Sun, 20 Dec · 13:00 – 13:30
+press escape
+asked
+    Method.Patch name1 {"start":{"dateTime":"2026-12-20T13:00:00Z","timeZone":"Europe/London","date":null},"end":{"dateTime":"2026-12-20T13:30:00Z","timeZone":"Europe/London","date":null}}
+click Kickoff
+wait Going?
+click Yes
+wait Yes
+press escape
+asked
+    Method.Patch kickoff {"attendeesOmitted":true,"attendees":[{"email":"ada@example.com","responseStatus":"accepted"}]}
+click 2 Standup
+wait Edit event
+click Edit event
+click 10:00
+click 11
+press cmd+enter
+click This and following
+wait 9:00 – 11:00
+rest
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Office closed
+    7:00
+    8:00
+    9:00
+    Standup | repeat | Standup | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 11:00 | 9:00 – 11:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Lunch with… | Kickoff | video_camera
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+asked
+    Method.Post {"start":{"dateTime":"2026-12-22T09:00:00Z","timeZone":"Europe/London","date":null},"end":{"dateTime":"2026-12-22T11:00:00Z","timeZone":"Europe/London","date":null},"summary":"Standup","reminders":{"useDefault":true},"recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE;COUNT=2"],"id":"name2"}
+    Method.Patch standup if "1012" {"recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE;UNTIL=20261222T085959Z"],"extendedProperties":{"private":{"atrium":"name2"}}}
+click 3 Standup
+wait Delete
+click Delete
+click This event
+rest
+offline
+press cmd+r
+wait Google cannot be reached. Trying again…
+click 1 Standup
+wait Edit event
+click Edit event
+click Standup
+type s
+press cmd+enter
+click All events
+wait Standups
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Google cannot be reached. Trying again…
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Office closed
+    7:00
+    8:00
+    9:00
+    Standups | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 11:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Lunch with… | Kickoff | video_camera
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+online
+rest
+asked
+    Method.Delete name2_20261223T090000Z 
+restart
+wait Lunch on Friday
+press cmd+2
+wait Standups
+rest
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Office closed
+    7:00
+    8:00
+    9:00
+    Standups | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 11:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Lunch with… | Kickoff | video_camera
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+asked
+    Method.Patch standup if "1026" {"summary":"Standups","extendedProperties":{"private":{"atrium":"name3"}}}

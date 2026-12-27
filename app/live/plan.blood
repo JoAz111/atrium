@@ -98,25 +98,39 @@ priv fn events_in(
 }
 
 priv fn event_of(row: sync.store.EventRow) -> core.calendar.Event needs { std.sys.Clock } {
-    assert row.start_ms < row.end_ms
-    let (start, end) = if row.is_all_day { (day_of(row.start_ms), day_of(row.end_ms)) } else {
-        (minute_of(row.start_ms), minute_of(row.end_ms))
-    }
-    // An hour that the clock repeats can end where it started.
-    let after = core.day.Minute(std.num.max(end + 0, start + 1))
+    let (start, end) = placed(row.start_ms, row.end_ms, row.is_all_day)
+    assert start < end
     core.calendar.Event {
         id: row.id,
         source: row.calendar,
         title: row.title.clone(),
         start,
-        end: after,
+        end,
         is_all_day: row.is_all_day,
         is_repeated: row.is_repeated,
         is_editable: row.is_editable,
+        is_pending: row.is_pending,
         place: row.place.clone(),
         has_meeting: row.has_meeting,
+        has_guests: row.has_guests,
         reply: core.calendar.Reply.named(row.reply),
     }
+}
+
+/// Where a stretch of time is on the wall.
+priv fn placed(
+    start_ms: u64,
+    end_ms: u64,
+    is_all_day: bool,
+) -> (core.day.Minute, core.day.Minute) needs { std.sys.Clock } {
+    assert start_ms < end_ms
+    let (start, end) = if is_all_day { (day_of(start_ms), day_of(end_ms)) } else {
+        (minute_of(start_ms), minute_of(end_ms))
+    }
+    // An hour that the clock repeats can end where it started.
+    let after = core.day.Minute(std.num.max(end + 0, start + 1))
+    assert after > start
+    (start, after)
 }
 
 /// A whole day is the same one everywhere.

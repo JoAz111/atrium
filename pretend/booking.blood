@@ -1,0 +1,176 @@
+/// Changes to the calendars of [[Google]], as its documentation has them.
+namespace pretend
+
+@derive(std.Json)
+priv struct AskedTime {
+    date: Option<str> = .None
+    @std.Json(rename: "dateTime")
+    moment: Option<str> = .None
+}
+@derive(std.Json)
+priv struct AskedGuest {
+    email: str
+    @std.Json(rename: "responseStatus")
+    reply: str = "needsAction"
+}
+@derive(std.Json) priv struct AskedMark { atrium: str = "" }
+@derive(std.Json)
+priv struct AskedMarks {
+    @std.Json(rename: "private")
+    own: AskedMark = AskedMark {}
+}
+@derive(std.Json)
+priv struct Asked {
+    id: str = ""
+    summary: Option<str> = .None
+    location: Option<str> = .None
+    description: Option<str> = .None
+    start: Option<AskedTime> = .None
+    end: Option<AskedTime> = .None
+    recurrence: Vec<str> = []
+    attendees: Vec<AskedGuest> = []
+    @std.Json(rename: "attendeesOmitted")
+    is_only_me: bool = false
+    @std.Json(rename: "conferenceData")
+    meeting: Option<std.json.Value> = .None
+    @std.Json(rename: "extendedProperties")
+    marks: AskedMarks = AskedMarks {}
+}
+
+/// `parts` is what comes after `calendars/ID/events`.
+priv fn change_booking(
+    mut g: Google,
+    r: gmail.Request,
+    calendar: str,
+    parts: Vec<str>,
+) -> gmail.Answer {
+    let name = if parts.is_empty() { "" } else { " ${parts[0]}" }
+    let guard = if r.only_if.is_empty() { "" } else { " if ${r.only_if}" }
+    if !(r.method is .Get) { g.asked.push("${r.method}$name$guard ${r.body}") }
+    if !(r.method is .Get) && std.mem.replace(mut g.refuses, false) {
+        return failure(403, "Only its host may do that")
+    }
+    let answer = match r.method {
+        .Get => if parts.len() == 2 { instances(g, parts[0]) } else { told_one(g, parts[0]) }
+        .Post => if parts.is_empty() { add_booking(mut g, r.body, calendar) } else {
+            failure(404, "notFound")
+        }
+        .Patch => patch_booking(mut g, r, parts[0])
+        .Delete => delete_booking(mut g, parts[0])
+    }
+    if !(r.method is .Get) && std.mem.replace(mut g.loses_answer, false) {
+        return gmail.Answer { is_lost: true }
+    }
+    answer
+}
+
+priv fn told_one(g: Google, id: str) -> gmail.Answer {
+    assert !id.is_empty()
+    for m in g.masters { if m.first.id == id { return fine(told_master(m, g.address)) } }
+    for b in g.bookings { if b.id == id { return fine(told_booking(b, g.address)) } }
+    failure(404, "notFound")
+}
+
+priv fn instances(g: Google, series: str) -> gmail.Answer {
+    assert !series.is_empty()
+    let times = [
+        "{\"originalStartTime\":${stamp(if b.origin.is_empty() { b.start } else { b.origin })}}"
+        for b in g.bookings if b.series == series
+    ]
+    fine("{\"items\":[${std.text.join(times, ",")}]}")
+}
+
+priv fn text_of(time: AskedTime) -> str { (time.date ?? time.moment ?? "").clone() }
+
+/// The booking as it is with what is asked for.
+priv fn revised(b: Booking, a: Asked, me: str) -> Booking {
+    let guests = b.guests.clone()
+    if a.is_only_me {
+        for i in 0..guests.len() {
+            for each in a.attendees {
+                if each.email == guests[i].1 { guests[i].2 = each.reply.clone() }
+            }
+        }
+    } else if !a.attendees.is_empty() {
+        guests = [("Ada Example", me.clone(), "accepted")]
+        for each in a.attendees { guests.push(("", each.email.clone(), each.reply.clone())) }
+    }
+    let start = if a.start is .Some(t) { text_of(t) } else { b.start.clone() }
+    Booking {
+        title: (a.summary ?? b.title.clone()).clone(),
+        place: (a.location ?? b.place.clone()).clone(),
+        notes: (a.description ?? b.notes.clone()).clone(),
+        origin: if b.origin.is_empty() { b.start.clone() } else { b.origin.clone() },
+        start,
+        end: if a.end is .Some(t) { text_of(t) } else { b.end.clone() },
+        guests,
+        meet: if a.meeting.is_some() { "https://meet.example.com/new" } else { b.meet.clone() },
+        ..b.clone()
+    }
+}
+
+priv fn add_booking(mut g: Google, body: str, calendar: str) -> gmail.Answer {
+    let .Some(a) = (try std.json.decode<Asked>(body)).ok() else {
+        return failure(400, "badRequest")
+    }
+    let is_series = g.masters.any({ m => m.first.id == a.id })
+    if is_series || g.bookings.any({ b => b.id == a.id }) { return failure(409, "duplicate") }
+    g.named.push(a.id.clone())
+    if a.start.is_none() || a.end.is_none() { return failure(400, "badRequest") }
+    let empty = Booking {
+        id: a.id.clone(), calendar: calendar.clone(), title: "", start: "", end: "",
+    }
+    let made = revised(empty, a, g.address)
+    if a.recurrence.is_empty() { g.book(made) } else {
+        g.repeat(Master { first: made, rules: a.recurrence.clone() })
+    }
+    assert !g.bookings.is_empty()
+    told_one(g, a.id)
+}
+
+priv fn patch_booking(mut g: Google, r: gmail.Request, id: str) -> gmail.Answer {
+    let .Some(a) = (try std.json.decode<Asked>(r.body)).ok() else {
+        return failure(400, "badRequest")
+    }
+    let mark = a.marks.own.atrium.clone()
+    if !mark.is_empty() && !g.named.contains(mark) { g.named.push(mark) }
+    for m in [m.clone() for m in g.masters if m.first.id == id] {
+        if !r.only_if.is_empty() && r.only_if != "\"${m.changed}\"" {
+            return failure(412, "conditionNotMet")
+        }
+        g.repeat(Master {
+            first: Booking { origin: "", ..revised(m.first, a, g.address) },
+            rules: if a.recurrence.is_empty() { m.rules.clone() } else { a.recurrence.clone() },
+            mark: a.marks.own.atrium.clone(),
+        })
+        return told_one(g, id)
+    }
+    for b in [b.clone() for b in g.bookings if b.id == id && !b.is_gone] {
+        g.book(revised(b, a, g.address))
+        return told_one(g, id)
+    }
+    failure(404, "notFound")
+}
+
+priv fn delete_booking(mut g: Google, id: str) -> gmail.Answer {
+    for m in [m.clone() for m in g.masters if m.first.id == id] {
+        g.repeat(Master { rules: [], ..m })
+        return gmail.Answer { status: 204 }
+    }
+    for b in [b.clone() for b in g.bookings if b.id == id && !b.is_gone] {
+        g.book(Booking { is_gone: true, ..b })
+        return gmail.Answer { status: 204 }
+    }
+    failure(410, "deleted")
+}
+
+/// What was asked of the calendars, for a test to read. Names that were made up by chance are
+/// counted instead.
+pub fn Google.describe_asked(mut g: Google) -> str {
+    let out = ""
+    for line in g.asked { out.push("    $line\n") }
+    for i in 0..g.named.len() { out = out.replace(g.named[i], "name${i + 1}") }
+    g.asked = []
+    assert g.asked.is_empty()
+    out
+}

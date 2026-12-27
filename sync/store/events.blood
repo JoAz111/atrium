@@ -14,6 +14,7 @@ priv struct HeldEvent { id: u64, version: u64 }
 pub struct EventRow {
     pub id: u64
     pub calendar: u64
+    pub remote: str
     pub title: str
     pub place: str
     pub start_ms: u64
@@ -22,8 +23,13 @@ pub struct EventRow {
     pub is_repeated: bool
     pub is_editable: bool
     pub has_meeting: bool
+    pub has_guests: bool
     /// Empty when it is no invitation.
     pub reply: str
+    pub series: str
+    pub origin_ms: u64
+    /// Whether the server does not know yet of what was decided here.
+    pub is_pending: bool
 }
 
 /// What only an open event shows, apart from its guests.
@@ -60,8 +66,7 @@ priv fn is_at_home(
 pub fn put_event(s: Span, e: sync.RemoteEvent) -> bool needs { sql.Db } fails { sql.Error } {
     assert !e.remote.is_empty()
     assert s.from_ms < s.to_ms
-    let start_ms = e.time.start_ms
-    let end_ms = std.num.max(e.time.end_ms, start_ms + EVENT_MS_MIN)
+    let (start_ms, end_ms) = (e.time.start_ms, end_of(e))
     let held = sql"SELECT id, version FROM events
         WHERE calendar = ${s.calendar} AND remote = ${e.remote}".query_opt<HeldEvent>()?
     // Changes are named wherever they are. Only what was moved away from here matters then.
@@ -73,10 +78,38 @@ pub fn put_event(s: Span, e: sync.RemoteEvent) -> bool needs { sql.Db } fails { 
         assert heard == 1
         return false
     }
-    let id = put_event_row(s.calendar, e, end_ms)?
+    let _ = write_event(s.calendar, e)?
+    // The first time of a series that was made here has done its part.
+    if e.turn is .Some(t) { forget_event(s.calendar, t.series)? }
+    true
+}
+
+priv fn end_of(e: sync.RemoteEvent) -> u64 {
+    std.num.max(e.time.end_ms, e.time.start_ms + EVENT_MS_MIN)
+}
+
+/// Writes an event with all that belongs to it, whatever was known of it.
+priv fn write_event(
+    calendar: u64,
+    e: sync.RemoteEvent,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    let id = put_event_row(calendar, e, end_of(e))?
     put_guests(id, e.guests)?
     put_alerts(id, e.alerts)?
-    true
+    assert id > 0
+    id
+}
+
+/// An event that was made here. None when its calendar is gone.
+pub fn add_event(
+    calendar: u64,
+    e: sync.RemoteEvent,
+) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    assert e.version == 0
+    let is_there = sql"SELECT EXISTS (SELECT 1 FROM calendars WHERE id = $calendar)"
+        .scalar<bool>()?
+    if is_there { .Some(write_event(calendar, e)?) } else { .None }
 }
 
 priv fn put_event_row(
@@ -140,12 +173,16 @@ pub fn drop_event(s: Span, remote: str) -> bool needs { sql.Db } fails { sql.Err
     dropped == 1
 }
 
-/// After a stretch was read to its end: forgets each event in it that was not mentioned.
+/// After a stretch was read to its end: forgets each event in it that was not mentioned. One that
+/// waits to be told to the server stays: somebody may write it on the other thread just before the
+/// reading starts. That takes an instant that no scenario can hit, so nothing tests it.
 pub fn sweep_events(s: Span) -> i64 needs { sql.Db } fails { sql.Error } {
     assert s.round > 0
     assert s.from_ms < s.to_ms
     sql"DELETE FROM events WHERE calendar = ${s.calendar} AND round < ${s.round}
         AND start_ms < ${s.to_ms} AND end_ms > ${s.from_ms}
+        AND NOT EXISTS (SELECT 1 FROM wishes w WHERE w.calendar = events.calendar
+            AND w.name = events.remote)
         AND (${s.is_home} OR NOT EXISTS (SELECT 1 FROM spans h WHERE h.calendar = events.calendar
             AND h.is_home = 1 AND h.is_listed = 1 AND h.from_ms < events.end_ms
             AND h.to_ms > events.start_ms))".exec()?
@@ -159,21 +196,51 @@ pub fn calendars(account: u64) -> Vec<CalendarRow> needs { sql.Db } fails { sql.
     rows
 }
 
-/// What touches `window` in the calendars that are shown, in order of its start.
+/// What touches `window` in the calendars that are shown, in order of its start, and as it is once
+/// every wish is done.
 pub fn events(
     account: u64,
     window: sync.Window,
 ) -> Vec<EventRow> needs { sql.Db } fails { sql.Error } {
     assert window.from_ms < window.to_ms
-    let rows = sql"SELECT e.id, e.calendar, e.title, e.place, e.start_ms, e.end_ms, e.is_all_day,
-            e.series != '' AS is_repeated, e.is_editable, e.meeting != '' AS has_meeting, e.reply
+    let waiting = wishes(account)?
+    let more_ms = reach_ms(waiting)
+    let (from_ms, to_ms) = (window.from_ms.saturating_sub(more_ms), window.to_ms + more_ms)
+    let rows = sql"SELECT e.id, e.calendar, e.remote, e.title, e.place, e.start_ms, e.end_ms,
+            e.is_all_day, e.series != '' AS is_repeated, e.is_editable,
+            e.meeting != '' AS has_meeting, e.reply, e.series, e.origin_ms, 0 AS is_pending,
+            EXISTS (SELECT 1 FROM event_guests g WHERE g.event = e.id) AS has_guests
         FROM events e JOIN calendars c ON c.id = e.calendar
-        WHERE c.account = $account AND c.is_shown = 1 AND e.start_ms < ${window.to_ms}
-            AND e.end_ms > ${window.from_ms}
+        WHERE c.account = $account AND c.is_shown = 1 AND e.start_ms < $to_ms
+            AND e.end_ms > $from_ms
         ORDER BY e.start_ms, e.end_ms DESC, e.id LIMIT ${core.calendar.EVENTS_COUNT_MAX}"
         .query_as<EventRow>()?
-    assert rows.all({ r => r.start_ms < r.end_ms })
-    rows
+    if waiting.is_empty() { return rows }
+    let out = granted(rows, waiting)
+    out.retain { r => r.start_ms < window.to_ms && r.end_ms > window.from_ms }
+    out.sort_by { a, b => a.start_ms.cmp(b.start_ms) }
+    assert out.all({ r => r.start_ms < r.end_ms })
+    out
+}
+
+/// An event as the server has it, for whoever changes it.
+@derive(Eq, Show, sql.Row)
+pub struct EventFacts {
+    pub title: str
+    pub place: str
+    pub notes: str
+    pub start_ms: u64
+    pub end_ms: u64
+    pub is_all_day: bool
+    pub zone: str
+}
+
+pub fn event(id: u64) -> Option<EventFacts> needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let found = sql"SELECT title, place, notes, start_ms, end_ms, is_all_day, zone FROM events
+        WHERE id = $id".query_opt<EventFacts>()?
+    if found is .Some(e) { assert e.start_ms < e.end_ms }
+    found
 }
 
 pub fn event_text(event: u64) -> Option<EventText> needs { sql.Db } fails { sql.Error } {

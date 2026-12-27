@@ -42,6 +42,7 @@ priv fn hours_page(
     v.scroll("hours", ui.Box { h: .Fill }) { mut v =>
         v.stack("grid", ui.Box { w: .Fixed(width), h: .Fixed(height) }) { mut v =>
             grid(mut v, desk, days, side, width)
+            let grid = Grid { days: days.clone(), side }
             for i in 0..days.len() {
                 let left = GUTTER_WIDTH + i.to_f32() * side
                 for at in 0..std.num.min(blocks[i].len(), blocks_max) {
@@ -49,10 +50,13 @@ priv fn hours_page(
                     let r = block_place(b, left, side)
                     let e = events[b.event]
                     // An event that goes on after midnight is there on both days.
-                    place(mut v, "event$i.${e.id}", r) { mut v => block(mut v, desk, e, r.w, r.h) }
+                    place(mut v, "event$i.${e.id}", r) { mut v =>
+                        block(mut v, desk, e, Hold { r, day: i, grid: grid.clone() })
+                    }
                 }
             }
             this_minute(mut v, desk, days, side)
+            ghost(mut v, desk, grid)
         }
     }
 }
@@ -226,6 +230,7 @@ priv fn grid(
             }
             let fill = v.style(ui.Style { bg: .Some(shade.color()) })
             v.row_ix(i, ui.Box { w: .Fixed(side), h: .Fill, style: fill }) { mut v =>
+                v.on_drag({ ev => drawing(ev, days[i]) })
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: thin })
             }
         }

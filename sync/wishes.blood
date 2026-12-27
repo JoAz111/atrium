@@ -1,0 +1,160 @@
+/// What somebody asked of a calendar here, until the server has it. The database keeps it, and
+/// everything that shows events shows them as if it were done.
+namespace sync
+
+/// Nobody changes this much by hand without a connection.
+pub const WISHES_COUNT_MAX: u64 = 1_000
+
+/// The event that a wish is about, as it was when somebody asked.
+@derive(Eq, Show, std.Json)
+pub struct EventTarget {
+    pub remote: str
+    /// None when it happens only once.
+    pub turn: Option<Turn> = .None
+    pub time: Time
+}
+
+/// What is asked of a calendar. For `Following` the series is split, as no server knows such a
+/// thing: a new one starts here, and only then the old one is made to end before it.
+@derive(Eq, Show, std.Json)
+pub enum Wish {
+    Create { change: EventChange, plan: EventPlan }
+    Change { change: EventChange, reach: core.calendar.Reach }
+    Delete { reach: core.calendar.Reach }
+}
+
+/// How it went. Trouble may leave it open whether it was done, so a wish has a name that no other
+/// has, and an endpoint must never do the same one twice.
+@derive(Eq, Show)
+pub enum Kept {
+    /// How the server has the event now.
+    Event(RemoteEvent)
+    /// It was about a series. Each time is an event of its own, which the calendar names.
+    Series
+    /// It is no longer there, or never was.
+    Gone
+}
+
+pub fn Wish.reach(wish: Wish) -> core.calendar.Reach {
+    match wish {
+        .Create { .. } => .One
+        .Change { reach, .. } => reach
+        .Delete { reach } => reach
+    }
+}
+
+/// Whether a wish about `target` also is about the event `remote`, which may be one time of a
+/// series.
+pub fn Wish.is_about(
+    wish: Wish,
+    target: EventTarget,
+    remote: str,
+    turn: Option<Turn>,
+) -> bool {
+    if target.remote == remote { return true }
+    let .Some(asked) = target.turn else { return false }
+    let .Some(other) = turn else { return false }
+    if other.series != asked.series { return false }
+    match wish.reach() {
+        .One => false
+        .Following => other.origin_ms >= asked.origin_ms
+        .All => true
+    }
+}
+
+/// When an event is, once `change` was made for `target` and as many others as the wish is about.
+pub fn EventChange.moved(
+    change: EventChange,
+    target: EventTarget,
+    remote: str,
+    old: Placed,
+) -> Placed {
+    let .Some(time) = change.time else { return old }
+    assert time.end_ms > time.start_ms
+    if remote == target.remote { return Placed { start_ms: time.start_ms, end_ms: time.end_ms } }
+    // The others move as far as this one did from where the series has it.
+    let from_ms = if target.turn is .Some(t) { t.origin_ms } else { target.time.start_ms }
+    let start_ms = (old.start_ms + time.start_ms).saturating_sub(from_ms)
+    let out = Placed { start_ms, end_ms: start_ms + time.end_ms - time.start_ms }
+    assert out.end_ms > out.start_ms
+    out
+}
+
+/// The time of an event, without where that is.
+@derive(Copy, Eq, Show)
+pub struct Placed { pub start_ms: u64, pub end_ms: u64 }
+
+/// Writes down a change, or that an event goes. Returns false when there is no such event, or when
+/// far too much is waiting already.
+pub fn wish(
+    event: u64,
+    name: str,
+    wish: Wish,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    assert event > 0
+    assert !name.is_empty()
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        sync.store.add_wish(event, name, wish)?
+    } }?
+}
+
+/// Writes down a new event, and shows it. Of a series only the first time is there, until the
+/// server names the others.
+pub fn plan_event(
+    calendar: u64,
+    name: str,
+    change: EventChange,
+    plan: EventPlan,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    let .Some(time) = change.time else { return false }
+    let event = RemoteEvent {
+        remote: name.clone(),
+        version: 0,
+        title: (change.title ?? "").clone(),
+        place: (change.place ?? "").clone(),
+        notes: (change.notes ?? "").clone(),
+        time: time.clone(),
+        is_editable: true,
+        guests: [core.calendar.Guest { address: address.clone() } for address in plan.guests],
+    }
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let made = sync.store.add_event(calendar, event)?
+        if made is .Some(id) {
+            sync.store.add_wish(id, name, .Create {
+                change: change.clone(), plan: plan.clone(),
+            })?
+        } else { false }
+    } }?
+}
+
+/// Asks the server for the oldest wish, and takes in what came of it.
+priv fn keep(
+    w: sync.store.Wished,
+) -> Vec<Notice> needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
+    assert w.id > 0
+    let kept = Endpoint.keep(w.calendar_remote, w.name, w.target, w.wish)?
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        match kept {
+            .Event(event) => sync.store.settle_event(w.calendar, event)?
+            .Gone => sync.store.forget_event(w.calendar, w.target.remote)?
+            .Series => sync.store.settle_series(w)?
+        }
+        sync.store.end_wish(w.id)?
+    } }?
+    [.Changed, .Planned]
+}
+
+/// The server will never do it. The window goes back to what is true, and says why.
+priv fn give_up(
+    w: sync.store.Wished,
+    why: str,
+) -> Vec<Notice> needs { sql.Db } fails { sql.Error } {
+    assert w.id > 0
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        // A new event was never anywhere else.
+        if w.wish is .Create { .. } { sync.store.forget_event(w.calendar, w.name)? }
+        sync.store.end_wish(w.id)?
+    } }?
+    [.Planned, .Unkept { name: w.name.clone(), why: why.clone() }]
+}

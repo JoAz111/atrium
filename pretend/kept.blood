@@ -1,0 +1,138 @@
+/// What the pretended server does when a calendar is to be changed. It repeats a series a few times
+/// only, and remembers what it did, as a real one can tell by the names.
+namespace pretend
+
+priv const SERIES_COUNT: u64 = 5
+
+/// Does what somebody wished for, unless it was done before and the answer got lost.
+pub fn World.keep(
+    mut w: World,
+    calendar: str,
+    name: str,
+    target: sync.EventTarget,
+    wish: sync.Wish,
+    cost: u64,
+) -> sync.Kept fails { sync.Trouble } {
+    assert !name.is_empty()
+    w.weather.admit(cost, w.now_ms)?
+    let is_there = w.diary.calendars.any({ c => c.remote == calendar })
+    if !is_there { fail sync.Trouble.Refused { why: "there is no such calendar" } }
+    if !w.diary.kept.contains(name) {
+        if w.weather.strikes(w.weather.odds.is_refused) {
+            fail sync.Trouble.Refused { why: "the server said no" }
+        }
+        w.diary.kept.push(name.clone())
+        match wish {
+            .Create { change, plan } => w.create(calendar, name, change, plan)
+            .Change { change, .. } => w.revise(calendar, name, target, wish, change)
+            .Delete { .. } => for h in w.meant(calendar, target, wish) {
+                w.note_event(calendar, h.remote, .None)
+            }
+        }
+    }
+    w.weather.reply()?
+    let one = if wish is .Create { .. } { name.clone() } else { target.remote.clone() }
+    let is_series = match wish {
+        .Create { plan, .. } => !(plan.repeats is .Never)
+        .Change { reach, .. } | .Delete { reach } => !(reach is .One)
+    }
+    if is_series { return .Series }
+    for h in w.diary.happenings {
+        if h.remote == one && h.latest() is .Some(e) { return .Event(e) }
+    }
+    .Gone
+}
+
+/// The events that a wish is about, as they are now.
+priv fn World.meant(
+    w: World,
+    calendar: str,
+    target: sync.EventTarget,
+    wish: sync.Wish,
+) -> Vec<sync.RemoteEvent> {
+    let out: Vec<sync.RemoteEvent> = []
+    for h in w.diary.happenings {
+        if h.calendar != calendar { continue }
+        let .Some(e) = h.latest() else { continue }
+        if wish.is_about(target, e.remote, e.turn) { out.push(e) }
+    }
+    assert out.len() <= w.diary.happenings.len()
+    out
+}
+
+priv fn World.create(
+    mut w: World,
+    calendar: str,
+    name: str,
+    change: sync.EventChange,
+    plan: sync.EventPlan,
+) {
+    let .Some(time) = change.time else { return }
+    let first = sync.RemoteEvent {
+        remote: name.clone(),
+        version: 0,
+        title: (change.title ?? "").clone(),
+        time: time.clone(),
+        is_editable: true,
+    }
+    let days: u64 = match plan.repeats {
+        .Never => return w.note_event(calendar, name, .Some(first))
+        .Daily => 1
+        .Weekly => 7
+        .Monthly => 30
+        .Yearly => 365
+    }
+    for i in 0..SERIES_COUNT {
+        let shift_ms = i * days * sync.DAY_MS
+        let remote = "${name}_$i"
+        let start_ms = time.start_ms + shift_ms
+        w.note_event(calendar, remote, .Some(sync.RemoteEvent {
+            remote: remote.clone(),
+            time: sync.Time { start_ms, end_ms: time.end_ms + shift_ms, ..time.clone() },
+            turn: .Some(sync.Turn { series: name.clone(), origin_ms: start_ms }),
+            ..first.clone()
+        }))
+    }
+    assert w.diary.happenings.len() >= SERIES_COUNT
+}
+
+/// Changes events. When it is about one and all that follow, those become a series of their own.
+priv fn World.revise(
+    mut w: World,
+    calendar: str,
+    name: str,
+    target: sync.EventTarget,
+    wish: sync.Wish,
+    change: sync.EventChange,
+) {
+    let is_split = wish.reach() is .Following
+    for e in w.meant(calendar, target, wish) {
+        let old = sync.Placed { start_ms: e.time.start_ms, end_ms: e.time.end_ms }
+        let placed = change.moved(target, e.remote, old)
+        let reply = if change.reply is .Some(_) { change.reply } else { e.reply }
+        let next = sync.RemoteEvent {
+            title: (change.title ?? e.title.clone()).clone(),
+            time: sync.Time {
+                start_ms: placed.start_ms, end_ms: placed.end_ms, ..e.time.clone()
+            },
+            reply,
+            ..e.clone()
+        }
+        if !is_split {
+            let is_moved = !(wish.reach() is .One) && change.time.is_some()
+            let turn = if is_moved && e.turn is .Some(t) {
+                Option.Some(sync.Turn { series: t.series.clone(), origin_ms: placed.start_ms })
+            } else { e.turn.clone() }
+            w.note_event(calendar, e.remote, .Some(sync.RemoteEvent { turn, ..next }))
+            continue
+        }
+        w.note_event(calendar, e.remote, .None)
+        let remote = "${name}_${e.remote}"
+        w.note_event(calendar, remote, .Some(sync.RemoteEvent {
+            remote: remote.clone(),
+            turn: .Some(sync.Turn { series: name.clone(), origin_ms: placed.start_ms }),
+            ..next
+        }))
+    }
+    assert w.diary.kept.contains(name)
+}

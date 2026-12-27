@@ -189,6 +189,7 @@ priv fn choose(
     if sync.store.next_action(e.account, e.traits.apply_count_max)? is .Some(due) {
         return .Some(.Act(due))
     }
+    if sync.store.next_wish(e.account)? is .Some(w) { return .Some(.Keep(w)) }
     if !e.files.is_empty() { return .Some(.File { file: e.files[e.files.len() - 1] }) }
     if sync.store.next_errand(e.account)? is .Some(errand) { return .Some(.Run(errand)) }
     // A pass through the calendars is short, and the first one through the mail can take hours.
@@ -227,6 +228,12 @@ priv fn run(
             let done = sync.jobs.act(e.account, e.shelf()?, due, now_ms)?
             if done.has_more { e.pace.back_off(0, now_ms) }
             done.notices
+        }
+        .Keep(w) => {
+            let notices = keep(w)?
+            // The rest of a series shows up right away.
+            e.almanac.next_ms = 0
+            notices
         }
         .File { file } => {
             let notice = sync.jobs.fetch_file(file)?
@@ -320,7 +327,8 @@ priv fn cope(
         } else { e.pace.back_off(0, now_ms) }
         .Refused { why } => if job is .Act(due) {
             return sync.jobs.refuse(e.shelf()?, due, why)?
-        } else if job is .Send(_) | .File { .. } | .Search(_) && !notices.is_empty() {
+        } else if job is .Keep(w) { return give_up(w, why)? } else if
+            job is .Send(_) | .File { .. } | .Search(_) && !notices.is_empty() {
             return notices
         } else { e.pace.back_off(0, now_ms) }
     }

@@ -193,7 +193,7 @@ priv fn moment(ms: u64) -> str {
 }
 
 /// When a stamp is. None when it makes no sense, or is from before 1970.
-priv fn Stamp.ms(s: Stamp) -> Option<u64> {
+priv fn ms_of(s: Stamp) -> Option<u64> {
     let text = if s.moment.is_empty() { "${s.date}T00:00:00Z" } else { s.moment.clone() }
     let .Some(at) = (try std.time.parse_rfc3339(text)).ok() else { return .None }
     if at.ns < 0 { return .None }
@@ -207,14 +207,14 @@ priv fn Stamp.ms(s: Stamp) -> Option<u64> {
 priv fn event_item(raw: RawEvent, page: RawEvents) -> Option<sync.EventItem> {
     if raw.id.is_empty() { return .None }
     if raw.status == "cancelled" { return .Some(.Gone { remote: raw.id.clone() }) }
-    let .Some(start_ms) = raw.start.ms() else { return .None }
-    let .Some(end_ms) = raw.end.ms() else { return .None }
+    let .Some(start_ms) = ms_of(raw.start) else { return .None }
+    let .Some(end_ms) = ms_of(raw.end) else { return .None }
     if end_ms < start_ms { return .None }
-    let origin_ms = raw.origin.ms() ?? start_ms
+    let origin_ms = ms_of(raw.origin) ?? start_ms
     let turn = if raw.series.is_empty() { Option<sync.Turn>.None } else {
         Option.Some(sync.Turn { series: raw.series.clone(), origin_ms })
     }
-    let version = Stamp { moment: raw.updated.clone() }.ms() ?? 0
+    let version = ms_of(Stamp { moment: raw.updated.clone() }) ?? 0
     let reminders = if raw.reminders.is_default { page.reminders.clone() } else {
         raw.reminders.overrides.clone()
     }

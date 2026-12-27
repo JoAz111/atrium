@@ -1,0 +1,95 @@
+press cmd+2
+click New event
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Event title | Swim | close
+    8:00 – 9:00
+    clock | Sun, 20 Dec | 13:00 | – | 14:00 | Sun, 20 Dec
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | All day | 15m | work | 30m | 1h | 2h | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    repeat | Never | Daily | Weekly | Monthly | Yearly
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | people | Add guests by email | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00 | video_camera | Add video meeting
+    map_pin | Location
+    notes | Notes
+    12:12 | Lunch with Jonah
+    calendar | Studio · demo@swiftmail.example | 12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | Cancel | Create event | 13:00 – 14:30
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+picture calendar-new
+type Lunch with Maya
+click Weekly
+click 14:00
+click 15
+picture calendar-new-time
+click Sun, 20 Dec
+picture calendar-new-day
+press cmd+enter
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:00
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch | Lunch… | Design review | video_camera | Client review
+    at | 13:00 | 13:00 – 14:45 | 13:00 – 14:30
+    Mom’s
+    13:00
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+picture calendar-new-done
+click Lunch with Maya
+picture calendar-own
+click Edit event
+picture calendar-edit
+click Notes
+type Bring the plan
+press cmd+enter
+picture calendar-edit-which
+press escape
+press escape
+press escape
+click Design review
+picture calendar-reply

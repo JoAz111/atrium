@@ -50,10 +50,10 @@ priv const NOTES: str = r##"<p>Bring the last round of comments. We go through t
 <ul><li>Empty places</li><li>The <b>calendar</b></li></ul>
 <p><a href="https://example.com/board">The board</a></p>"##
 
-/// What is between two midnights, without the calendars in `hidden`.
-priv fn known(from: core.day.Minute, to: core.day.Minute, hidden: Vec<u64>) -> core.state.Known {
+/// What is between two midnights, without the calendars that are hidden.
+pub fn Memory.known(m: Memory, from: core.day.Minute, to: core.day.Minute) -> core.state.Known {
     assert from <= to
-    let all = [happening(i) for i in 0..WEEK.len() if !hidden.contains(WEEK[i].1)]
+    let all = m.events()
     all.sort_by_key({ e => e.start + 0 })
     let events = [e.clone() for e in all if e.start < to && e.end > from]
     let midnight = core.day.midnight(core.day.Minute(NOW)) + core.day.MINUTES
@@ -66,7 +66,7 @@ priv fn known(from: core.day.Minute, to: core.day.Minute, hidden: Vec<u64>) -> c
             color: c.3,
             is_primary: c.0 == 1 || c.0 == 4,
             is_writable: c.4,
-            is_shown: !hidden.contains(c.0),
+            is_shown: !m.hidden.contains(c.0),
         }
         for c in CALENDARS
     ]
@@ -90,10 +90,12 @@ priv fn happening(at: u64) -> core.calendar.Event {
         is_editable: CALENDARS[source - 1].4,
     }
     assert e.start < e.end
+    if title == "Client review" { return core.calendar.Event { has_guests: true, ..e } }
     if title != "Design review" { return e }
     core.calendar.Event {
         place: "Room 4, second floor",
         has_meeting: true,
+        has_guests: true,
         reply: .Some(.Yes),
         is_editable: false,
         ..e
@@ -103,10 +105,16 @@ priv fn happening(at: u64) -> core.calendar.Event {
 priv fn details(event: u64) -> core.calendar.Details {
     assert event > 0
     assert event <= WEEK.len()
+    if WEEK[event - 1].2 == "Client review" {
+        let (name, address) = (PEOPLE[0].0.clone(), PEOPLE[0].1.clone())
+        return core.calendar.Details {
+            event, notes: reader.from_text(""), guests: [core.calendar.Guest { name, address }],
+        }
+    }
     if WEEK[event - 1].2 != "Design review" {
         return core.calendar.Details { event, notes: reader.from_text("") }
     }
-    let replies: [core.calendar.Reply; 3] = [.Yes, .Maybe, .Waiting]
+    let replies: [core.calendar.Reply; 3] = [.Waiting, .Yes, .Maybe]
     let guests = [
         core.calendar.Guest {
             name: PEOPLE[i].0.clone(),

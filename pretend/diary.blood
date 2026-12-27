@@ -23,6 +23,8 @@ pub struct Diary {
     pub log: Vec<Entry> = []
     /// Positions before this change are no longer known.
     pub expired_at: u64 = 0
+    /// The names of the wishes that were done.
+    pub kept: Vec<str> = []
 }
 
 priv fn Happening.at(h: Happening, at: u64) -> Option<sync.RemoteEvent> {

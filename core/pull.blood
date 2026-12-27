@@ -1,0 +1,110 @@
+/// Hours that are changed with the pointer: an event that is dragged, or the hours of a new one.
+/// Until the pointer lets go, only the window shows them.
+namespace core.state
+
+/// A click in an empty place starts a new event on the full or the half hour.
+priv const CLICK_MINUTES: u64 = 30
+/// How far an event can be dragged at once, in days and in minutes.
+priv const PULL_DAYS_MAX: u64 = 42
+priv const PULL_MINUTES_MAX: u64 = 2 * core.day.MINUTES
+
+/// The part of an event that the pointer holds.
+@derive(Copy, Eq, Show) pub enum Grip { Whole, End }
+
+/// Where something would be if the pointer let go now.
+@derive(Copy, Eq, Show)
+pub struct Pull {
+    /// None for a new event.
+    pub event: Option<u64> = .None
+    pub start: core.day.Minute
+    pub end: core.day.Minute
+}
+
+/// What is shown at another place than where it is, also while it is being asked about.
+pub fn Plan.pulled(p: Plan) -> Option<Pull> {
+    if p.question is .Some(.Move { event, start, end }) {
+        assert start < end
+        return .Some(Pull { event: .Some(event), start, end })
+    }
+    if p.pull is .Some(pull) { assert pull.start < pull.end }
+    p.pull
+}
+
+/// Whether the pointer can move it.
+pub fn Plan.can_pull(p: Plan, e: core.calendar.Event) -> bool {
+    e.is_editable && !e.is_pending && !e.is_all_day && p.question.is_none()
+}
+
+/// The pointer is this many days and minutes away from where it took hold.
+priv fn pull_event(mut s: State, event: u64, grip: Grip, days: i64, minutes: i64) {
+    assert event > 0
+    let .Some(at) = s.plan.find(event) else { return }
+    let e = s.plan.events[at].clone()
+    if !s.plan.can_pull(e) { return }
+    if days.unsigned_abs() > PULL_DAYS_MAX || minutes.unsigned_abs() > PULL_MINUTES_MAX { return }
+    let by = in_steps(minutes)
+    assert e.start < e.end
+    let (start, end) = match grip {
+        .Whole => {
+            let day_minutes = core.day.MINUTES.to_i64()
+            let start = shifted(e.start, days * day_minutes + by)
+            (start, later(start, e.end - e.start))
+        }
+        .End => {
+            let end = shifted(e.end, by)
+            (e.start, if end > e.start { end } else { later(e.start, PICK_MINUTES) })
+        }
+    }
+    assert start < end
+    assert end - start <= e.end - e.start + PULL_MINUTES_MAX + PICK_MINUTES
+    s.plan.pull = .Some(Pull { event: .Some(event), start, end })
+}
+
+/// The pointer draws a new event from one minute to another, in either direction.
+priv fn draw_event(mut s: State, from: core.day.Minute, to: core.day.Minute) {
+    if s.plan.home_source().is_none() || s.plan.question.is_some() { return }
+    let first = std.num.min(from + 0, to + 0)
+    let last = std.num.max(from + 0, to + 0)
+    let start = core.day.Minute(first - first % PICK_MINUTES)
+    let steps_count = (last - start + PICK_MINUTES - 1) / PICK_MINUTES
+    let end = later(start, std.num.max(steps_count, 1) * PICK_MINUTES)
+    assert first <= last
+    assert start < end
+    s.plan.pull = .Some(Pull { start, end })
+}
+
+priv fn let_go(mut s: State) {
+    let .Some(pull) = s.plan.pull else { return }
+    s.plan.pull = .None
+    assert pull.start < pull.end
+    if pull.event is .Some(event) { return move_event(mut s, event, pull.start, pull.end) }
+    new_event(mut s, .Some(pull.start))
+    if s.plan.form is .Some(f) { s.plan.form = .Some(Form { end: pull.end, ..f.clone() }) }
+    assert s.plan.pull.is_none()
+}
+
+priv fn click_hour(mut s: State, minute: core.day.Minute) {
+    s.plan.pull = .None
+    if s.plan.question.is_some() { return }
+    let start = minute - minute % CLICK_MINUTES
+    assert start % CLICK_MINUTES == 0
+    assert start <= minute
+    new_event(mut s, .Some(core.day.Minute(start)))
+}
+
+/// The nearest step.
+priv fn in_steps(minutes: i64) -> i64 {
+    let step = PICK_MINUTES.to_i64()
+    let half = if minutes < 0 { -(step / 2) } else { step / 2 }
+    let out = (minutes + half) / step * step
+    assert out % step == 0
+    assert (out - minutes).unsigned_abs() <= PICK_MINUTES / 2 + 1
+    out
+}
+
+priv fn shifted(at: core.day.Minute, by: i64) -> core.day.Minute {
+    assert by.unsigned_abs() <= (PULL_DAYS_MAX + 2) * core.day.MINUTES
+    let last = core.day.MINUTE_MAX - core.day.MINUTES
+    let out = std.num.max((at + 0).to_i64() + by, 0).to_u64()
+    core.day.Minute(std.num.min(out, last))
+}

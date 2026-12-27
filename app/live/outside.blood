@@ -59,6 +59,19 @@ pub layer app.Outside.Live(
             }
             .Reveal { path } => reveal(ways, path)
             // The window does these itself.
+            .SaveEvent { form, reach } => {
+                let _ = ways.orders.send(.Book(.Save { form, reach }))
+            }
+            .DeleteEvent { event, reach } => {
+                let _ = ways.orders.send(.Book(.Delete { event, reach }))
+            }
+            .AnswerEvent { event, reply, reach } => {
+                let _ = ways.orders.send(.Book(.Answer { event, reply, reach }))
+            }
+            .MoveEvent { event, start, end, reach } => {
+                let _ = ways.orders.send(.Book(.Move { event, start, end, reach }))
+            }
+            .FocusForm => {}
             .Scroll { .. } | .Focus { .. } | .FocusSearch | .FocusPlanSearch => {}
             .Format { .. } | .MakeLink { .. } => {}
         }

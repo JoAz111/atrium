@@ -1,0 +1,266 @@
+press cmd+2
+pull 0 0 at 1150 640
+drop
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Event title | Swim | close
+    8:00 – 9:00
+    clock | Sat, 26 Dec | 14:00 | – | 15:00 | Sat, 26 Dec
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | All day | 15m | work | 30m | 1h | 2h | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    repeat | Never | Daily | Weekly | Monthly | Yearly
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | people | Add guests by email | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00 | video_camera | Add video meeting
+    map_pin | Location
+    notes | Notes
+    12:12 | Lunch with Jonah
+    calendar | Studio · demo@swiftmail.example | 12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | Cancel | Create event | 13:00 – 14:30
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+press escape
+pull 0 100 at 1150 560
+picture calendar-drawing
+drop
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Event title | Swim | close
+    8:00 – 9:00
+    clock | Sat, 26 Dec | 13:00 | – | 14:45 | Sat, 26 Dec
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | All day | 15m | work | 30m | 1h | 2h | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    repeat | Never | Daily | Weekly | Monthly | Yearly
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | people | Add guests by email | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00 | video_camera | Add video meeting
+    map_pin | Location
+    notes | Notes
+    12:12 | Lunch with Jonah
+    calendar | Studio · demo@swiftmail.example | 12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | Cancel | Create event | 13:00 – 14:30
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+press escape
+pull 140 68 Roadmap
+picture calendar-dragging
+drop
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:00
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | 13:00 – 14:30
+    14:00
+    15:00
+    Team sync | repeat | Piano | Road…
+    15:00 – 15:45 | lesson | 15:00
+    15:00
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+pull 0 50 Team sync
+drop
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:00
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | Move which events? | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00 | This event | This and following | All events | Cancel
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | 13:00 – 14:30
+    14:00
+    15:00
+    Team sync | repeat | Piano | Road…
+    15:00 – 15:45 | lesson | 15:00
+    15:00
+    16:00 | Team sync | repeat
+    15:45 – 16:30
+    Call with Priya | Dentist
+    16:00 – 17:00
+picture calendar-move-which
+click This event
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:00
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | 13:00 – 14:30
+    14:00
+    15:00
+    Piano | Road…
+    lesson | 15:00
+    15:00
+    16:00 | Team sync | repeat
+    15:45 – 16:30
+    Call with Priya | Dentist
+    16:00 – 17:00
+pull 0 34 at 640 280
+drop
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:30
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | 13:00 – 14:30
+    14:00
+    15:00
+    Piano | Road…
+    lesson | 15:00
+    15:00
+    16:00 | Team sync | repeat
+    15:45 – 16:30
+    Call with Priya | Dentist
+    16:00 – 17:00
+pull 0 -68 Client review
+drop
+tap
+picture calendar-move-guests
+click Cancel
+click Client review
+look
+    selected: The launch plan is ready for Friday
+    Client review | close
+    clock | Thu, 24 Dec · 13:00 – 14:30
+    people | 1 guest
+    Maya Chen
+    calendar | Studio · demo@swiftmail.example
+    Delete | Edit event
+press escape
+pull 0 -68 Client review
+drop
+click Move
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:30
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah | Client review
+    12:00 – 13:00 | 12:00 – 13:30
+    13:00
+    Lunch at Mom’s | Design review | video_camera
+    13:00 – 14:30 | 13:00 – 14:45
+    14:00
+    15:00
+    Piano | Road…
+    lesson | 15:00
+    15:00
+    16:00 | Team sync | repeat
+    15:45 – 16:30
+    Call with Priya | Dentist
+    16:00 – 17:00

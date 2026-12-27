@@ -20,6 +20,7 @@ priv fn gmail_traits() -> sync.Traits {
         file_cost: 80,
         search_cost: 5,
         calendar_cost: 5,
+        keep_cost: 5,
         fetch_count_max: 20,
         apply_count_max: 100,
     }
@@ -127,5 +128,13 @@ pub layer sync.Endpoint.Gmail(world: Mutex<World>): sync.Endpoint {
     ) -> sync.EventPage fails { sync.Trouble } {
         let cost = gmail_traits().calendar_cost
         world.with { mut w => w.pull_events(calendar, window, position, cost)? }
+    }
+    fn keep(
+        calendar: str,
+        name: str,
+        target: sync.EventTarget,
+        wish: sync.Wish,
+    ) -> sync.Kept fails { sync.Trouble } {
+        world.with { mut w => w.keep(calendar, name, target, wish, gmail_traits().keep_cost)? }
     }
 }

@@ -109,7 +109,18 @@ pub enum Effect {
     ShowSource { source: u64, is_shown: bool }
     /// Brings [[News.Event]].
     LoadEvent { event: u64 }
+    /// Changes the event of the form, or makes a new one.
+    SaveEvent { form: Form, reach: core.calendar.Reach }
+    DeleteEvent { event: u64, reach: core.calendar.Reach }
+    AnswerEvent { event: u64, reply: core.calendar.Reply, reach: core.calendar.Reach }
+    MoveEvent {
+        event: u64
+        start: core.day.Minute
+        end: core.day.Minute
+        reach: core.calendar.Reach
+    }
     /// These are for the window itself.
+    FocusForm
     FocusSearch
     FocusPlanSearch
     Focus { draft: u64, field: Field }

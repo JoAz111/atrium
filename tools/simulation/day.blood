@@ -6,6 +6,8 @@ priv const MAILS_COUNT_FIRST: u64 = 70
 priv const START_MS: u64 = 1_797_768_720_000
 /// Far more than the engine should ever need in a row without waiting.
 priv const STEPS_COUNT_MAX: u64 = 2_000
+/// Going through every mailbox and calendar once takes fewer.
+priv const PASS_STEPS_COUNT_MAX: u64 = 100
 /// After this long with a calm server, both sides have to agree.
 priv const CALM_MS: u64 = 45 * 60_000
 
@@ -37,6 +39,9 @@ pub struct Day {
     priv sought: Option<str> = .None
     /// The subjects of the mails that somebody was told of. Each mail has its own.
     priv announced: Vec<str> = []
+    /// The names of what was asked of a calendar, and of what the server refused.
+    priv wishes: Vec<str> = []
+    priv unkept: Vec<str> = []
 }
 
 /// The roles that every account starts with, and two boxes of its own.
@@ -145,6 +150,7 @@ pub fn Day.play(
     d.check_agreement(world)?
     d.check_written(world)?
     d.check_diary(world)?
+    d.check_wishes(world)?
     d.check_index()?
     let overdrafts_count = world.with { mut w => w.weather.overdrafts_count }
     if overdrafts_count > 0 { fail Broken { why: "asked for more than the quota" } }
@@ -158,6 +164,8 @@ pub fn Day.pass_time(
 ) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
     let end_ms = d.now_ms + length_ms
     let steps_count: u64 = 0
+    let passes_count = length_ms / sync.PASS_EVERY_MS
+    let steps_count_max = STEPS_COUNT_MAX + passes_count * PASS_STEPS_COUNT_MAX
     // Ends: every step without a wait is counted, and a wait moves the time towards its end.
     while true {
         let now_ms = d.now_ms
@@ -166,7 +174,7 @@ pub fn Day.pass_time(
         for notice in report.notices { d.hear(notice, world)? }
         d.check_claims(world)?
         steps_count += 1
-        if steps_count > STEPS_COUNT_MAX { fail Broken { why: "the engine never rests" } }
+        if steps_count > steps_count_max { fail Broken { why: "the engine never rests" } }
         match report.next {
             .Now => {}
             .At { ms } => {
@@ -193,6 +201,7 @@ priv fn Day.hear(
     d.note("engine: $notice")
     d.hear_found(notice)
     d.hear_arrived(notice)?
+    if notice is .Unkept { name, .. } { d.unkept.push(name.clone()) }
     let .Undone { thread, message, deed, .. } = notice else { return }
     let now_ms = d.now_ms
     let kept_count = sql"SELECT count(*) FROM action_targets t JOIN actions a ON a.id = t.action

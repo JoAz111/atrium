@@ -1,0 +1,92 @@
+/// What somebody does with an event that is there: answers, moves or deletes it. One that comes
+/// back asks first which of its times are meant.
+namespace core.state
+
+/// What waits for an answer to "which events?", or to "are you sure?".
+@derive(Copy, Eq, Show)
+pub enum Question {
+    Delete
+    Answer { reply: core.calendar.Reply }
+    Move { event: u64, start: core.day.Minute, end: core.day.Minute }
+}
+
+/// The event that is open, when nothing about it still waits for the server.
+priv fn open_now(p: Plan) -> Option<core.calendar.Event> {
+    let .Some(id) = p.open else { return .None }
+    let .Some(at) = p.find(id) else { return .None }
+    assert p.events[at].id == id
+    if p.events[at].is_pending { .None } else { .Some(p.events[at].clone()) }
+}
+
+priv fn ask_delete(mut s: State) {
+    let .Some(e) = open_now(s.plan) else { return }
+    if e.is_editable { s.plan.question = .Some(.Delete) }
+    assert s.plan.open == .Some(e.id)
+}
+
+priv fn answer_event(mut s: State, reply: core.calendar.Reply) {
+    let .Some(e) = open_now(s.plan) else { return }
+    if e.reply.is_none() || e.reply == .Some(reply) || reply is .Waiting { return }
+    s.plan.question = .Some(.Answer { reply })
+    if !e.is_repeated { settle_question(mut s, .One) }
+    assert e.is_repeated == s.plan.question.is_some()
+}
+
+/// An event was dragged to another time, or made longer. It asks when that is about more than this
+/// one, or when guests hear of it: nobody should get a mail because a hand slipped.
+priv fn move_event(mut s: State, event: u64, start: core.day.Minute, end: core.day.Minute) {
+    assert event > 0
+    assert start < end
+    let .Some(at) = s.plan.find(event) else { return }
+    let e = s.plan.events[at].clone()
+    let is_same = e.start + 0 == start + 0 && e.end + 0 == end + 0
+    if !s.plan.can_pull(e) || is_same { return }
+    close_event(mut s)
+    s.plan.question = .Some(.Move { event, start, end })
+    if !e.is_repeated && !e.has_guests { settle_question(mut s, .One) }
+}
+
+/// The question is answered. The window shows it at once for the event itself, and for the others
+/// once the database has it.
+priv fn settle_question(mut s: State, reach: core.calendar.Reach) {
+    let .Some(question) = s.plan.question else { return }
+    s.plan.question = .None
+    match question {
+        .Delete => delete_event(mut s, reach)
+        .Answer { reply } => {
+            let .Some(e) = open_now(s.plan) else { return }
+            // Nobody can split the series of somebody else.
+            assert !(reach is .Following)
+            replace(mut s, core.calendar.Event { reply: .Some(reply), is_pending: true, ..e })
+            send(mut s, .AnswerEvent { event: e.id, reply, reach })
+        }
+        .Move { event, start, end } => {
+            let .Some(at) = s.plan.find(event) else { return }
+            let e = s.plan.events[at].clone()
+            replace(mut s, core.calendar.Event { start, end, is_pending: true, ..e })
+            send(mut s, .MoveEvent { event, start, end, reach })
+        }
+    }
+    assert s.plan.question.is_none()
+}
+
+priv fn replace(mut s: State, move next: core.calendar.Event) {
+    assert next.end > next.start
+    for i in 0..s.plan.events.len() {
+        if s.plan.events[i].id == next.id { s.plan.events[i] = next.clone() }
+    }
+    // Everything that draws them relies on this order.
+    s.plan.events.sort_by { a, b => (a.start + 0).cmp(b.start + 0) }
+    assert s.plan.find(next.id).is_some()
+}
+
+priv fn delete_event(mut s: State, reach: core.calendar.Reach) {
+    let .Some(e) = open_now(s.plan) else { return }
+    if !e.is_editable { return }
+    assert e.is_repeated || reach is .One
+    close_event(mut s)
+    s.plan.events.retain { other => other.id != e.id }
+    s.plan.coming.retain { other => other.id != e.id }
+    send(mut s, .DeleteEvent { event: e.id, reach })
+    assert s.plan.open.is_none()
+}

@@ -1,0 +1,213 @@
+/// What somebody asked of a calendar here, in order, and the events as they are once it is done.
+namespace sync.store
+
+@derive(sql.Row)
+priv struct WishRow {
+    id: u64
+    calendar: u64
+    calendar_remote: str
+    name: str
+    target: str
+    wish: str
+}
+
+/// A wish that the server does not have yet.
+@derive(Eq, Show)
+pub struct Wished {
+    pub id: u64
+    pub calendar: u64
+    /// The name of the calendar at the server.
+    pub calendar_remote: str
+    pub name: str
+    pub target: sync.EventTarget
+    pub wish: sync.Wish
+}
+
+@derive(sql.Row)
+priv struct TargetRow {
+    calendar: u64
+    remote: str
+    series: str
+    origin_ms: u64
+    start_ms: u64
+    end_ms: u64
+    is_all_day: bool
+    zone: str
+}
+
+/// Returns false when the event is gone, or when too much is waiting.
+pub fn add_wish(
+    event: u64,
+    name: str,
+    wish: sync.Wish,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    assert event > 0
+    assert !name.is_empty()
+    if sql"SELECT count(*) FROM wishes".scalar<u64>()? >= sync.WISHES_COUNT_MAX { return false }
+    let row = sql"SELECT calendar, remote, series, origin_ms, start_ms, end_ms, is_all_day, zone
+        FROM events WHERE id = $event".query_opt<TargetRow>()?
+    let .Some(e) = row else { return false }
+    let target = sync.EventTarget {
+        remote: e.remote.clone(),
+        turn: turn_of(e.series, e.origin_ms),
+        time: sync.Time {
+            start_ms: e.start_ms,
+            end_ms: e.end_ms,
+            is_all_day: e.is_all_day,
+            zone: e.zone.clone(),
+        },
+    }
+    let (about, said) = (std.json.encode(target), std.json.encode(wish))
+    let added = sql"INSERT INTO wishes (calendar, name, target, wish)
+        VALUES (${e.calendar}, $name, $about, $said)".exec()?
+    added == 1
+}
+
+priv fn turn_of(series: str, origin_ms: u64) -> Option<sync.Turn> {
+    if series.is_empty() { return .None }
+    .Some(sync.Turn { series: series.clone(), origin_ms })
+}
+
+/// All that wait, the oldest first.
+pub fn wishes(account: u64) -> Vec<Wished> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let rows = sql"SELECT w.id, w.calendar, c.remote AS calendar_remote, w.name, w.target, w.wish
+        FROM wishes w JOIN calendars c ON c.id = w.calendar WHERE c.account = $account
+        ORDER BY w.id LIMIT ${sync.WISHES_COUNT_MAX}".query_as<WishRow>()?
+    let out: Vec<Wished> = []
+    for row in rows { out.push(read_wish(row)?) }
+    assert out.len() == rows.len()
+    out
+}
+
+pub fn next_wish(account: u64) -> Option<Wished> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let row = sql"SELECT w.id, w.calendar, c.remote AS calendar_remote, w.name, w.target, w.wish
+        FROM wishes w JOIN calendars c ON c.id = w.calendar WHERE c.account = $account
+        ORDER BY w.id LIMIT 1".query_opt<WishRow>()?
+    if row is .Some(r) { .Some(read_wish(r)?) } else { .None }
+}
+
+priv fn read_wish(row: WishRow) -> Wished fails { sql.Error } {
+    let target = (try std.json.decode<sync.EventTarget>(row.target)).ok()
+    let wish = (try std.json.decode<sync.Wish>(row.wish)).ok()
+    let .Some(t) = target else { fail sql.Error.Decode }
+    let .Some(w) = wish else { fail sql.Error.Decode }
+    assert !row.name.is_empty()
+    Wished {
+        id: row.id,
+        calendar: row.calendar,
+        calendar_remote: row.calendar_remote.clone(),
+        name: row.name.clone(),
+        target: t,
+        wish: w,
+    }
+}
+
+pub fn end_wish(id: u64) needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let ended = sql"DELETE FROM wishes WHERE id = $id".exec()?
+    assert ended <= 1
+}
+
+/// `rows` as they are once every wish is done, in the order of `wishes`.
+priv fn granted(rows: Vec<EventRow>, wishes: [Wished]) -> Vec<EventRow> {
+    let out: Vec<EventRow> = []
+    for row in rows {
+        let now = row.clone()
+        let is_there = true
+        for w in wishes {
+            let turn = turn_of(row.series, row.origin_ms)
+            if w.calendar != row.calendar { continue }
+            if !w.wish.is_about(w.target, row.remote, turn) { continue }
+            match w.wish {
+                .Create { .. } => now.is_pending = true
+                .Delete { .. } => is_there = false
+                .Change { change, .. } => now = changed(now, change, w.target)
+            }
+        }
+        if is_there { out.push(now) }
+    }
+    assert out.len() <= rows.len()
+    out
+}
+
+priv fn changed(
+    row: EventRow,
+    change: sync.EventChange,
+    target: sync.EventTarget,
+) -> EventRow {
+    let old = sync.Placed { start_ms: row.start_ms, end_ms: row.end_ms }
+    let placed = change.moved(target, row.remote, old)
+    assert placed.start_ms < placed.end_ms
+    EventRow {
+        title: (change.title ?? row.title.clone()).clone(),
+        place: (change.place ?? row.place.clone()).clone(),
+        start_ms: placed.start_ms,
+        end_ms: placed.end_ms,
+        is_all_day: if change.time is .Some(t) { t.is_all_day } else { row.is_all_day },
+        reply: if change.reply is .Some(r) { r.name() } else { row.reply.clone() },
+        is_pending: true,
+        ..row.clone()
+    }
+}
+
+/// How far a wish can move an event at most, so that none is missed that comes into sight.
+priv fn reach_ms(wishes: [Wished]) -> u64 {
+    let out: u64 = 0
+    for w in wishes {
+        let .Change { change, .. } = w.wish else { continue }
+        let .Some(time) = change.time else { continue }
+        let from = if w.target.turn is .Some(t) { t.origin_ms } else { w.target.time.start_ms }
+        let apart = std.num.max(from, time.start_ms) - std.num.min(from, time.start_ms)
+        let old = w.target.time.end_ms - w.target.time.start_ms
+        out = std.num.max(out, apart + std.num.max(old, time.end_ms - time.start_ms))
+    }
+    assert wishes.len() <= sync.WISHES_COUNT_MAX
+    out
+}
+
+/// Takes in how the server has an event now that a wish was done.
+pub fn settle_event(
+    calendar: u64,
+    e: sync.RemoteEvent,
+) needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    let held = sql"SELECT id, version FROM events WHERE calendar = $calendar
+        AND remote = ${e.remote}".query_opt<HeldEvent>()?
+    if held is .Some(h) && h.version > e.version { return }
+    let _ = write_event(calendar, e)?
+}
+
+pub fn forget_event(calendar: u64, remote: str) needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    let gone = sql"DELETE FROM events WHERE calendar = $calendar AND remote = $remote".exec()?
+    assert gone <= 1
+}
+
+/// Leaves each event of the series as the wish has it, until the server names them again.
+pub fn settle_series(w: Wished) needs { sql.Db } fails { sql.Error } {
+    // What was read for somebody has to be read again, as nothing else tells of it.
+    let _ = sql"UPDATE spans SET started_ms = 0 WHERE calendar = ${w.calendar} AND is_home = 0"
+        .exec()?
+    let .Some(turn) = w.target.turn else { return }
+    let rows = sql"SELECT id, calendar, remote, title, place, start_ms, end_ms, is_all_day,
+            series != '' AS is_repeated, is_editable, meeting != '' AS has_meeting, reply,
+            0 AS has_guests,
+            series, origin_ms, 0 AS is_pending
+        FROM events WHERE calendar = ${w.calendar} AND series = ${turn.series}"
+        .query_as<EventRow>()?
+    let left = granted(rows, [w.clone()])
+    for row in rows {
+        if left.any({ l => l.id == row.id }) { continue }
+        forget_event(w.calendar, row.remote)?
+    }
+    for l in left {
+        if !l.is_pending { continue }
+        let set = sql"UPDATE events SET title = ${l.title}, place = ${l.place},
+            start_ms = ${l.start_ms}, end_ms = ${l.end_ms}, reply = ${l.reply}
+            WHERE id = ${l.id}".exec()?
+        assert set == 1
+    }
+    assert left.len() <= rows.len()
+}
