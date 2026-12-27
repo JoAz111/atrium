@@ -12,15 +12,16 @@ pub layer app.Outside.Live(
 } {
     fn ask(move effect: core.state.Effect) {
         match move effect {
-            .LoadMail { source, category, count_max, .. } => {
-                let _ = ways.orders.send(.List { source, category, count_max })
+            .LoadMail { source, filter, count_max, .. } => {
+                let _ = ways.orders.send(.List { source, filter, count_max })
             }
             .Do { thread, deed, number } => {
                 let _ = ways.orders.send(.Do { thread, deed, number })
             }
-            .LoadThread { thread, visit } => {
-                let _ = ways.orders.send(.Thread { thread, visit })
+            .LoadThread { thread, visit, is_here } => {
+                let _ = ways.orders.send(.Thread { thread, visit, is_here })
             }
+            .Prepare { thread } => { let _ = ways.orders.send(.Prepare { thread }) }
             .SignOut => { let _ = ways.orders.send(.SignOut) }
             .SignIn { client } => {
                 let made = start_sign_in(ways, client)

@@ -1,0 +1,46 @@
+account
+unsealed
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+rest
+readable Shall we say noon
+restart
+wait Lunch on Friday
+readable Shall we say noon
+readable Lunch on Friday
+readable jonah@example.com
+parcel The plan
+wait The plan
+click The plan
+wait plan.pdf
+rest
+click Open plan.pdf
+files
+readable the plan
+restart
+wait The plan
+readable the plan
+readable plan.pdf
+click The plan
+wait plan.pdf
+click Open plan.pdf
+files
+pictures
+press escape
+keyless
+restart
+wait The key of your mail was lost, so it is fetched again. Drafts are gone.
+look
+wait Lunch on Friday
+rest
+readable Lunch on Friday
+restart
+wait Lunch on Friday
+look
+damage
+restart
+wait The key of your mail was lost, so it is fetched again. Drafts are gone.
+wait Lunch on Friday

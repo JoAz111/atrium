@@ -28,18 +28,34 @@ priv fn segment(
     move msg: core.state.Msg,
 ) {
     let color = if is_active { look.text } else { look.text_second }
-    let rest = if is_active { raised(look).color() } else { ui.Color.clear() }
     let over = look.ground.under(look.nav_active).color()
     let style = v.style(ui.Style {
         font: ui.Font.aligned(13.0, app.look.MEDIUM, .Center),
         color: .Some(color.color()),
         radius: 6.5,
-        bg: .Some(rest),
-        hover_bg: .Some(if is_active { rest } else { over }),
-        pressed_bg: .Some(if is_active { rest } else { over }),
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(if is_active { ui.Color.clear() } else { over }),
+        pressed_bg: .Some(if is_active { ui.Color.clear() } else { over }),
     })
-    let width = v.measure_text(text, font(13.0, app.look.MEDIUM)) + 26.0
-    v.button_box(key, text, .Fixed(width), .Fill, style, msg)
+    let width = segment_width(mut v, text)
+    let tag = "picked${v.scope_id().bits}"
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fill }) { mut v =>
+        if is_active {
+            let pill = v.style(ui.Style {
+                radius: 6.5,
+                bg: .Some(raised(look).color()),
+                transition: .Curve(ui.motion.GLIDE.enter),
+            })
+            v.rect("pill", ui.Box { h: .Fill, style: pill })
+            // It slides over from the part that was picked before.
+            v.shared(tag)
+        }
+        v.button_box("part", text, .Fill, .Fill, style, msg)
+    }
+}
+
+priv fn segment_width(mut v: ui.View<core.state.Msg>, text: str) -> f32 {
+    v.measure_text(text, font(13.0, app.look.MEDIUM)) + 26.0
 }
 
 /// A panel above everything else, in the middle of the window. A click beside it is

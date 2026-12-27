@@ -13,15 +13,24 @@ priv struct Options {
     only_play: bool,
     @cli.Command(help: "Draw only the specimen sheets")
     specimens: bool,
+    @cli.Command(help: "Say how long it takes to open mail, instead of comparing anything")
+    speed: bool,
+    @cli.Command(help: "The same with a dark window")
+    dark: bool,
 }
 
 priv const FOLDER: str = "goldens/window"
 
 /// Compare the drawings and each script against their answers unless explicitly updating them.
 priv fn run_all(o: Options) -> u8 needs {
-    app.platform.Rope, hand.Hand, page.Engine, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
-    std.sys.Random, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost
+    app.platform.Rope, hand.Hand, page.Engine, seal.Chip, stay.App,
+    std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Stdio,
+    std.tasks.Tasks, ui.WindowHost
 } fails { std.sys.IoError, std.Malformed, Wrong } {
+    if o.speed {
+        measure_speed(o.dark)?
+        return 0
+    }
     // Fonts decide where a line is cut and how a picture looks, and each system has its own.
     let has_pictures = app.platform.made_the_pictures() && !o.only_play
     if has_pictures { specimens(o.update)? }
@@ -36,7 +45,7 @@ priv fn run_all(o: Options) -> u8 needs {
         if !name.ends_with(".steps") { continue }
         let path = "$FOLDER/$name"
         let script = std.sys.Fs.read_text(path)?
-        let got = if script.starts_with("account\n") {
+        let got = if is_with_account(script) {
             play_account(path, script, if has_pictures { .Some(o.update) } else { .None })?
         } else {
             play(path, script, o.update, has_pictures)?
@@ -63,6 +72,7 @@ pub fn main() -> u8 {
         app.platform.Rope,
         hand.Hand,
         page.Engine,
+        seal.Chip,
         stay.App,
         std.sys.Host,
         std.tasks.PoolTasks,

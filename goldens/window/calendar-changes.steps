@@ -63,8 +63,7 @@ click All events
 wait Standups
 look
 online
-rest
-asked
+asked 2
 restart
 wait Lunch on Friday
 press cmd+2

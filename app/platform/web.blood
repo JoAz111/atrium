@@ -8,6 +8,7 @@ priv const BYTES_PER_S_MIN: u64 = 50_000
 priv const PIECE_BYTES_MAX: u64 = 4_000_000
 /// Comes after each body. JSON never holds this byte as it is.
 priv const MARK: str = "\u{1e}"
+priv const UPLOAD: str = "upload.part"
 
 /// `scratch` is a folder of this user alone, for what must pass through a file.
 pub layer wire.Web.Curl(scratch: str): wire.Web needs { std.sys.Fs, std.sys.Process } {
@@ -34,9 +35,18 @@ priv fn put_part(
     if parts.is_empty() { return .Some("") }
     // Each part waits for the one before it.
     assert parts.len() == 1
-    let path = std.path.join(scratch, "upload.part")
+    let path = std.path.join(scratch, UPLOAD)
     if (try std.sys.Fs.write(path, parts[0].clone())).is_err() { return .None }
     .Some(path)
+}
+
+/// Removes what stayed behind when the app was stopped in the middle of sending. Returns whether
+/// nothing is there now.
+pub fn clear_scratch(scratch: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.remove(std.path.join(scratch, UPLOAD)) {
+        .Ok(_) => true
+        .Err(e) => e.kind is .NotFound
+    }
 }
 
 /// `text` between the quotes of a setting.

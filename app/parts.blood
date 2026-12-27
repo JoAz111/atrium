@@ -8,8 +8,6 @@ priv struct Portrait { address: str, image: ui.ImageId }
 pub struct Desk {
     pub state: core.state.State
     pub look: app.look.Palette
-    /// Whether the desktop shines through the sidebar.
-    pub has_glass: bool = false
     /// Which time the clock on the wall has, such as `CET`.
     pub zone: str = ""
     /// Whether this window can hold a web view.
@@ -19,6 +17,10 @@ pub struct Desk {
     pub focus: Option<core.state.Field> = .None
     /// Whether it goes to this field instead.
     pub wanted: Option<ui.Id> = .None
+    /// How far the list is scrolled.
+    pub list_top: f32 = 0.0
+    /// Whether it still has to move to the conversation that is selected.
+    pub wants_row: bool = false
     /// Whether the hours still have to move to where the day is.
     pub wants_hours: bool = false
     /// How large the window opens.
@@ -39,8 +41,12 @@ pub fn Desk.hang(mut desk: Desk, address: str, image: ui.ImageId) {
     desk.portraits.push(Portrait { address: address.clone(), image })
 }
 
-priv fn Desk.portrait(desk: Desk, address: str) -> Option<ui.ImageId> {
+/// Somebody's own picture, or else the emblem of the company that they write for.
+priv fn Desk.portrait(desk: Desk, name: str, address: str) -> Option<ui.ImageId> {
+    if desk.portraits.is_empty() { return .None }
     for p in desk.portraits { if p.address == address { return .Some(p.image) } }
+    let company = core.company.from_sender(name, address)?
+    for p in desk.portraits { if p.address == company { return .Some(p.image) } }
     .None
 }
 
@@ -158,10 +164,12 @@ priv fn icon_button(
 
 /// A portrait always wins, including the pictures supplied by the demo.
 priv fn avatar(mut v: ui.View<core.state.Msg>, desk: Desk, name: str, address: str, side: f32) {
-    let .Some(id) = desk.portrait(address) else {
+    let .Some(id) = desk.portrait(name, address) else {
         return app.icons.placeholder(mut v, name, address, side)
     }
-    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true })
+    // Many emblems are made for white paper.
+    let white = ui.Color.from_rgb(0xffffff, 1.0)
+    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true, bg: .Some(white) })
     v.stack("avatar", ui.Box { w: .Fixed(side), h: .Fixed(side), style: round }) { mut v =>
         v.decorative()
         v.image("picture", ui.Size { w: side, h: side }, id)

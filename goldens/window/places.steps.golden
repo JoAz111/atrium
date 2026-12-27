@@ -1,16 +1,17 @@
 press tab
 look
     selected: Dinner next Thursday?
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     15 Dec
     Nora Ellis | Dinner next Thursday? | — I booked the quiet table by the window for 8:00. | 15 Dec | star
     14 Dec
     Mika Tan | 日本語の最終レビュー | — 設定画面と返信フローの翻訳を確認しました。 | Team | attachment | 14 Dec | star
 press shift+tab
 press shift+tab
+press shift+tab
 look
     selected: Re: Exported messages have extra spacing
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     14 Dec
     group | Support Queue | Re: Exported messages have extra spacing | — The customer added a screen… | User feedback | attachment | 14 Dec | star
 click Team

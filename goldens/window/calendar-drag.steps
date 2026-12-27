@@ -22,8 +22,7 @@ pull 0 34 at 640 280
 drop
 look
 pull 0 -68 Client review
-drop
-tap
+drop twice
 picture calendar-move-guests
 click Cancel
 click Client review

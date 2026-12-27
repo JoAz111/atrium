@@ -1,0 +1,34 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+rest
+offline
+click Rent
+wait Please pay by the first.
+press escape
+click 1 All
+click 1 Lunch on Friday
+wait Shall we say noon?
+press escape
+look
+    selected: Lunch on Friday
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Google cannot be reached. Trying again…
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+    S | Shop | Your order | — It's about Your order | 9:00 | star
+click Your order
+wait On its way.
+restart
+wait Lunch on Friday
+online
+arrive Are we still on?
+wait Are we still on?
+rest
+offline
+click Are we still on?
+wait Shall we say noon?

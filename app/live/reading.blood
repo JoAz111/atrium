@@ -1,0 +1,114 @@
+/// Conversations on their way to the window: the one that is open, and those that may be next.
+namespace app.live
+
+/// The window never has more than this many ready.
+priv const PREPARED_COUNT_MAX: u64 = 32
+
+priv fn show_thread(
+    mut desk: Desk,
+    ways: Ways,
+    view: Waiting,
+) needs { Room } fails { sql.Error } {
+    if is_whole(sync.store.pages(view.thread)?) { return tell_thread(mut desk, ways, view)? }
+    if desk.waiting.len() == WAITING_COUNT_MAX {
+        let first = desk.waiting[0]
+        desk.waiting = [desk.waiting[i] for i in 1..desk.waiting.len()]
+        tell(ways, .ThreadFailed { visit: first.visit })
+    }
+    desk.waiting.push(view)
+    let _ = ways.nudges.send(.Open { thread: view.thread })
+}
+
+/// Whether the text of every message is here.
+priv fn is_whole(pages: [sync.store.Page]) -> bool {
+    !pages.is_empty() && pages.all({ p => p.html.is_some() })
+}
+
+/// Shows a conversation, and asks for the pictures in it that are not here.
+priv fn tell_thread(
+    mut desk: Desk,
+    ways: Ways,
+    view: Waiting,
+) needs { Room } fails { sql.Error } {
+    let (shown, missing) = messages(ways, view.thread)?
+    tell(ways, .Thread { visit: view.visit, messages: shown })
+    view_now(mut desk, view)
+    desk.pictures = missing
+    for file in desk.pictures { let _ = ways.nudges.send(.File { file }) }
+    assert desk.pictures.len() <= PICTURES_COUNT_MAX * core.mail.MESSAGES_COUNT_MAX
+}
+
+/// The conversation that is in the window now.
+priv fn view_now(mut desk: Desk, view: Waiting) {
+    assert view.thread > 0
+    desk.viewed = .Some(view)
+    desk.pictures = []
+}
+
+/// Gives the window a conversation before anybody opens it. The text of one that is not here yet
+/// is fetched first.
+priv fn prepare(mut desk: Desk, ways: Ways, thread: u64) needs { Room } fails { sql.Error } {
+    if !is_whole(sync.store.pages(thread)?) {
+        if desk.promised.contains(thread) { return }
+        remember(mut desk.promised, thread)
+        let _ = ways.nudges.send(.Prepare { thread })
+        return
+    }
+    let (shown, missing) = messages(ways, thread)?
+    desk.prepared.retain { t => t != thread }
+    // One with pictures that are still to come is looked at again when somebody opens it.
+    if missing.is_empty() { remember(mut desk.prepared, thread) }
+    for file in missing { let _ = ways.nudges.send(.File { file }) }
+    tell(ways, .Ready { thread, messages: shown })
+}
+
+/// Adds the latest, and lets go of what came long before it.
+priv fn remember(mut all: Vec<u64>, thread: u64) {
+    assert thread > 0
+    all.push(thread)
+    let extra_count = all.len().saturating_sub(PREPARED_COUNT_MAX)
+    all = [all[i] for i in extra_count..all.len()]
+    assert all.len() <= PREPARED_COUNT_MAX
+}
+
+/// The text of a conversation came, and the window may still want it.
+priv fn keep_promise(
+    mut desk: Desk,
+    ways: Ways,
+    thread: u64,
+) needs { Room } fails { sql.Error } {
+    if !desk.promised.contains(thread) { return }
+    desk.promised.retain { t => t != thread }
+    prepare(mut desk, ways, thread)?
+    assert !desk.promised.contains(thread) || !desk.prepared.contains(thread)
+}
+
+/// What a conversation says, and the pictures in it that are not here yet.
+priv fn messages(
+    ways: Ways,
+    thread: u64,
+) -> (Vec<core.mail.Message>, Vec<u64>) needs {
+    sql.Db, std.sys.Clock, std.sys.Fs
+} fails { sql.Error } {
+    let out: Vec<core.mail.Message> = []
+    let missing: Vec<u64> = []
+    let room = PICTURES_BYTES_MAX
+    for page in sync.store.pages(thread)? {
+        let html = page.html ?? ""
+        let text = page.text ?? ""
+        let unpacked = unpack(ways, page.id, html, mut room)?
+        missing.append_move(unpacked.missing.clone())
+        out.push(core.mail.Message {
+            id: page.id,
+            sender: page.sender.clone(),
+            address: page.address.clone(),
+            recipients: page.recipients.clone(),
+            minute: minute_of(page.sent_ms),
+            document: if html.is_empty() { reader.from_text(text) } else { reader.from_html(html) },
+            design: if reader.is_designed(html) { .Some(unpacked.html.clone()) } else { .None },
+            files: unpacked.files.clone(),
+        })
+    }
+    assert out.len() <= core.mail.MESSAGES_COUNT_MAX
+    (out, missing)
+}

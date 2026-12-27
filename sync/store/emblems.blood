@@ -1,0 +1,30 @@
+/// The emblems of companies. They are kept, so that nobody is asked for one twice.
+namespace sync.store
+
+/// Companies seldom change theirs.
+priv const EMBLEM_MS_MAX: u64 = 60 * 24 * 3_600_000
+
+/// What is known of the emblem of a company. An empty `image` when it has none.
+@derive(sql.Row) pub struct Emblem { pub image: Vec<u8> }
+
+/// Nothing when nobody asked yet, or too long ago.
+pub fn emblem(
+    domain: str,
+    now_ms: u64,
+) -> Option<Emblem> needs { sql.Db } fails { sql.Error } {
+    assert !domain.is_empty()
+    let since_ms = now_ms.saturating_sub(EMBLEM_MS_MAX)
+    sql"SELECT image FROM emblems WHERE domain = $domain AND asked_ms >= $since_ms"
+        .query_opt<Emblem>()?
+}
+
+pub fn keep_emblem(
+    domain: str,
+    image: Vec<u8>,
+    now_ms: u64,
+) needs { sql.Db } fails { sql.Error } {
+    assert !domain.is_empty()
+    let _ = sql"INSERT INTO emblems (domain, image, asked_ms) VALUES ($domain, $image, $now_ms)
+        ON CONFLICT (domain) DO UPDATE SET image = excluded.image, asked_ms = excluded.asked_ms"
+        .exec()?
+}

@@ -4,21 +4,15 @@ namespace sync.store
 /// `sent_ms` is when they wrote first.
 @derive(sql.Row) priv struct Voice { thread: u64, address: str, name: str, sent_ms: u64 }
 
-/// Everyone who wrote in `threads`, in the order in which they did.
+/// Everyone who wrote in `threads`, in the order in which they did, and maybe in some others.
 priv fn writers_of(threads: [u64]) -> Vec<Voice> needs { sql.Db } fails { sql.Error } {
-    assert threads.len() <= core.mail.THREADS_COUNT_MAX + 1
     let out: Vec<Voice> = []
-    let from: u64 = 0
-    for _ in 0..threads.len() / IDS_COUNT + 1 {
-        let to = std.num.min(from + IDS_COUNT, threads.len())
-        if from == to { break }
-        let some = threads[from..to].to_vec()
+    for near in ranges_of(threads) {
         out.append_move(sql"SELECT thread, address, MAX(sender) AS name, MIN(sent_ms) AS sent_ms
-            FROM messages WHERE thread IN ${sql.list(some)}
+            FROM messages WHERE thread >= ${near.first} AND thread <= ${near.last}
             GROUP BY thread, address ORDER BY thread, sent_ms".query_as<Voice>()?)
-        from = to
     }
-    assert from == threads.len()
+    assert out.len() >= threads.len()
     out
 }
 

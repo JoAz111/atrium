@@ -97,12 +97,13 @@ pub fn refresh(
     let is_kept = s.each.any { m => !m.boxes.any { box => aside.contains(.Some(box)) } }
     let f = sql"SELECT sent_ms, sender, address, subject, preview, category FROM messages
         WHERE id = $last".query_one<Face>()?
+    // Asked for by itself, as `bsqlite` reads a whole table for a change that asks a question.
+    let has_files = sql"SELECT max(has_files) FROM messages WHERE thread = $thread".scalar<bool>()?
     let put = sql"UPDATE threads SET sent_ms = ${f.sent_ms}, sender = ${f.sender},
             address = ${f.address}, subject = ${f.subject}, preview = ${f.preview},
             category = ${f.category}, messages_count = ${s.ids.len()},
             is_unread = $is_unread, is_starred = $is_starred,
-            has_files = (SELECT max(has_files) FROM messages WHERE thread = $thread),
-            is_kept = $is_kept WHERE id = $thread".exec()?
+            has_files = $has_files, is_kept = $is_kept WHERE id = $thread".exec()?
     assert put == 1
     let boxes: Vec<u64> = []
     for m in s.each { for box in m.boxes { if !boxes.contains(box) { boxes.push(box) } } }

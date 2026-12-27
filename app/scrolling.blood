@@ -1,0 +1,62 @@
+/// Where the list is, and what follows from that.
+namespace app.window
+
+/// Older mail is asked for this far before the end of the list, in points.
+priv const OLDER_AHEAD: f32 = 4_000.0
+/// Lines are drawn anew once the list moved by so much. It is far less than what is drawn ahead.
+priv const REDRAW_STEP: f32 = 150.0
+
+/// Moves the list to what is selected, draws other lines when it was scrolled, and asks for older
+/// mail before anybody gets to the end.
+priv fn watch_list(mut desk: app.view.Desk, mut r: ui.app.Runner<ui.app.Main, core.state.Msg>) {
+    let id = app.view.list_id()
+    let .Some(frame) = place_of(mut r, id) else { return }
+    if desk.wants_row { follow(desk.state, mut r, frame) }
+    desk.wants_row = false
+    let top = scroll_top(mut r, id)
+    if (top - desk.list_top).abs() >= REDRAW_STEP || (top == 0.0 && desk.list_top != 0.0) {
+        desk.list_top = top
+        r.invalidate(ui.app.MAIN)
+    }
+    if !desk.state.has_more || !(desk.state.load is .Ready) { return }
+    if top + OLDER_AHEAD >= scroll_end(mut r, frame) {
+        core.state.update(mut desk.state, .ShowOlder)
+        r.wake_now()
+    }
+}
+
+/// Moves the list just so far that all of the selected conversation can be seen.
+priv fn follow(
+    s: core.state.State,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    frame: ui.Rect,
+) {
+    let .Some(thread) = s.selected else { return }
+    let .Some(row) = app.view.row_top(s, thread) else { return }
+    let id = app.view.list_id()
+    // All the way up, so that the day above the first row can be seen too.
+    if row <= app.look.ROW_HEIGHT { return scroll(mut r, id, -LIST_HEIGHT_MAX) }
+    let top = scroll_top(mut r, id)
+    let (above, below) = (top - row, row + app.look.ROW_HEIGHT - top - frame.h)
+    if above > 0.0 { scroll(mut r, id, -above) } else if below > 0.0 { scroll(mut r, id, below) }
+}
+
+/// How far what is at `frame` can be scrolled.
+priv fn scroll_end(mut r: ui.app.Runner<ui.app.Main, core.state.Msg>, frame: ui.Rect) -> f32 {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return 0.0 }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return 0.0 }
+    let (x, y) = (frame.x + frame.w / 2.0, frame.y + frame.h / 2.0)
+    let range = slot.session.scene.scroll_range(x, y)
+    r.restore_slot(at, move slot)
+    if range is .Some(known) { known.most } else { 0.0 }
+}
+
+priv fn scroll_top(mut r: ui.app.Runner<ui.app.Main, core.state.Msg>, id: ui.Id) -> f32 {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return 0.0 }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return 0.0 }
+    let top = slot.session.scene.scroll_of(id)
+    r.restore_slot(at, move slot)
+    top
+}

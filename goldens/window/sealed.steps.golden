@@ -1,0 +1,68 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+rest
+readable Shall we say noon
+    in mail.db-wal
+restart
+wait Lunch on Friday
+readable Shall we say noon
+    nowhere
+readable Lunch on Friday
+    nowhere
+readable jonah@example.com
+    nowhere
+parcel The plan
+wait The plan
+click The plan
+wait plan.pdf
+rest
+click Open plan.pdf
+files
+    shows plan.pdf: the plan
+    keeps 2 here
+readable the plan
+    in plan.pdf
+restart
+wait The plan
+readable the plan
+    nowhere
+readable plan.pdf
+    nowhere
+click The plan
+wait plan.pdf
+click Open plan.pdf
+files
+    shows plan.pdf: the plan
+    keeps 2 here
+pictures
+    1 of 1 pictures
+press escape
+keyless
+restart
+wait The key of your mail was lost, so it is fetched again. Drafts are gone.
+look
+    selected: nothing
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    The key of your mail was lost, so it is fetched again. Drafts are gone.
+    all_done
+    Nothing here
+wait Lunch on Friday
+rest
+readable Lunch on Friday
+    nowhere
+restart
+wait Lunch on Friday
+look
+    selected: The plan
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | The plan | — It's about The plan | attachment | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+damage
+restart
+wait The key of your mail was lost, so it is fetched again. Drafts are gone.
+wait Lunch on Friday

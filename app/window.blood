@@ -15,18 +15,17 @@ priv const LIST_HEIGHT_MAX: f32 = 10_000_000.0
 priv const JUMP_WAIT_MS: i64 = 2_000
 /// What was typed is stored this often.
 priv const SAVE_WAIT_MS: i64 = 500
+/// What leaves the list is out of sight by then.
+priv const LEAVE_WAIT_MS: i64 = 400
 /// The server is asked once the typing stopped for this long.
 priv const SEEK_WAIT_MS: i64 = 250
 
 priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.Msg>) {
-    let has_mail = !(desk.state.access is .SignedOut | .SigningIn)
-    let has_glass = desk.has_glass && desk.state.has_sidebar && has_mail
-    let glass: f32 = if has_glass { app.look.SIDEBAR_WIDTH } else { 0.0 }
     sh.window_with(ui.app.MAIN, "Atrium", ui.app.WindowSpec {
         kind: .Standard {
             initial_size: desk.size,
             min: .Some(ui.app.Size { w: WIDTH_MIN, h: HEIGHT_MIN }),
-            toolbar: .Unified { sidebar_w: glass },
+            toolbar: .Unified { sidebar_w: 0.0 },
             visible: !desk.is_hidden,
         }
         theme: if desk.look.is_dark { .Dark } else { .Light }
@@ -34,6 +33,11 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
     })
     sh.on_change({ info => core.state.Msg.TurnTo { is_in_front: info.focused } })
     if desk.state.is_jumping { sh.every("jump", std.time.millis(JUMP_WAIT_MS), .EndJump) }
+    if !desk.state.leaving.is_empty() {
+        // Another one that leaves starts the clock again.
+        let last = desk.state.leaving[desk.state.leaving.len() - 1].id
+        sh.every("leave$last", std.time.millis(LEAVE_WAIT_MS), .EndLeaving)
+    }
     if desk.state.writing is .Some(w) && w.is_dirty {
         sh.every("save", std.time.millis(SAVE_WAIT_MS), .Write { pen: .Save })
     }
@@ -63,15 +67,18 @@ pub fn turn(
         if desk.state.outbox.is_empty() { break }
     }
     let before = desk.state.selected
+    let was_reading = desk.state.reading.is_some()
     let day_before = shown_day(desk.state)
     let picked_before = if desk.state.search is .Some(h) { h.picked } else { 0 }
     let is_there = r.next(
         mut desk,
         { desk, mut sh => shell(desk, mut sh) },
         { _, desk, mut v => app.view.draw(desk, mut v) },
-        { mut desk, move msg, mut _cmds => core.state.update(mut desk.state, msg) },
+        { mut desk, move msg, mut cmds => react(mut desk, move msg, mut cmds) },
     )
-    if desk.state.selected != before { follow(desk.state, mut r) }
+    // Somebody who comes back from a mail finds the list where that mail is.
+    let is_back = was_reading && desk.state.reading.is_none()
+    if desk.state.selected != before || is_back { desk.wants_row = true }
     if desk.state.search is .Some(h) && h.picked != picked_before {
         let row = app.view.search_row_id(h.picked)
         bring(mut r, app.view.search_list_id(), row, h.picked == 0)
@@ -79,11 +86,38 @@ pub fn turn(
     let day_after = shown_day(desk.state)
     if day_after.is_some() && day_after != day_before { desk.wants_hours = true }
     if is_there {
+        watch_list(mut desk, mut r)
         show_hours(mut desk, mut r)
         show_pages(mut desk, mut r)
         move_focus(mut desk, mut r)
     }
     is_there
+}
+
+/// Lets the state answer, and moves the rows that are pushed or leave.
+priv fn react(
+    mut desk: app.view.Desk,
+    move msg: core.state.Msg,
+    mut cmds: ui.Cmds<core.state.Msg>,
+) {
+    let before = desk.state.swipe
+    let known = [t.id for t in desk.state.leaving]
+    core.state.update(mut desk.state, msg)
+    for t in desk.state.leaving {
+        if known.contains(t.id) { continue }
+        let side = app.view.slide_id(t.id)
+        cmds.animate(side, .X, -desk.size.w, ui.motion.REFLOW)
+    }
+    let after = desk.state.swipe
+    if before is .Some(w) && !desk.state.leaving.any({ t => t.id == w.thread }) {
+        let is_same = if after is .Some(n) { n.thread == w.thread } else { false }
+        if !is_same || (after is .Some(n) && n.is_over && !w.is_over) {
+            cmds.animate(app.view.slide_id(w.thread), .X, 0.0, ui.motion.POP)
+        }
+    }
+    if after is .Some(w) && w.offset() != 0.0 {
+        cmds.animate(app.view.slide_id(w.thread), .X, w.offset(), ui.motion.INSTANT)
+    }
 }
 
 priv fn hang_logos(
@@ -137,14 +171,6 @@ priv fn work(
         }
     }
     has_news
-}
-
-/// Moves the list so that the selected conversation can be seen.
-priv fn follow(s: core.state.State, mut r: ui.app.Runner<ui.app.Main, core.state.Msg>) {
-    let .Some(thread) = s.selected else { return }
-    let shown = s.visible()
-    let is_first = !shown.is_empty() && s.threads[shown[0]].id == thread
-    bring(mut r, app.view.list_id(), app.view.row_id(thread), is_first)
 }
 
 /// Where something is in the window, once it was drawn.

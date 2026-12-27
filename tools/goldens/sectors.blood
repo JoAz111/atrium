@@ -1,0 +1,29 @@
+/// Encrypts like the database does, to compare with what `openssl enc -aes-256-xts` makes of the
+/// same bytes.
+namespace goldens
+
+/// Each line is `key file place text`, and all but the numbers are in hexadecimal. The text is also
+/// decrypted again.
+priv fn describe_sectors(text: str) -> str needs { seal.Chip } {
+    if seal.Chip.is_there() == 0 { return "this system does not encrypt yet\n" }
+    let out = ""
+    for line in text.lines() {
+        let parts = line.split(" ")
+        if parts.len() != 4 { return "four parts belong on a line: $line\n" }
+        let (own, plain) = (bytes_of(parts[0]), bytes_of(parts[3]))
+        if own.len() != 64 || plain.is_empty() { return "no key or no text: $line\n" }
+        let whole: [u8; 64] = [0; 64]
+        let count = std.slice.copy_bytes(mut whole, own)
+        assert count == whole.len
+        let key = seal.SectorKey.new(whole)
+        let (file, at) = (std.num.parse_u64(parts[1]) ?? 0, std.num.parse_u64(parts[2]) ?? 0)
+        let bytes = plain.clone()
+        key.turn(file, at, mut bytes, true)
+        out.push("${std.enc.hex_str(bytes)}\n")
+        key.turn(file, at, mut bytes, false)
+        if bytes != plain { out.push("decrypts to something else\n") }
+    }
+    out
+}
+
+priv fn bytes_of(hex: str) -> Vec<u8> { (try std.enc.hex_decode_vec(hex)).ok() ?? [] }

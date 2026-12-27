@@ -1,0 +1,38 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+business Your invoice is ready
+front
+wait Your invoice is ready
+rest
+look
+    selected: Lunch on Friday
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Acme | Your invoice is ready | — It's about Your invoice is ready | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+picture emblems
+restart
+wait Your invoice is ready
+rest
+look
+    selected: Your invoice is ready
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Acme | Your invoice is ready | — It's about Your invoice is ready | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+click 1 All
+rest
+look
+    selected: Your invoice is ready
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Acme | Your invoice is ready | — It's about Your invoice is ready | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+    S | Shop | Your order | — It's about Your order | 9:00 | star

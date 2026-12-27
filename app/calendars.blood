@@ -9,7 +9,7 @@ priv const COMING_COUNT_MAX: u64 = 2
 
 /// The switch between the two sides of the window.
 priv fn switch_row(mut v: ui.View<core.state.Msg>, look: app.look.Palette, tab: core.state.Tab) {
-    let tray = v.style(ui.Style { radius: 9.0, bg: .Some(look.active.veil(look.sidebar).color()) })
+    let tray = v.style(ui.Style { radius: 9.0, bg: .Some(look.sidebar.under(look.active).color()) })
     v.col("switch", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
         v.row("tray", ui.Box { h: .Fixed(32.0), pad: ui.Insets.all(2.0), style: tray }) { mut v =>
             switch_half(mut v, look, .Mail, "Mail", tab is .Mail, turn(.Leave))
@@ -27,7 +27,7 @@ priv fn switch_half(
     move msg: core.state.Msg,
 ) {
     let rest = if is_on { raised(look).color() } else { ui.Color.clear() }
-    let over = if is_on { rest } else { look.hover.veil(look.sidebar).color() }
+    let over = if is_on { rest } else { look.sidebar.under(look.hover).color() }
     let lit = v.style(ui.Style {
         radius: 7.0,
         bg: .Some(rest),
@@ -101,7 +101,7 @@ priv fn small_month(mut v: ui.View<core.state.Msg>, desk: Desk) {
         let is_lit = p.span is .Week && days[from] == core.day.week_of(p.day, p.first_weekday)
         let band = v.style(ui.Style {
             corners: .Capsule,
-            bg: .Some(if is_lit { look.nav_active.veil(look.sidebar).color() } else {
+            bg: .Some(if is_lit { look.sidebar.under(look.nav_active).color() } else {
                 ui.Color.clear()
             }),
         })
@@ -141,7 +141,7 @@ priv fn small_day(mut v: ui.View<core.state.Msg>, desk: Desk, day: core.day.Minu
         if is_near { look.aside() } else { look.text }
     }
     let rest = if is_today { look.today_ground.color() } else if is_picked {
-        look.nav_active.veil(look.sidebar).color()
+        look.sidebar.under(look.nav_active).color()
     } else { ui.Color.clear() }
     let face = if is_today { app.look.BOLD } else { app.look.REGULAR }
     let style = v.style(ui.Style {
@@ -151,7 +151,7 @@ priv fn small_day(mut v: ui.View<core.state.Msg>, desk: Desk, day: core.day.Minu
         // Without it, two digits have no room beside those of a button.
         pad: ui.Insets.xy(0.0, 6.0),
         bg: .Some(rest),
-        hover_bg: .Some(if is_today { rest } else { look.nav_active.veil(look.sidebar).color() }),
+        hover_bg: .Some(if is_today { rest } else { look.sidebar.under(look.nav_active).color() }),
     })
     v.row("day${date.month}.${date.day}", ui.Box {
         w: .Fixed(SMALL_DAY_WIDTH), h: .Fill, justify: .Center,
@@ -185,7 +185,7 @@ priv fn source_row(
     let lit = v.style(ui.Style {
         radius: 7.0,
         bg: .Some(ui.Color.clear()),
-        hover_bg: .Some(look.hover.veil(look.sidebar).color()),
+        hover_bg: .Some(look.sidebar.under(look.hover).color()),
     })
     v.row("source${source.id}", ui.Box {
         h: .Fixed(30.0), align: .Center, gap: 9.0, pad: spread(8.0, 0.0, 6.0, 0.0), style: lit,
@@ -208,7 +208,7 @@ priv fn coming_row(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.
     let lit = v.style(ui.Style {
         radius: 7.0,
         bg: .Some(ui.Color.clear()),
-        hover_bg: .Some(look.hover.veil(look.sidebar).color()),
+        hover_bg: .Some(look.sidebar.under(look.hover).color()),
     })
     v.row("coming${e.id}", ui.Box {
         h: .Fixed(42.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0), style: lit,

@@ -139,6 +139,7 @@ online
 rest
 asked
     Method.Delete event2_20261223T090000Z 
+    Method.Patch standup if W/"1026" {"subject":"Standups","singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name3"}]}
 restart
 wait Lunch on Friday
 press cmd+2
@@ -166,4 +167,3 @@ look
     15:00 – 16:00
     16:00
 asked
-    Method.Patch standup if W/"1026" {"subject":"Standups","singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name3"}]}

@@ -28,7 +28,7 @@ wait Rent
 picture account-inbox
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
     JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
@@ -65,14 +65,14 @@ wait Lunch on Friday
 server Rent: Label_1
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
 restart
 wait Lunch on Friday
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
 offline
@@ -91,7 +91,7 @@ arrive Are we still on?
 wait Are we still on?
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     MC | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | starred

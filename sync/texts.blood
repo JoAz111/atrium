@@ -1,0 +1,58 @@
+/// The text of mail that nobody has opened yet. It comes in the background, so that opening a mail
+/// does not wait for the network, or works without one.
+namespace sync
+
+/// Of the inbox, the newest conversations. All of a large mailbox would fill the disk.
+priv const TEXTS_COUNT_MAX: u64 = 1_000
+/// Messages that were asked for in vain are remembered up to here, and the oldest forgotten.
+priv const VAIN_COUNT_MAX: u64 = 2_000
+
+/// What is left to fetch. It lives in memory, as the database knows which texts are missing.
+@derive(Eq, Show)
+priv struct Texts {
+    /// The next one comes last.
+    waiting: Vec<sync.store.Textless> = []
+    /// The next time to look which are missing.
+    next_ms: u64 = 0
+    /// Messages that still have no text after the server was asked.
+    vain: Vec<u64> = []
+}
+
+/// Looks for texts to fetch, or fetches the next. Nothing when all are here.
+priv fn choose_text(texts: Texts, now_ms: u64) -> Option<Job> {
+    if !texts.waiting.is_empty() {
+        let next = texts.waiting[texts.waiting.len() - 1]
+        assert next.thread > 0
+        return .Some(.Read(next))
+    }
+    // The clock may have been set back.
+    let is_due = now_ms >= texts.next_ms || texts.next_ms > now_ms + PASS_EVERY_MS
+    if is_due { .Some(.FindTexts) } else { .None }
+}
+
+priv fn find_texts(
+    mut texts: Texts,
+    shelf: core.replay.Shelf,
+    now_ms: u64,
+) needs { sql.Db } fails { sql.Error } {
+    assert texts.waiting.is_empty()
+    texts.next_ms = now_ms + PASS_EVERY_MS
+    let .Some(inbox) = shelf.find(.Inbox) else { return }
+    texts.waiting = [
+        t for t in sync.store.textless(inbox, TEXTS_COUNT_MAX)? if !texts.vain.contains(t.message)
+    ]
+    texts.waiting.reverse()
+    assert texts.waiting.len() <= TEXTS_COUNT_MAX
+}
+
+/// The server was asked for `asked`, with or without success. It is asked again only when there is
+/// something new in that conversation, or when somebody opens it.
+priv fn cross_off(mut texts: Texts, asked: sync.store.Textless) {
+    assert asked.message > 0
+    texts.waiting.retain { t => t.thread != asked.thread }
+    texts.vain.retain { m => m != asked.message }
+    texts.vain.push(asked.message)
+    let extra_count = texts.vain.len().saturating_sub(VAIN_COUNT_MAX)
+    texts.vain = [texts.vain[i] for i in extra_count..texts.vain.len()]
+    assert texts.vain.len() <= VAIN_COUNT_MAX
+}

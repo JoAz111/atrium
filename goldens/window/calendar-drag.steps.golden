@@ -215,8 +215,7 @@ look
     Call with Priya | Dentist
     16:00 – 17:00
 pull 0 -68 Client review
-drop
-tap
+drop twice
 picture calendar-move-guests
 click Cancel
 click Client review

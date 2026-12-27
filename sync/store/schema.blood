@@ -331,7 +331,17 @@ CREATE TABLE wishes (
 );
 "
 
-priv const MIGRATIONS: [sql.Migration; 7] = [
+/// The emblems of companies, whoever has mail of them.
+priv const EIGHTH: str = "
+CREATE TABLE emblems (
+    domain TEXT PRIMARY KEY,
+    -- Empty when the company has none.
+    image BLOB NOT NULL,
+    asked_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+"
+
+priv const MIGRATIONS: [sql.Migration; 8] = [
     sql.Migration { version: 1, name: "mail", up: FIRST },
     sql.Migration { version: 2, name: "writing", up: SECOND },
     sql.Migration { version: 3, name: "files", up: THIRD },
@@ -339,6 +349,7 @@ priv const MIGRATIONS: [sql.Migration; 7] = [
     sql.Migration { version: 5, name: "news", up: FIFTH },
     sql.Migration { version: 6, name: "calendar", up: SIXTH },
     sql.Migration { version: 7, name: "wishes", up: SEVENTH },
+    sql.Migration { version: 8, name: "emblems", up: EIGHTH },
 ]
 
 /// The id of a row that was just added.

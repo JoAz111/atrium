@@ -1,10 +1,11 @@
-/// Runs the window beside the two threads that serve it, on one database.
+/// Runs the window beside the threads that serve it, on one database.
 namespace app
 
 /// What the app uses of this computer.
 priv bundle Computer = {
     app.platform.Rope,
     preview.Panel,
+    seal.Chip,
     stay.App,
     consent.Browser,
     page.Engine,
@@ -25,56 +26,73 @@ priv const READERS_COUNT: u64 = 2
 priv const BUSY_MS: u64 = 10_000
 
 /// Returns the exit status.
-priv fn live(o: Options) -> u8 needs { Computer } {
+priv fn start(o: Options) -> u8 needs { Computer } {
     let .Some(folder) = app.platform.folder() else {
-        std.sys.Stdio.eprintln("atrium: this system does not say where files of an app go")
-        return 1
+        return refuse("This system does not say where files of an app go.")
     }
-    if !app.platform.open_folder(folder) {
-        std.sys.Stdio.eprintln("atrium: cannot make the folder $folder")
-        return 1
+    if !app.platform.open_folder(folder) { return refuse("It cannot make the folder $folder.") }
+    if !app.platform.clear_scratch(folder) {
+        return refuse("A part of a mail that was sent is still in $folder, and cannot be removed.")
     }
     let path = std.path.join(folder, "mail.db")
     try {
-        provide { sql.sqlite.Open(path, readers: READERS_COUNT, busy_ms: BUSY_MS) } {
-            // What was decided has to survive a power cut, and not only a crash.
-            sql.sqlite.Sqlite.pragma_exec("synchronous = FULL")?
-            sync.store.prepare()?
-            let downloads = app.platform.downloads() ?? folder
-            let cache = std.path.join(folder, "files")
-            together(o, folder, app.live.Folders { cache, downloads })
+        let ready = provide { app.platform.Lock.System, app.platform.Vault.System } {
+            app.safe.open(path)?
+        }
+        let database = ready.database()
+        provide { app.safe.Sealed(path, database) } {
+            provide { sql.sqlite.Open(path, readers: READERS_COUNT, busy_ms: BUSY_MS) } {
+                // What was decided has to survive a power cut, and not only a crash.
+                sql.sqlite.Sqlite.pragma_exec("synchronous = FULL")?
+                sync.store.prepare()?
+                together(o, folder, ready)
+            }
         }
     } catch {
-        e => {
-            std.sys.Stdio.eprintln("atrium: cannot open $path: $e")
-            1
-        }
+        // What our own part of it refuses comes with a reason in the place of a path.
+        std.sys.IoError { path: at, .. } => refuse("It cannot open its mail: $at.")
+        std.os.Errno { .. } => refuse("This system gives no random numbers.")
+        e => refuse("It cannot open its mail in $path: $e")
     }
+}
+
+/// Says why there is no window.
+priv fn refuse(why: str) -> u8 needs { stay.App, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("atrium: $why")
+    let _ = stay.App.admit(std.bytes.of_str("Atrium cannot start"), std.bytes.of_str(why))
+    1
 }
 
 priv fn together(
     o: Options,
     folder: str,
-    move folders: app.live.Folders,
+    ready: app.safe.Ready,
 ) -> u8 needs { Computer, sql.Db } {
-    let ways = app.live.Ways.open(folders)
+    let ways = app.live.Ways.open(app.live.Folders {
+        cache: std.path.join(folder, "files"),
+        opened: std.path.join(folder, "opened"),
+        downloads: app.platform.downloads() ?? folder,
+        key: ready.key.clone(),
+    })
     defer ways.close()
     let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
     defer { let _ = Mutex.into_inner(move attempt) }
-    beside(o, folder, ways, attempt)
+    beside(o, folder, ways, ready.note, attempt)
 }
 
-/// The window on this thread, and the two others beside it.
+/// The window on this thread, and the others beside it.
 priv fn beside(
     o: Options,
     folder: str,
     ways: app.live.Ways,
+    note: str,
     attempt: Mutex<Option<app.live.Try>>,
 ) -> u8 needs { Computer, sql.Db } {
     let client = std.sys.Env.var_non_empty("ATRIUM_CLIENT_ID") ?? ""
     provide {
         app.platform.Asking.System,
         app.platform.Clipboard.System,
+        app.platform.Emblems.Curl(folder.clone()),
         app.platform.Files.System,
         app.platform.Vault.System,
         app.platform.Zone.System,
@@ -82,12 +100,14 @@ priv fn beside(
         wire.Keys.Signed(ways.book),
     } {
         scope {
-            let desk = fork { app.live.attend(ways, client) }
+            let desk = fork { app.live.attend(ways, client, note) }
             let pump = fork { app.live.pump(ways.nudges, ways.orders) }
+            let emblems = fork { app.live.collect_emblems(ways) }
             let code = provide { app.Outside.Live(ways, attempt) } { show(o) }
             // Closed first, so that nobody waits for a window that is gone.
             ways.shut_desk()
             desk.join_ok()
+            emblems.join_ok()
             ways.shut_pump()
             pump.join_ok()
             code

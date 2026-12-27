@@ -9,6 +9,13 @@ pub fn reading_id(visit: u64) -> ui.Id {
     ui.key("root").child("all").child("main").child("thread").child("page$visit")
 }
 
+pub fn main_id() -> ui.Id { ui.key("root").child("all").child("main") }
+
+/// How wide the text of a mail is in a window part of this width.
+pub fn reading_width(width: f32) -> f32 {
+    std.num.min(width - 48.0, app.look.READING_WIDTH_MAX)
+}
+
 /// The subject remains in place while waiting and when a conversation cannot be opened.
 priv fn thread_page(
     mut v: ui.View<core.state.Msg>,
@@ -18,7 +25,7 @@ priv fn thread_page(
     width: f32,
 ) {
     let look = desk.look
-    let inner = std.num.min(width - 48.0, app.look.READING_WIDTH_MAX)
+    let inner = reading_width(width)
     let side = (width - inner) / 2.0
     v.col("thread", ui.Box { w: .Fixed(width), h: .Fill }) { mut v =>
         thread_bar(mut v, desk, thread)

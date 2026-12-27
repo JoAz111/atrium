@@ -10,7 +10,7 @@ pub fn unreachable(service: core.state.Service) -> str {
 /// What comes back from outside.
 pub enum Parcel {
     News(core.state.News)
-    /// The picture of a sender, four bytes for each pixel.
+    /// The picture of a sender, or of everyone at a domain. Four bytes for each pixel.
     Picture { address: str, width: u64, height: u64, pixels: Vec<u8> }
 }
 

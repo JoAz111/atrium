@@ -72,7 +72,7 @@ answer 4
 wait Wave 12
 look
     selected: Wave 12
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     JH | Hill, Jonah | Wave 12 | — It's about Wave 12 | 12:00 | star
     MC | Maya Chen | Wave 11 | — It's about Wave 11 | 12:00 | star
@@ -103,9 +103,9 @@ type noon
 press enter
 wait Shall we say noon?
 look
-    selected: Wave 1
+    selected: Wave 11
     left | Inbox | star | archive | unread | trash | reply
-    Wave 1
+    Wave 11
     Maya Chen | maya@example.com
     MC | 20 Dec at 12:00
     to Ada Example
@@ -114,4 +114,4 @@ look
 restart
 wait Wave 11
 alerts
-    on the icon: 8
+    on the icon: 7

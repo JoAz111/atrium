@@ -26,12 +26,13 @@ priv fn nav_row(
     move msg: core.state.Msg,
     body: |mut ui.View<core.state.Msg>| -> (),
 ) {
-    let rest = if is_active { look.nav_active.veil(look.sidebar).color() } else { ui.Color.clear() }
+    let rest = ui.Color.clear()
+    if is_active { rest = look.sidebar.under(look.nav_active).color() }
     let over = if is_active { look.nav_active } else { look.hover }
     let lit = v.style(ui.Style {
         radius: 8.0,
         bg: .Some(rest),
-        hover_bg: .Some(over.veil(look.sidebar).color()),
+        hover_bg: .Some(look.sidebar.under(over).color()),
         inherit_hover: true,
     })
     v.stack(key, ui.Box { h: .Fixed(NAV_HEIGHT) }) { mut v =>
@@ -115,9 +116,9 @@ priv fn heading(mut v: ui.View<core.state.Msg>, look: app.look.Palette, text: st
 
 priv fn sidebar(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let look = desk.look
-    let ground = if desk.has_glass { v.style(ui.Style { vibrancy: true }) } else {
-        v.style(ui.Style { bg: .Some(look.sidebar.color()) })
-    }
+    // Solid, although macOS could let the desktop through. The window mixes light and the system
+    // mixes shades, so on glass every round or slanted edge got a bright rim.
+    let ground = v.style(ui.Style { bg: .Some(look.sidebar.color()) })
     let width = app.look.SIDEBAR_WIDTH
     v.col("side", ui.Box { w: .Fixed(width), h: .Fill, style: ground }) { mut v =>
         v.spacer("lights", .Fill, .Fixed(app.look.LIGHTS_HEIGHT))
@@ -184,8 +185,8 @@ priv fn small_button(
         font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
         color: .Some(color.color()),
         radius: 6.5,
-        bg: .Some(look.nav_active.veil(look.sidebar).color()),
-        hover_bg: .Some(look.active.veil(look.sidebar).color()),
+        bg: .Some(look.sidebar.under(look.nav_active).color()),
+        hover_bg: .Some(look.sidebar.under(look.active).color()),
     })
     let width = v.measure_text(text, face) + 24.0
     v.button_box(text, text, .Fixed(width), .Fixed(26.0), style, msg)

@@ -1,0 +1,72 @@
+/// The computer of a sender, which only this one can reach. Newsletters fetch pictures from there,
+/// and each time that tells the sender that somebody reads. So it writes down who asked.
+namespace scenarios
+
+/// Smaller than a mail that somebody designed gets. All of these are ways to name a picture.
+priv const NEWSLETTER: str = r#"<link rel=preconnect href="HOST/early"><style>
+.a { background: url(HOST/sheet); height: 20px }</style>
+<table width=100% bgcolor=#f4f4f4><tr><td align=center><table width=600 bgcolor=#ffffff
+background="HOST/table"><tr><td style="padding:24px;background-image:url(HOST/cell)">
+<h1 style="font-family:Georgia;color:#223">Everything is new</h1>
+<img src="HOST/open.gif?who=ada" width=1 height=1><img srcset="HOST/large 2x, HOST/large 1x">
+<div class=a></div></td></tr></table></td></tr></table>"#
+
+/// Nothing more comes after this long.
+priv const QUIET_MS: u64 = 700
+priv const REQUEST_BYTES_MAX: u64 = 8_192
+priv const ANSWER: str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+priv fn open_sender() -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(
+        std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 64 },
+    )?
+    errdefer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    listener
+}
+
+priv fn newsletter(
+    sender: std.os.Fd,
+    subject: str,
+) -> pretend.Note needs { std.sys.Net } fails { std.sys.IoError } {
+    let port = std.sys.Net.local_port(sender)?
+    assert port > 0
+    let html = NEWSLETTER.replace("HOST", "http://127.0.0.1:$port")
+    let from = "Shop <news@shop.example>"
+    let seed = Seed { subject: subject.clone(), from, html, ..SEEDS[0].clone() }
+    note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS)
+}
+
+/// Says what the sender was asked for, once at least `count` came and then nothing more. Also says
+/// how many mails the web engine has, since nothing is asked for one that it does not have.
+priv fn heard(mut stage: Stage, sender: std.os.Fd, count: u64) -> str needs {
+    app.Outside, page.Engine, std.sys.Clock, std.sys.Net, ui.WindowHost
+} {
+    let asked: Vec<str> = []
+    let since_ns = std.sys.Clock.now()
+    let _ = wait(mut stage, { mut _s =>
+        if take_request(sender) is .Some(what) {
+            if !asked.contains(what) { asked.push(what) }
+            since_ns = std.sys.Clock.now()
+        }
+        asked.len() >= count && std.sys.Clock.now() - since_ns > QUIET_MS * 1_000_000
+    })
+    asked.sort()
+    let what = if asked.is_empty() { "nothing" } else { std.text.join(asked, " ") }
+    "    ${stage.desk.pages.len()} in the web engine, and its sender heard: $what\n"
+}
+
+/// What one connection asked for. One that says nothing tells the sender just as much.
+priv fn take_request(sender: std.os.Fd) -> Option<str> needs { std.sys.Net } {
+    let .Ok(line) = (try std.sys.Net.accept(sender)) else { return .None }
+    defer std.sys.Net.close_quiet(move line)
+    let bytes = std.bytes.Bytes.new()
+    let is_read = (try {
+        std.sys.Net.set_nonblocking(line, false)?
+        let _ = std.sys.Net.recv_upto(line, mut bytes, REQUEST_BYTES_MAX)?
+        std.sys.Net.send(line, std.bytes.of_str(ANSWER))?
+    }).is_ok()
+    let words = std.bytes.Bytes.into_str_lossy(move bytes).split(" ")
+    if !is_read || words.len() < 2 { return .Some("a connection") }
+    .Some(words[1].clone())
+}

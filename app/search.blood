@@ -216,8 +216,8 @@ priv fn search_button(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
         radius: 8.0,
         border_w: 0.5,
         border: .Some(look.line.color()),
-        bg: .Some(look.active.veil(look.sidebar).color()),
-        hover_bg: .Some(look.nav_active.veil(look.sidebar).color()),
+        bg: .Some(look.sidebar.under(look.active).color()),
+        hover_bg: .Some(look.sidebar.under(look.nav_active).color()),
     })
     v.col("find", ui.Box { pad: ui.Insets.xy(12.0, 11.0) }) { mut v =>
         v.row("lit", ui.Box {

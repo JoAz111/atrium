@@ -293,7 +293,7 @@ priv fn open_found(mut s: State, thread: core.mail.Thread) {
     s.visit += 1
     s.reading = .Some(Reading { thread: thread.id })
     welcome(mut s, thread)
-    send(mut s, .LoadThread { thread: thread.id, visit: s.visit })
+    send(mut s, .LoadThread { thread: thread.id, visit: s.visit, is_here: false })
     assert s.guest == .Some(thread.id)
 }
 

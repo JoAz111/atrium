@@ -8,7 +8,9 @@
 ///     pull 0 68 Lunch     takes hold of it, and moves that far to the right and down
 ///     pull 0 68 at 300 400   or of what is at this point of the window
 ///     drop                lets go of it
-///     tap                 clicks where the pointer let go
+///     drop twice          and clicks there again right after
+///     push -90 Stripe     two fingers on a trackpad move the row that says so to the left
+///     lift                and leave it
 ///     type TEXT       into the field that has the keyboard
 ///     look            writes down what can be seen beside the sidebar
 ///     look side       writes down the sidebar
@@ -22,8 +24,8 @@
 ///     mail press cmd+b   any other key
 ///     close           cmd+w, as a keyboard sends it, and writes down what became of the app
 ///
-/// A script that starts with `account` has a real account at a pretended Google. See
-/// `account.blood`.
+/// A script that starts with `account`, or with `real` and then that, has a real account at a
+/// pretended Google. See `account.blood`.
 namespace scenarios
 
 /// A script that asks for something that is not there, or a picture that changed.
@@ -118,14 +120,18 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
         } else if !pull(mut stage, path, step)? {
             act(mut stage, path, step)?
         }
-        settle(mut stage)
+        come_to_rest(mut stage)
     }
     out
 }
 
+priv fn is_with_account(script: str) -> bool {
+    script.starts_with("account\n") || script.starts_with("real\naccount\n")
+}
+
 /// These say what the window is like, before anything happens in it.
 priv fn is_setting(step: str) -> bool {
-    step == "dark" || step == "real" || step == "small"
+    step == "dark" || step == "real" || step == "small" || step == "unsealed"
 }
 
 /// `small` is as small as a window gets.

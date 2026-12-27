@@ -4,6 +4,8 @@ namespace core.state
 pub fn update(mut s: State, move msg: Msg) {
     assert s.is_sound()
     s.is_jumping = msg is .StartJump
+    // Whoever does something else has let go of the row.
+    if !(msg is .Swipe { .. } | .EndLeaving) { s.swipe = .None }
     match move msg {
         .Step { is_down } => step(mut s, is_down)
         .Scroll { is_down } => if s.reading.is_some() { send(mut s, .Scroll { is_down }) }
@@ -15,14 +17,16 @@ pub fn update(mut s: State, move msg: Msg) {
             if current is .Some(id) { act(mut s, id, action) }
         }
         .ActOn { thread, action } => act(mut s, thread, action)
+        .Swipe { thread, by, at_ms } => swipe(mut s, thread, by, at_ms)
+        .EndLeaving => s.leaving = []
         // Every message ends a jump, this one by itself.
         .StartJump | .EndJump => {}
         .ToggleSidebar => s.has_sidebar = !s.has_sidebar
         .ShowMailbox { mailbox } => show(mut s, .Mailbox { mailbox })
         .ShowLabel { label } => show(mut s, .Label { label })
-        .PickCategory { category } => pick(mut s, category)
-        .CycleCategory { is_forward } => if s.has_tabs() && s.reading.is_none() {
-            let next = neighbor(s.category, is_forward)
+        .PickFilter { filter } => pick(mut s, filter)
+        .CycleFilter { is_forward } => if s.has_tabs() && s.reading.is_none() {
+            let next = neighbor(s.filter, is_forward)
             pick(mut s, next)
         }
         .Unfold { message } => unfold(mut s, message)
@@ -49,17 +53,16 @@ pub fn update(mut s: State, move msg: Msg) {
         .Plan { turn: step } => turn(mut s, move step)
         .TurnTo { is_in_front } => turn_to(mut s, is_in_front)
     }
-    settle_guest(mut s)
-    settle_badge(mut s)
-    settle_draft(mut s)
-    settle_fetching(mut s)
-    assert s.is_sound()
+    settle(mut s)
 }
+
+priv const OLDER_AHEAD_COUNT: u64 = 50
 
 priv fn show_older(mut s: State) {
     if !s.has_more || s.load is .Waiting { return }
-    let count = s.count_max + core.mail.THREADS_PAGE_COUNT
-    if count > core.mail.THREADS_COUNT_MAX { return }
+    if s.count_max == core.mail.THREADS_COUNT_MAX { return }
+    // Twice as many each time, so that even the end of a large mailbox is a few steps away.
+    let count = std.num.min(s.count_max * 2, core.mail.THREADS_COUNT_MAX)
     s.count_max = count
     s.load = .Waiting
     ask_mail(mut s)
@@ -84,7 +87,10 @@ priv fn step(mut s: State, is_down: bool) {
         .Some(i) => if is_down { std.num.min(i + 1, shown.len() - 1) } else { i.saturating_sub(1) }
     }
     assert next < shown.len()
+    // Older ones come before somebody gets to the end, also with a mail open.
+    if next + OLDER_AHEAD_COUNT >= shown.len() { show_older(mut s) }
     let id = s.threads[shown[next]].id
+    s.is_going_up = !is_down
     if s.selected == .Some(id) { return }
     s.selected = .Some(id)
     if s.reading.is_some() { open(mut s, id) }
@@ -110,7 +116,8 @@ priv fn open(mut s: State, thread: u64) {
     assert s.visit < std.u64.MAX
     s.visit += 1
     s.reading = .Some(Reading { thread })
-    send(mut s, .LoadThread { thread, visit: s.visit })
+    let is_here = show_ready(mut s, thread)
+    send(mut s, .LoadThread { thread, visit: s.visit, is_here })
     assert s.reading.is_some()
     assert !is_shown || s.selected == .Some(thread)
     // An answer to visit 0 would be taken for one that nobody asked for.
@@ -173,6 +180,8 @@ priv fn move_to(mut s: State, at: u64, place: core.mail.Place) {
     assert at < s.threads.len()
     let thread = s.threads[at].id
     let was_at = place_of_selected(s, s.visible())
+    let was_shown = s.reading.is_none() && s.shows(s.threads[at])
+    let before = s.threads[at].clone()
     let was_selected = s.selected == .Some(thread)
     if s.threads[at].place is .Inbox && s.threads[at].is_unread {
         s.unread_count = s.unread_count.saturating_sub(1)
@@ -181,6 +190,7 @@ priv fn move_to(mut s: State, at: u64, place: core.mail.Place) {
     s.threads[at].place = place
     if s.reading is .Some(r) && r.thread == thread { s.reading = .None }
     if s.reading is .Some(r) { assert r.thread != thread }
+    if was_shown && !s.shows(s.threads[at]) { wave(mut s, before) }
     if !was_selected || s.shows(s.threads[at]) { return }
     let shown = s.visible()
     s.selected = if shown.is_empty() { .None } else {
@@ -199,17 +209,18 @@ priv fn show(mut s: State, source: Source) {
     assert s.reading.is_none()
 }
 
-priv fn pick(mut s: State, category: core.mail.Category) {
+priv fn pick(mut s: State, filter: core.mail.Filter) {
     s.reading = .None
-    if s.category == category { return }
-    s.category = category
+    if s.filter == filter { return }
+    s.filter = filter
     start_list(mut s)
-    assert s.category == category
+    assert s.filter == filter
     assert s.reading.is_none()
 }
 
 /// Shows what is known of the list already, and asks for the rest.
 priv fn start_list(mut s: State) {
+    s.leaving = []
     s.count_max = core.mail.THREADS_PAGE_COUNT
     s.has_more = false
     select_first(mut s)
@@ -226,15 +237,15 @@ priv fn select_first(mut s: State) {
     assert s.selected.is_some() || shown.is_empty()
 }
 
-/// The tab beside `category`. After the last one comes the first.
-priv fn neighbor(category: core.mail.Category, is_forward: bool) -> core.mail.Category {
-    let count = core.mail.CATEGORIES.len()
+/// The tab beside `filter`. After the last one comes the first.
+priv fn neighbor(filter: core.mail.Filter, is_forward: bool) -> core.mail.Filter {
+    let count = core.mail.FILTERS.len()
     let at: u64 = 0
-    for i in 0..count { if core.mail.CATEGORIES[i].0 == category { at = i } }
+    for i in 0..count { if core.mail.FILTERS[i].0 == filter { at = i } }
     let next = (at + if is_forward { 1 } else { count - 1 }) % count
     assert next < count
     assert next != at
-    core.mail.CATEGORIES[next].0
+    core.mail.FILTERS[next].0
 }
 
 priv fn unfold(mut s: State, message: u64) {
@@ -270,7 +281,7 @@ pub fn receive(mut s: State, move news: News) {
     assert s.is_sound()
     match move news {
         .Mail(mail) => {
-            let is_wanted = mail.source == s.source && mail.category == s.category
+            let is_wanted = mail.source == s.source && mail.filter == s.filter
             // One that does not know the last decision would show it undone for a moment.
             if is_wanted && mail.deed_number == s.deed_number { take_mail(mut s, move mail) }
         }
@@ -292,6 +303,7 @@ pub fn receive(mut s: State, move news: News) {
             // What is there already is better than nothing.
             if !(r.load is .Ready) { s.reading = .Some(Reading { load: .Failed, ..r.clone() }) }
         }
+        .Ready { thread, messages } => take_ready(mut s, thread, messages)
         .Draft { draft } => {
             s.is_opening = false
             open_draft(mut s, draft)
@@ -311,10 +323,16 @@ pub fn receive(mut s: State, move news: News) {
         .Event(details) => take_details(mut s, details)
         .Called { thread } => answer_call(mut s, thread)
     }
+    settle(mut s)
+}
+
+/// What follows from a change, whatever it was.
+priv fn settle(mut s: State) {
     settle_guest(mut s)
     settle_badge(mut s)
     settle_draft(mut s)
     settle_fetching(mut s)
+    look_ahead(mut s)
     assert s.is_sound()
 }
 
@@ -346,7 +364,7 @@ priv fn take_mail(mut s: State, move mail: Mail) {
         welcome(mut s, if is_newer { guest ?? old } else { old })
     }
     if s.reading is .Some(r) && r.load is .Ready && open_count(s) != count_before {
-        send(mut s, .LoadThread { thread: r.thread, visit: s.visit })
+        send(mut s, .LoadThread { thread: r.thread, visit: s.visit, is_here: false })
     }
     assert s.selected.is_some() || s.visible().is_empty()
     assert s.threads.len() <= core.mail.THREADS_COUNT_MAX

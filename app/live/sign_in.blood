@@ -211,7 +211,7 @@ priv fn keep_key(ways: Ways) needs { app.platform.Vault } {
         if std.mem.replace(mut b.is_newer, false) { b.grant.clone() } else { Option<Grant>.None }
     }
     let .Some(grant) = newer else { return }
-    let is_kept = app.platform.Vault.save(std.json.encode(grant))
+    let is_kept = app.platform.Vault.save(.SignIn, std.json.encode(grant))
     // The next one gets another chance, and until then the old key still works.
     assert is_kept || !grant.refresh.is_empty()
 }

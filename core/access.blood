@@ -100,7 +100,7 @@ priv fn sign_out(mut s: State, client: str, why: str) {
     s.labels = []
     s.unread_count = 0
     s.source = .Mailbox { mailbox: .Inbox }
-    s.category = .Priority
+    s.filter = .Only { category: .Priority }
     s.load = .Waiting
     s.tab = .Mail
     s.plan = Plan { day: core.day.midnight(s.now), first_weekday: s.plan.first_weekday }

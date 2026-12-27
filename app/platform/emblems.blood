@@ -1,0 +1,64 @@
+/// Where the emblems of companies come from: the service of Google that browsers ask too. It learns
+/// the name of the company, and neither the mail nor who reads it.
+namespace app.platform
+
+@derive(Eq, Show)
+pub enum Drawing {
+    /// A PNG, or whatever else the server calls a picture.
+    Found { data: Vec<u8> }
+    Missing
+    Unreachable
+}
+
+pub service Emblems {
+    /// One answer for each domain, in the same order.
+    fn fetch(domains: Vec<str>) -> Vec<Drawing>
+}
+
+/// As many as are asked for at once.
+pub const EMBLEMS_COUNT_MAX: u64 = 8
+priv const EMBLEM_BYTES_MAX: u64 = 400_000
+priv const EMBLEM_SIDE: u64 = 128
+/// Nobody waits for one, but whoever closes the app waits for this.
+priv const EMBLEM_WAIT_S_MAX: u64 = 4
+priv const EMBLEMS: str = "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON"
+
+/// `scratch` is a folder of this user alone, as `curl` gives pictures to files only.
+pub layer Emblems.Curl(scratch: str): Emblems needs { std.sys.Fs, std.sys.Process } {
+    fn fetch(domains: Vec<str>) -> Vec<Drawing> {
+        assert domains.len() <= EMBLEMS_COUNT_MAX
+        let wishes = ""
+        for i in 0..domains.len() {
+            let url = "$EMBLEMS&fallback_opts=TYPE,SIZE,URL&size=$EMBLEM_SIDE&url=https://"
+            if i > 0 { wishes.push("next\n") }
+            wishes.push("silent\ngloboff\nproto = \"=https\"\nmax-time = $EMBLEM_WAIT_S_MAX\n")
+            wishes.push("max-filesize = $EMBLEM_BYTES_MAX\nurl = ${quoted("$url${domains[i]}")}\n")
+            wishes.push("output = ${quoted(emblem_part(scratch, i))}\n")
+            wishes.push("write-out = \"%{http_code}\\n\"\n")
+        }
+        let told = ask_program(command("curl", ["--disable", "--config", "-"]), wishes)
+        let codes = if told is .Some(t) { t.text.lines() } else { [] }
+        [
+            drawing(emblem_part(scratch, i), if i < codes.len() { codes[i] } else { "" })
+            for i in 0..domains.len()
+        ]
+    }
+}
+
+priv fn emblem_part(scratch: str, index: u64) -> str {
+    assert index < EMBLEMS_COUNT_MAX
+    std.path.join(scratch, "emblem$index.part")
+}
+
+/// Takes in what `curl` left at `path`, and leaves nothing there.
+priv fn drawing(path: str, code: str) -> Drawing needs { std.sys.Fs } {
+    let data = (try std.sys.Fs.read(path)).ok()
+    let is_gone = (try std.sys.Fs.remove(path)).is_ok()
+    if code == "404" { return .Missing }
+    if code != "200" { return .Unreachable }
+    // One that stays could be taken for the next answer.
+    if !is_gone { return .Unreachable }
+    let .Some(found) = data else { return .Unreachable }
+    if found.is_empty() || found.len() > EMBLEM_BYTES_MAX { return .Missing }
+    .Found { data: found }
+}

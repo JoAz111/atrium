@@ -21,6 +21,10 @@ priv enum Job {
     Pull { stream: u64 }
     Fetch { wanted: Vec<sync.store.Wanted> }
     EndPass { started_ms: u64 }
+    /// Looks which texts are missing.
+    FindTexts
+    /// Fetches the text of a conversation before anybody opens it.
+    Read(sync.store.Textless)
     Calendar(CalendarJob)
 }
 
@@ -37,7 +41,8 @@ priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
         .StartPass => (t.boxes_cost, .Background)
         .Pull { .. } => (t.pull_cost, .Background)
         .Fetch { wanted } => (t.fetch_cost * wanted.len(), .Background)
-        .EndPass { .. } => (0, .Background)
+        .EndPass { .. } | .FindTexts => (0, .Background)
+        .Read(_) => (t.conversation_cost, .Background)
         .Calendar(.Visit { .. }) => (0, .Reader)
         .Calendar(_) => (t.calendar_cost, .Background)
     }

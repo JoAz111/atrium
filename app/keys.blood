@@ -57,8 +57,8 @@ priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
     v.key(.Enter, ui.Mods {}, .OpenSelected)
     v.key(.Down, ui.Mods {}, .Step { is_down: true })
     v.key(.Up, ui.Mods {}, .Step { is_down: false })
-    v.key(.Tab, ui.Mods {}, .CycleCategory { is_forward: true })
-    v.key(.Tab, ui.Mods { shift: true }, .CycleCategory { is_forward: false })
+    v.key(.Tab, ui.Mods {}, .CycleFilter { is_forward: true })
+    v.key(.Tab, ui.Mods { shift: true }, .CycleFilter { is_forward: false })
 }
 
 priv const SPAN_KEYS: [(u32, core.calendar.Span); 4] = [

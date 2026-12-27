@@ -65,7 +65,7 @@ look
 press escape
 look
     selected: Lunch on Friday
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     MC | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
     MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
@@ -98,19 +98,20 @@ press cmd+k
 type NOON
 wait The server did not answer. This is the mail on this computer.
 look
-    picked: row 1 of 1
+    picked: row 1 of 2
     search | NOON | clear
     The server did not answer. This is the mail on this computer.
     Mail
+    MC | Maya Chen | Are we still on? | 12:00
     MC | Maya Chen | Lunch on Friday | 11:00
 press enter
 wait Shall we say noon?
 look
-    selected: Lunch on Friday
+    selected: Are we still on?
     left | Inbox | star | archive | unread | trash | reply
-    Lunch on Friday
+    Are we still on?
     Maya Chen | maya@example.com
-    MC | 20 Dec at 11:00
+    MC | 20 Dec at 12:00
     to Ada Example
     Shall we say noon?
     reply | Reply | reply_all | Reply All | forward | Forward

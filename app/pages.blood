@@ -11,6 +11,9 @@ pub struct Page {
     pub size: u64 = 0
 }
 
+/// A conversation has no more messages, and a few mails wait to be opened.
+pub const PAGES_COUNT_MAX: u64 = core.mail.MESSAGES_COUNT_MAX + 8
+
 /// Until its height is known, a mail takes up this much.
 priv const PAGE_HEIGHT_FIRST: f32 = 360.0
 
@@ -37,7 +40,13 @@ namespace app.window
 /// Longer addresses are not followed.
 priv const ADDRESS_BYTES_MAX: u64 = 8_192
 
+/// Mails that wait to be opened, at most. Each has a web view, and those take 40 MB and more.
+priv const PARKED_COUNT_MAX: u64 = 5
+/// How much is above a mail in its conversation, more or less. What it covers is painted ahead.
+priv const PARKED_TOP: f32 = 150.0
+
 /// Puts the web views where the window has just left room for them, and takes in what they say.
+/// Those of mails that may be opened next wait out of sight.
 priv fn show_pages(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
@@ -45,47 +54,128 @@ priv fn show_pages(
     if !desk.has_pages { return }
     let places = places_of(mut r)
     let host = r.window_handle(ui.app.MAIN)
+    let likely = [key for key in likely_pages(desk.state) if !places.any({ p => p.slot_id == key })]
     for old in desk.pages {
-        if !places.any({ p => p.slot_id == old.key }) { page.Engine.close(old.key.to_u64()) }
+        let is_wanted = places.any({ p => p.slot_id == old.key }) || likely.contains(old.key)
+        if !is_wanted { page.Engine.close(old.key.to_u64()) }
     }
     let kept: Vec<app.view.Page> = []
     let has_changed = false
     for p in places {
-        let key = p.slot_id.to_u64()
-        let size = design_size(desk.state, p.slot_id)
         let known = desk.pages.find { old => old.key == p.slot_id }
-        let is_old = if known is .Some(old) { old.size != size } else { false }
-        if is_old { page.Engine.close(key) }
-        if (known.is_none() || is_old) && !open_view(desk, host, p.slot_id) { continue }
+        let .Some(now) = open_or_keep(desk, host, p.slot_id, known, false) else { continue }
         let seen = if !p.visible { ui.Rect.zero() } else if ui.engine.is_no_clip(p.clip) {
             p.rect
         } else { p.clip }
-        let at = p.rect
+        let (key, at) = (p.slot_id.to_u64(), p.rect)
         page.Engine.place(key, [at.x, at.y, at.w, at.h, seen.x, seen.y, seen.w, seen.h])
         let height_before: u32 = if known is .Some(old) { old.height } else { 0 }
-        // Until it was measured again, it is as tall as it was.
-        let measured = page.Engine.height(key)
-        let height = if measured == 0 { height_before } else { measured }
-        if height != height_before { has_changed = true }
-        kept.push(app.view.Page { key: p.slot_id, height, size })
+        if now.height != height_before { has_changed = true }
+        kept.push(now)
     }
+    if park(mut desk, mut r, host, likely, mut kept) { r.wake_now() }
     desk.pages = kept
     follow_links(mut desk, mut r)
     if hear_editor(mut desk) { has_changed = true }
     if has_changed { r.invalidate(ui.app.MAIN) }
 }
 
-/// The length of the HTML that `key` shows. An editor changes its own by itself.
-priv fn design_size(s: core.state.State, key: u32) -> u64 {
-    let .Some(reading) = s.reading else { return 0 }
-    for m in reading.messages {
-        if app.view.page_key(m.id) != key { continue }
-        return if m.design is .Some(html) { html.len() } else { 0 }
-    }
-    0
+/// The page of `key` as it is now, opened when it is not there yet or shows something else.
+priv fn open_or_keep(
+    desk: app.view.Desk,
+    host: u64,
+    key: u32,
+    known: Option<app.view.Page>,
+    is_held: bool,
+) -> Option<app.view.Page> needs { page.Engine } {
+    let size = design_size(desk.state, key)
+    let is_old = if known is .Some(old) { old.size != size } else { false }
+    if is_old { page.Engine.close(key.to_u64()) }
+    if (known.is_none() || is_old) && !open_view(desk, host, key, is_held) { return .None }
+    let height_before: u32 = if known is .Some(old) { old.height } else { 0 }
+    // Until it was measured again, it is as tall as it was.
+    let measured = page.Engine.height(key.to_u64())
+    .Some(app.view.Page { key, height: if measured == 0 { height_before } else { measured }, size })
 }
 
-priv fn places_of(
+/// Lays out what may be opened next, one mail in each turn, and only once what is open has its
+/// place. Returns whether there is more to do.
+priv fn park(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    host: u64,
+    likely: Vec<u32>,
+    mut kept: Vec<app.view.Page>,
+) -> bool needs { page.Engine } {
+    // Without that, a sender would hear of a mail that nobody opened.
+    if page.Engine.can_hold() == 0 { return false }
+    let is_busy = kept.any({ p => p.height == 0 })
+    let .Some(main) = place_of(mut r, app.view.main_id()) else { return false }
+    let width = app.view.reading_width(main.w)
+    let at = [main.x + (main.w - width) / 2.0, main.y + PARKED_TOP, width, main.h - PARKED_TOP]
+    let opened_count: u64 = 0
+    let has_opened = false
+    for key in likely {
+        let known = desk.pages.find { old => old.key == key }
+        if known.is_none() {
+            if is_busy || opened_count > 0 { continue }
+            opened_count += 1
+        }
+        let .Some(now) = open_or_keep(desk, host, key, known, true) else { continue }
+        if known.is_none() { has_opened = true }
+        page.Engine.park(key.to_u64(), at)
+        kept.push(now)
+    }
+    assert opened_count <= 1
+    assert kept.len() <= app.view.PAGES_COUNT_MAX
+    // When the last one could not be opened, only something new can change that.
+    has_opened && likely.any({ key => !kept.any({ p => p.key == key }) })
+}
+
+/// The designed mails that somebody would see first in the conversations that are ready.
+priv fn likely_pages(s: core.state.State) -> Vec<u32> {
+    let out: Vec<u32> = []
+    // This runs with every frame, so nothing here copies a conversation.
+    for thread in s.likely {
+        if out.len() == PARKED_COUNT_MAX { break }
+        for i in 0..s.ready.len() {
+            let count = s.ready[i].messages.len()
+            if s.ready[i].thread != thread || count == 0 { continue }
+            if s.ready[i].messages[count - 1].design.is_none() { continue }
+            out.push(app.view.page_key(s.ready[i].messages[count - 1].id))
+        }
+    }
+    assert out.len() <= PARKED_COUNT_MAX
+    out
+}
+
+/// The length of the HTML that `key` shows. An editor changes its own by itself.
+priv fn design_size(s: core.state.State, key: u32) -> u64 {
+    let .Some(html) = design_of(s, key) else { return 0 }
+    html.len()
+}
+
+/// The design of a mail that is open or ready.
+priv fn design_of(s: core.state.State, key: u32) -> Option<str> {
+    if s.reading is .Some(reading) {
+        for i in 0..reading.messages.len() {
+            if app.view.page_key(reading.messages[i].id) == key {
+                return reading.messages[i].design.clone()
+            }
+        }
+    }
+    for at in 0..s.ready.len() {
+        for i in 0..s.ready[at].messages.len() {
+            if app.view.page_key(s.ready[at].messages[i].id) == key {
+                return s.ready[at].messages[i].design.clone()
+            }
+        }
+    }
+    .None
+}
+
+/// Where the last drawing left room for web views.
+pub fn places_of(
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
 ) -> Vec<ui.engine.SurfacePlacement> {
     let out: Vec<ui.engine.SurfacePlacement> = []
@@ -101,8 +191,10 @@ priv fn open_view(
     desk: app.view.Desk,
     host: u64,
     key: u32,
+    is_held: bool,
 ) -> bool needs { page.Engine } {
-    if app.view.is_editor(key) { open_editor(desk, host, key) } else { open_page(desk, host, key) }
+    if app.view.is_editor(key) { return open_editor(desk, host, key) }
+    open_page(desk, host, key, is_held)
 }
 
 /// Returns whether the mail that `key` names is still open, and now in the window.
@@ -110,21 +202,17 @@ priv fn open_page(
     desk: app.view.Desk,
     host: u64,
     key: u32,
+    is_held: bool,
 ) -> bool needs { page.Engine } {
-    let .Some(reading) = desk.state.reading else { return false }
-    for i in 0..reading.messages.len() {
-        if app.view.page_key(reading.messages[i].id) != key { continue }
-        let .Some(html) = reading.messages[i].design else { return false }
-        // Remote pictures load by default, as in SwiftMail.
-        let is_dark = desk.look.is_dark
-        // The ground is white even in a dark window until the script has made the mail dark. One
-        // that it cannot make dark then stays as light as its sender made it.
-        let mail = std.bytes.of_str(page.document(html, "#ffffff", true))
-        let ours = std.bytes.of_str(page.script(is_dark))
-        let dark: u32 = if is_dark { 1 } else { 0 }
-        return page.Engine.open(host, key.to_u64(), mail, ours, dark) == 1
-    }
-    false
+    let .Some(html) = design_of(desk.state, key) else { return false }
+    // Remote pictures load by default, as in SwiftMail.
+    let is_dark = desk.look.is_dark
+    // The ground is white even in a dark window until the script has made the mail dark. One that
+    // it cannot make dark then stays as light as its sender made it.
+    let mail = std.bytes.of_str(page.document(html, "#ffffff", true))
+    let ours = std.bytes.of_str(page.script(is_dark))
+    let dark: u32 = if is_dark { 1 } else { 0 }
+    page.Engine.open(host, key.to_u64(), mail, ours, dark, if is_held { 1 } else { 0 }) == 1
 }
 
 priv fn follow_links(

@@ -1,0 +1,59 @@
+/// The mail that is there before a scenario with an account starts.
+namespace scenarios
+
+/// A mail in short: the subject, who sent it, its labels, and what it says.
+priv struct Seed { subject: str, from: str, labels: str, html: str }
+
+priv const SEEDS: [Seed; 5] = [
+    Seed {
+        subject: "Lunch on Friday",
+        from: "Maya Chen <maya@example.com>",
+        labels: "INBOX UNREAD",
+        html: "<p>Shall we say noon?</p>",
+    },
+    Seed {
+        subject: "Rent",
+        from: "\"Hill, Jonah\" <jonah@example.com>",
+        labels: "INBOX Label_1",
+        html: "<p>Please pay by the first.</p>",
+    },
+    Seed {
+        subject: "Your order",
+        from: "Shop <shop@example.com>",
+        labels: "INBOX CATEGORY_UPDATES",
+        html: "<p>On its way.</p>",
+    },
+    Seed {
+        subject: "Re: Tickets",
+        from: "Ada Example <ada@example.com>",
+        labels: "SENT",
+        html: "<p>I have them.</p>",
+    },
+    Seed {
+        subject: "You won",
+        from: "Luck <luck@example.com>",
+        labels: "SPAM",
+        html: "<p>Click here.</p>",
+    },
+]
+
+priv fn first_mail() -> pretend.Server {
+    let g = pretend.Server { address: "ada@example.com", now_ms: NOON_MS }
+    for i in 0..SEEDS.len() { g.deliver(note(i + 1, SEEDS[i], NOON_MS - (i + 1) * HOUR_MS)) }
+    first_bookings(mut g)
+    g
+}
+
+priv fn note(id: u64, seed: Seed, ms: u64) -> pretend.Note {
+    pretend.Note {
+        id: "mail$id",
+        thread: "talk$id",
+        labels: seed.labels.split(" "),
+        from: seed.from.clone(),
+        to: "Ada Example <ada@example.com>",
+        subject: seed.subject.clone(),
+        html: seed.html.clone(),
+        sent_ms: ms,
+        mail_id: "<mail$id@example.com>",
+    }
+}

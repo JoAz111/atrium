@@ -10,6 +10,10 @@ priv const OPENING_COUNT_MAX: u64 = 8
 /// A conversation can show many pictures at once.
 priv const FILES_COUNT_MAX: u64 = 256
 
+/// Whose turn it is in the background.
+@derive(Copy, Eq, Show)
+priv enum Chore { List, Fetch, Read }
+
 /// Going through every stream once.
 @derive(Eq, Show)
 priv struct Pass {
@@ -25,10 +29,13 @@ pub struct Engine {
     priv pace: sync.pace.Pace
     priv pass: Option<Pass> = .None
     priv next_pass_ms: u64 = 0
-    /// Streams and messages take turns, so that mail shows up while there is more to list.
-    priv is_fetch_turn: bool = false
+    /// Streams, messages and texts take turns, so that mail shows up while there is more to list.
+    priv chore: Chore = .List
+    priv texts: Texts = Texts {}
     /// Conversations that the reader of the mail waits for, the latest one last.
     priv opening: Vec<u64> = []
+    /// Conversations that somebody may open next, the likeliest first.
+    priv ahead: Vec<u64> = []
     /// Files that are wanted, the latest one last.
     priv files: Vec<u64> = []
     /// Only the last search counts.
@@ -59,6 +66,17 @@ pub fn Engine.open(mut e: Engine, thread: u64) {
     let extra_count = e.opening.len().saturating_sub(OPENING_COUNT_MAX)
     e.opening = [e.opening[i] for i in extra_count..e.opening.len()]
     assert e.opening.len() <= OPENING_COUNT_MAX
+}
+
+/// Somebody may open this conversation soon.
+pub fn Engine.prepare(mut e: Engine, thread: u64) {
+    assert thread > 0
+    if e.ahead.contains(thread) { return }
+    e.ahead.push(thread)
+    // Whoever asks for that many has long gone past the first ones.
+    let extra_count = e.ahead.len().saturating_sub(OPENING_COUNT_MAX)
+    e.ahead = [e.ahead[i] for i in extra_count..e.ahead.len()]
+    assert e.ahead.len() <= OPENING_COUNT_MAX
 }
 
 /// Somebody wants a file that came with a mail.
@@ -191,20 +209,23 @@ priv fn choose(
     }
     if sync.store.next_wish(e.account)? is .Some(w) { return .Some(.Keep(w)) }
     if !e.files.is_empty() { return .Some(.File { file: e.files[e.files.len() - 1] }) }
+    if !e.ahead.is_empty() { return .Some(.Open { thread: e.ahead[0] }) }
     if sync.store.next_errand(e.account)? is .Some(errand) { return .Some(.Run(errand)) }
     // A pass through the calendars is short, and the first one through the mail can take hours.
     if choose_calendar(e.almanac, e.account, now_ms)? is .Some(job) { return .Some(.Calendar(job)) }
     let is_due = now_ms >= e.next_pass_ms || e.next_pass_ms > now_ms + PASS_EVERY_MS
     if e.pass.is_none() && is_due { return .Some(.StartPass) }
+    let text = choose_text(e.texts, now_ms)
+    if e.chore is .Read && text.is_some() { return text }
     let wanted = sync.store.wanted_now(e.account, now_ms, e.traits.fetch_count_max)?
     if e.pass is .Some(pass) {
         assert pass.started_ms > 0
         if pass.streams.is_empty() { return .Some(.EndPass { started_ms: pass.started_ms }) }
-        if !e.is_fetch_turn || wanted.is_empty() {
+        if !(e.chore is .Fetch) || wanted.is_empty() {
             return .Some(.Pull { stream: pass.streams[pass.streams.len() - 1] })
         }
     }
-    if wanted.is_empty() { .None } else { .Some(.Fetch { wanted }) }
+    if wanted.is_empty() { text } else { .Some(.Fetch { wanted }) }
 }
 
 priv fn run(
@@ -214,8 +235,9 @@ priv fn run(
 ) -> Vec<Notice> needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
     match job {
         .Open { thread } => {
-            sync.jobs.open(e.account, e.shelf()?, thread, now_ms)?
+            let _ = sync.jobs.open(e.account, e.shelf()?, thread, now_ms)?
             e.opening.retain { t => t != thread }
+            e.ahead.retain { t => t != thread }
             [.Changed, .Opened { thread }]
         }
         .Send(o) => {
@@ -249,6 +271,20 @@ priv fn run(
             sync.jobs.run_errand(errand)?
             []
         }
+        .StartPass | .Pull { .. } | .Fetch { .. } | .EndPass { .. } | .FindTexts | .Read(_) => {
+            keep_up(mut e, job, now_ms)?
+        }
+        .Calendar(calendar_job) => run_calendar(mut e.almanac, e.account, calendar_job, now_ms)?
+    }
+}
+
+/// What is done in the background, so that everything new and old is here in the end.
+priv fn keep_up(
+    mut e: Engine,
+    job: Job,
+    now_ms: u64,
+) -> Vec<Notice> needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
+    match job {
         .StartPass => {
             let streams = sync.jobs.learn_boxes(e.account, e.traits.layout, now_ms)?
             streams.reverse()
@@ -256,22 +292,39 @@ priv fn run(
             [.Changed]
         }
         .Pull { stream } => {
-            e.is_fetch_turn = true
+            e.chore = .Fetch
             let done = sync.jobs.pull(e.account, e.shelf()?, stream, now_ms)?
             if !done.has_more { drop_stream(mut e) }
             done.notices
         }
         .Fetch { wanted } => {
-            e.is_fetch_turn = false
+            e.chore = .Read
             sync.jobs.fetch(e.account, e.shelf()?, wanted, now_ms)?
         }
         .EndPass { started_ms } => {
             sync.jobs.end_pass(e.account, e.shelf()?, started_ms)?
             e.pass = .None
             e.next_pass_ms = started_ms + PASS_EVERY_MS
+            e.texts.next_ms = 0
             [.Changed]
         }
-        .Calendar(calendar_job) => run_calendar(mut e.almanac, e.account, calendar_job, now_ms)?
+        .FindTexts => {
+            e.chore = .List
+            find_texts(mut e.texts, e.shelf()?, now_ms)?
+            []
+        }
+        .Read(asked) => {
+            e.chore = .List
+            let has_changed = sync.jobs.open(e.account, e.shelf()?, asked.thread, now_ms)?
+            cross_off(mut e.texts, asked)
+            let opened = Notice.Opened { thread: asked.thread }
+            if has_changed { [.Changed, opened] } else { [opened] }
+        }
+        .Open { .. } | .Send(_) | .Act(_) | .Keep(_) | .File { .. } | .Search(_) | .Run(_)
+            | .Calendar(_) => {
+            assert false
+            []
+        }
     }
 }
 
@@ -301,7 +354,12 @@ priv fn cope(
     if job is .Open { thread } {
         // Whoever waits for it learns so at once, and can ask again.
         e.opening.retain { t => t != thread }
+        e.ahead.retain { t => t != thread }
         notices.push(.OpenFailed { thread })
+    }
+    if job is .Read(asked) && trouble is .Refused { .. } {
+        cross_off(mut e.texts, asked)
+        return notices
     }
     if job is .Send(o) { notices.append_move(sync.outgoing.cope(o, trouble, now_ms)?) }
     if job is .File { file } {

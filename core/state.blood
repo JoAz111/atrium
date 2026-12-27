@@ -23,6 +23,10 @@ pub enum Msg {
     /// Acts on the conversation that is open, or else on the one that is selected.
     Act { action: Action }
     ActOn { thread: u64, action: Action }
+    /// Two fingers push a row. See [[Swipe]].
+    Swipe { thread: u64, by: i64, at_ms: u64 }
+    /// Whatever left the list is out of sight.
+    EndLeaving
     /// The next key names a mailbox.
     StartJump
     /// It did not come in time.
@@ -30,8 +34,8 @@ pub enum Msg {
     ToggleSidebar
     ShowMailbox { mailbox: core.mail.Mailbox }
     ShowLabel { label: u64 }
-    PickCategory { category: core.mail.Category }
-    CycleCategory { is_forward: bool }
+    PickFilter { filter: core.mail.Filter }
+    CycleFilter { is_forward: bool }
     /// Unfolds a message of the open conversation, or folds it.
     Unfold { message: u64 }
     /// Shows the messages between the first and the last ones.
@@ -68,7 +72,7 @@ pub enum Effect {
     /// `is_first` when nothing is known yet.
     LoadMail {
         source: Source
-        category: core.mail.Category
+        filter: core.mail.Filter
         count_max: u64
         deed_number: u64
         is_first: bool
@@ -77,7 +81,10 @@ pub enum Effect {
     Do { thread: u64, deed: core.replay.Deed, number: u64 }
     SignIn { client: str }
     SignOut
-    LoadThread { thread: u64, visit: u64 }
+    /// `is_here` when the window has it already.
+    LoadThread { thread: u64, visit: u64, is_here: bool }
+    /// Brings [[News.Ready]], as somebody may open this one next.
+    Prepare { thread: u64 }
     Scroll { is_down: bool }
     /// In the browser.
     OpenAddress { address: str }
@@ -145,7 +152,7 @@ pub struct Owner {
 @derive(Eq, Show)
 pub struct Mail {
     pub source: Source
-    pub category: core.mail.Category
+    pub filter: core.mail.Filter
     pub threads: Vec<core.mail.Thread>
     pub labels: Vec<core.mail.Label>
     /// Unread conversations in the inbox.
@@ -179,6 +186,8 @@ pub enum News {
     Copied
     Thread { visit: u64, messages: Vec<core.mail.Message> }
     ThreadFailed { visit: u64 }
+    /// Without messages when it cannot be made ready.
+    Ready { thread: u64, messages: Vec<core.mail.Message> }
     Draft { draft: core.draft.Draft }
     /// What a draft has now.
     Files { draft: u64, files: Vec<core.draft.File> }
@@ -227,10 +236,20 @@ pub struct State {
     pub threads: Vec<core.mail.Thread> = []
     pub labels: Vec<core.mail.Label> = []
     pub source: Source = .Mailbox { mailbox: .Inbox }
-    pub category: core.mail.Category = .Priority
+    pub filter: core.mail.Filter = .Only { category: .Priority }
     /// The id of a conversation in the list, if there is any.
     pub selected: Option<u64> = .None
     pub reading: Option<Reading> = .None
+    pub swipe: Option<Swipe> = .None
+    /// What just left the list, for as long as that can be seen.
+    pub leaving: Vec<core.mail.Thread> = []
+    /// What may be opened next, the likeliest first.
+    pub likely: Vec<u64> = []
+    /// What can be opened without waiting, and what was asked for to become so.
+    pub ready: Vec<Ready> = []
+    pub awaited: Vec<u64> = []
+    /// Whether somebody went through the list towards its start.
+    pub is_going_up: bool = false
     /// Counts what was opened, so that a late answer for an earlier one is recognized.
     pub visit: u64 = 0
     pub access: Access = .Unknown
@@ -297,7 +316,7 @@ priv fn ask_mail(mut s: State) {
     assert s.count_max <= core.mail.THREADS_COUNT_MAX
     send(mut s, .LoadMail {
         source: s.source,
-        category: s.category,
+        filter: s.filter,
         count_max: s.count_max,
         deed_number: s.deed_number,
         is_first: s.threads.is_empty(),
@@ -318,7 +337,7 @@ pub fn State.shows(s: State, thread: core.mail.Thread) -> bool {
     match s.source {
         .Mailbox { mailbox } => {
             if !mailbox.holds(thread) { return false }
-            !(mailbox is .Inbox) || thread.category == s.category
+            !(mailbox is .Inbox) || s.filter.holds(thread.category)
         }
         .Label { label } => core.mail.Mailbox.AllMail.holds(thread) && thread.labels.contains(label)
     }

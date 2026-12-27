@@ -51,7 +51,7 @@ priv fn sign_in(mut desk: Desk, ways: Ways, attempt: Try, code: str) needs { Roo
             return leave(mut desk, ways, attempt.client, "$name did not accept the sign-in")
         }
     }
-    let is_kept = app.platform.Vault.save(std.json.encode(made.0))
+    let is_kept = app.platform.Vault.save(.SignIn, std.json.encode(made.0))
     enter(mut desk, ways, made.0, made.1)
     if !is_kept {
         complain(mut desk, ways, "The sign-in could not be kept, so it ends with this window")
@@ -79,7 +79,7 @@ priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.pla
     desk.is_stale = false
     desk.status = ""
     desk.source = .Mailbox { mailbox: .Inbox }
-    desk.category = .Priority
+    desk.filter = .Only { category: .Priority }
     desk.count_max = core.mail.THREADS_PAGE_COUNT
     tell(ways, .SignedOut { client: client.clone(), why: why.clone() })
     assert desk.engine.is_none()
@@ -88,9 +88,10 @@ priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.pla
 /// Whoever signs out wants nothing left behind.
 priv fn sign_out(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
     let .Some(grant) = ways.book.with({ mut b => b.grant.clone() }) else { return }
-    app.platform.Vault.clear()
-    let folder = ways.folders.cache
-    let why = if forget_all(folder) { "" } else { "Files of your mail are still in $folder" }
+    app.platform.Vault.clear(.SignIn)
+    let (kept, opened) = (ways.folders.cache.clone(), ways.folders.opened.clone())
+    let is_gone = forget_all(kept) && forget_all(opened)
+    let why = if is_gone { "" } else { "Files of your mail are still in $kept or $opened" }
     leave(mut desk, ways, grant.client, why)
     sync.store.close_account(grant.account())?
 }

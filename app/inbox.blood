@@ -5,6 +5,8 @@ priv const STATUS_HEIGHT: f32 = 32.0
 priv const DATE_WIDTH: f32 = 86.0
 /// A narrower list has no room for buttons and labels.
 priv const ROOMY_WIDTH: f32 = 530.0
+/// Between the tabs and what is beside them, at least.
+priv const TABS_GAP: f32 = 14.0
 
 pub fn list_id() -> ui.Id { ui.key("root").child("all").child("main").child("inbox").child("list") }
 
@@ -17,20 +19,13 @@ priv fn inbox(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
         inbox_head(mut v, desk, width)
         rule(mut v, "rule", desk.look.line)
         if !desk.state.status.is_empty() { status(mut v, desk, width) }
-        let shown = desk.state.visible()
-        if shown.is_empty() {
+        let all = lines(desk.state)
+        if all.is_empty() {
             nothing(mut v, desk)
             return
         }
         v.scroll("list", ui.Box { h: .Fill, pad: spread(0.0, 0.0, 0.0, 12.0) }) { mut v =>
-            let above = ""
-            for at in shown {
-                let thread = desk.state.threads[at]
-                let day = core.day.heading(thread.minute, desk.state.now)
-                if day != above { day_head(mut v, desk, day, thread.minute, width) }
-                above = day
-                thread_row(mut v, desk, thread, width)
-            }
+            near_lines(mut v, desk, all, width)
             if desk.state.has_more { older(mut v, desk, width) }
         }
     }
@@ -95,22 +90,36 @@ priv fn inbox_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
     v.row("head", ui.Box {
         h: .Fixed(app.look.HEAD_HEIGHT), align: .Center, pad: spread(left, 0.0, 16.0, 0.0),
     }) { mut v =>
-        let title = ink(mut v, font(19.0, app.look.SEMIBOLD), desk.look.text)
+        let title_font = font(19.0, app.look.SEMIBOLD)
+        let title = ink(mut v, title_font, desk.look.text)
         v.text("title", desk.state.title(), title)
         v.describe_heading()
+        let taken = left + v.measure_text(desk.state.title(), title_font) + TABS_GAP
+        let wanted = tabs_width(mut v)
+        // In the middle of the list, but never on the title or the button.
+        if desk.state.has_tabs() && taken + wanted + TABS_GAP + 46.0 <= width {
+            let middle = std.num.max((width - wanted) / 2.0, taken)
+            v.spacer("before", .Fixed(middle - taken + TABS_GAP), .Fill)
+            tabs(mut v, desk)
+        }
         v.space()
-        if desk.state.has_tabs() && width >= ROOMY_WIDTH { tabs(mut v, desk) }
-        v.spacer("gap", .Fixed(10.0), .Fill)
         let face = Face { symbol: .Compose, label: "Compose" }
         icon_button(mut v, desk.look, "compose", face, desk.look.text_second, pen(.New))
     }
 }
 
+/// How wide [[tabs]] will be, with the edges of its tray.
+priv fn tabs_width(mut v: ui.View<core.state.Msg>) -> f32 {
+    let width: f32 = 4.0
+    for entry in core.mail.FILTERS { width += segment_width(mut v, entry.1) }
+    width
+}
+
 priv fn tabs(mut v: ui.View<core.state.Msg>, desk: Desk) {
     tray(mut v, desk.look, "tabs") { mut v =>
-        for entry in core.mail.CATEGORIES {
-            let is_active = entry.0 == desk.state.category
-            let msg = core.state.Msg.PickCategory { category: entry.0 }
+        for entry in core.mail.FILTERS {
+            let is_active = entry.0 == desk.state.filter
+            let msg = core.state.Msg.PickFilter { filter: entry.0 }
             segment(mut v, desk.look, entry.1, entry.1, is_active, msg)
         }
     }
@@ -140,196 +149,4 @@ priv fn day_head(
             v.text("date", core.day.long_day(minute), quiet)
         }
     }
-}
-
-priv fn thread_row(
-    mut v: ui.View<core.state.Msg>,
-    desk: Desk,
-    thread: core.mail.Thread,
-    width: f32,
-) {
-    let look = desk.look
-    let is_selected = desk.state.selected == .Some(thread.id)
-    let rest = if is_selected { look.ground.under(look.active).color() } else { ui.Color.clear() }
-    let lit = v.style(ui.Style {
-        radius: 6.0,
-        bg: .Some(rest),
-        hover_bg: .Some(if is_selected { rest } else { look.ground.under(look.hover).color() }),
-        inherit_hover: true,
-    })
-    let key = row_key(thread.id)
-    let is_hovered = v.hover_within(v.scope_id().child(key))
-    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(app.look.ROW_HEIGHT) }) { mut v =>
-        v.on_click(.Open { thread: thread.id })
-        v.describe(0, spoken(desk, thread))
-        v.col("below", ui.Box { h: .Fill, pad: ui.Insets.xy(9.0, 0.5) }) { mut v =>
-            v.rect("lit", ui.Box { h: .Fill, style: lit })
-        }
-        if !is_selected {
-            v.col("edge", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(24.0, 0.0) }) {
-                mut v => rule(mut v, "rule", look.ground.under(look.line_row))
-            }
-        }
-        row_content(mut v, desk, thread, width, is_hovered && width >= ROOMY_WIDTH)
-    }
-}
-
-/// The row as a screen reader says it.
-priv fn spoken(desk: Desk, thread: core.mail.Thread) -> str {
-    let unread = if thread.is_unread { "Unread. " } else { "" }
-    let when = core.day.label(thread.minute, desk.state.now)
-    "$unread${thread.sender}. ${thread.subject}. $when"
-}
-
-/// SwiftMail gives the sender a fifth of the list, within limits.
-priv fn sender_width(width: f32) -> f32 { std.num.clamp(width * 0.21, 104.0, 146.0) }
-
-priv fn row_content(
-    mut v: ui.View<core.state.Msg>,
-    desk: Desk,
-    thread: core.mail.Thread,
-    width: f32,
-    has_buttons: bool,
-) {
-    let look = desk.look
-    let sender = sender_width(width)
-    let label = if width >= ROOMY_WIDTH { label_of(desk.state, thread) } else {
-        Option<core.mail.Label>.None
-    }
-    let label_size = if label is .Some(l) { label_width(mut v, l.name) + 10.0 } else { 0.0 }
-    let files: f32 = if thread.has_files { 24.0 } else { 0.0 }
-    let end = if has_buttons { 3.0 * 32.0 } else { DATE_WIDTH }
-    let summary_width = width - 62.0 - sender - 12.0 - label_size - files - end - 45.0
-    v.row("row", ui.Box { h: .Fill, align: .Center, pad: spread(9.0, 0.0, 12.0, 0.0) }) { mut v =>
-        if thread.is_unread { dot(mut v, look.unread, 6.0, 18.0) } else {
-            v.spacer("read", .Fixed(18.0), .Fill)
-        }
-        v.spacer("gap", .Fixed(2.0), .Fill)
-        avatar(mut v, desk, thread.sender, thread.address, 22.0)
-        v.spacer("gap2", .Fixed(11.0), .Fill)
-        sender_part(mut v, desk, thread, sender)
-        v.spacer("gap3", .Fixed(12.0), .Fill)
-        summary(mut v, look, thread, summary_width)
-        if label is .Some(l) { label_chip(mut v, look, l) }
-        if thread.has_files { symbol(mut v, "files", .Attachment, 24.0, 12.0, look.text_muted) }
-        if has_buttons { row_buttons(mut v, look, thread) } else {
-            let right = v.style(ui.Style {
-                font: ui.Font.aligned(12.0, app.look.REGULAR, .Right),
-                color: .Some(look.text_meta.color()),
-            })
-            let when = core.day.label(thread.minute, desk.state.now)
-            v.text_box("date", when, .Fixed(DATE_WIDTH), .Hug, right)
-        }
-        v.space()
-        star(mut v, look, thread, 26.0)
-    }
-}
-
-/// A star shows the current state and speaks the action a click would take.
-priv fn star(
-    mut v: ui.View<core.state.Msg>,
-    look: app.look.Palette,
-    thread: core.mail.Thread,
-    side: f32,
-) {
-    let face = if thread.is_starred {
-        Face { symbol: .Starred, label: "Unstar", side, size: 13.0 }
-    } else { Face { symbol: .Star, label: "Star", side, size: 13.0 } }
-    let color = if thread.is_starred { look.star } else { look.ground.under(look.faint) }
-    icon_button(mut v, look, "star", face, color, .ActOn { thread: thread.id, action: .Star })
-}
-
-/// Hovering replaces the date with actions on this conversation.
-priv fn row_buttons(
-    mut v: ui.View<core.state.Msg>,
-    look: app.look.Palette,
-    thread: core.mail.Thread,
-) {
-    let read = if thread.is_unread {
-        Face { symbol: .Read, label: "Mark read" }
-    } else { Face { symbol: .Unread, label: "Mark unread" } }
-    let buttons: [(Face, core.state.Action); 3] = [
-        (Face { symbol: .Check, label: "Archive" }, .Archive),
-        (read, .Unread),
-        (Face { symbol: .Trash, label: "Move to Trash" }, .Trash),
-    ]
-    v.row("buttons", ui.Box { w: .Fixed(96.0), align: .Center, gap: 2.0 }) { mut v =>
-        for button in buttons {
-            let msg = core.state.Msg.ActOn { thread: thread.id, action: button.1 }
-            icon_button(mut v, look, button.0.symbol.name(), button.0, look.text_second, msg)
-        }
-    }
-}
-
-priv fn sender_part(
-    mut v: ui.View<core.state.Msg>,
-    desk: Desk,
-    thread: core.mail.Thread,
-    width: f32,
-) {
-    let look = desk.look
-    let many = if thread.messages_count > 1 { "${thread.messages_count}" } else { "" }
-    let many_width = if many.is_empty() { 0.0 } else {
-        v.measure_text(many, font(12.0, app.look.MEDIUM)) + 7.0
-    }
-    let face = if thread.is_unread { app.look.SEMIBOLD } else { app.look.REGULAR }
-    let color = if thread.is_unread { look.text } else { look.text_second }
-    v.row("sender", ui.Box { w: .Fixed(width), align: .Center, gap: 7.0 }) { mut v =>
-        line(mut v, "name", thread.sender, width - many_width, font(13.5, face), color)
-        if !many.is_empty() {
-            let quiet = ink(mut v, font(12.0, app.look.MEDIUM), look.text_muted)
-            v.text("many", many, quiet)
-        }
-    }
-}
-
-/// The subject, and as much of the text as fits after it.
-priv fn summary(
-    mut v: ui.View<core.state.Msg>,
-    look: app.look.Palette,
-    thread: core.mail.Thread,
-    width: f32,
-) {
-    let face = font(13.5, if thread.is_unread { app.look.SEMIBOLD } else { app.look.REGULAR })
-    let subject = if thread.subject.is_empty() { "(No subject)" } else { thread.subject.clone() }
-    let left = width - v.measure_text(subject, face)
-    v.row("summary", ui.Box { w: .Fixed(width), align: .Center }) { mut v =>
-        line(mut v, "subject", subject, width, face, look.text)
-        // Less than this shows no whole word.
-        if left > 40.0 && !thread.preview.is_empty() {
-            line(mut v, "preview", " — ${thread.preview}", left, font(13.5), look.text_meta)
-        }
-    }
-}
-
-priv fn label_of(s: core.state.State, thread: core.mail.Thread) -> Option<core.mail.Label> {
-    if thread.labels.is_empty() { return .None }
-    let id = thread.labels[0]
-    for label in s.labels { if label.id == id { return .Some(label.clone()) } }
-    .None
-}
-
-priv const LABEL_WIDTH_MAX: f32 = 144.0
-
-priv fn label_width(mut v: ui.View<core.state.Msg>, name: str) -> f32 {
-    std.num.min(v.measure_text(name, font(11.0, app.look.MEDIUM)) + 13.0, LABEL_WIDTH_MAX)
-}
-
-priv fn label_chip(
-    mut v: ui.View<core.state.Msg>,
-    look: app.look.Palette,
-    label: core.mail.Label,
-) {
-    let tone = app.look.label_ink(label.color, look.is_dark)
-    let (shade, wash): (u32, f32) = if look.is_dark { (0xffffff, 0.17) } else { (0, 0.13) }
-    let color = tone.under(app.look.Ink { rgb: shade, alpha: 0.42 })
-    let fill = app.look.Ink { rgb: tone.rgb, alpha: wash }
-    let chip = v.style(ui.Style { radius: 4.0, bg: .Some(look.ground.under(fill).color()) })
-    let width = label_width(mut v, label.name)
-    v.row("label", ui.Box {
-        w: .Fixed(width), h: .Fixed(16.0), align: .Center, justify: .Center, style: chip,
-    }) { mut v =>
-        line(mut v, "name", label.name, width - 12.0, font(11.0, app.look.MEDIUM), color)
-    }
-    v.spacer("after", .Fixed(10.0), .Fill)
 }

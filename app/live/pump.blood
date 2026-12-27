@@ -9,6 +9,8 @@ pub enum Nudge {
     Stop
     /// The text of this conversation is not here yet.
     Open { thread: u64 }
+    /// Nor is that of this one, which somebody may open next.
+    Prepare { thread: u64 }
     File { file: u64 }
     Search { text: str, position: str }
     /// Somebody looks at these days of the calendar.
@@ -72,6 +74,7 @@ priv fn serve(
                 .Ok(.Start { grant: next }) => return .Start { grant: next }
                 .Ok(.Stop) => return .Idle
                 .Ok(.Open { thread }) => engine.open(thread)
+                .Ok(.Prepare { thread }) => engine.prepare(thread)
                 .Ok(.File { file }) => engine.fetch(file)
                 .Ok(.Search { text, position }) => engine.look_for(text, position)
                 .Ok(.Look { window }) => engine.look_at(.Some(window))

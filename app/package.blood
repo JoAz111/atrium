@@ -14,6 +14,7 @@ Package {
         Dep { name: "page", caps: [], allow_ffi: true }
         Dep { name: "preview", caps: [], allow_ffi: true }
         Dep { name: "reader", caps: [] }
+        Dep { name: "seal", caps: [], allow_ffi: true }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "stay", caps: [], allow_ffi: true }

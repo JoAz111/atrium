@@ -1,0 +1,84 @@
+/// Which conversations are made ready before anybody opens them, so that opening one takes no time.
+/// Whoever reads mail mostly goes to the next one, and sometimes back.
+namespace core.state
+
+/// Conversations ahead of the one that is selected, in the direction that somebody goes.
+priv const AHEAD_COUNT: u64 = 4
+priv const BEHIND_COUNT: u64 = 2
+priv const READY_COUNT_MAX: u64 = AHEAD_COUNT + BEHIND_COUNT + 1
+
+/// A conversation that nobody has opened yet.
+@derive(Eq, Show)
+pub struct Ready {
+    pub thread: u64
+    pub messages: Vec<core.mail.Message>
+    /// What the list said of it then. When that changes, there is more to show.
+    priv minute: core.day.Minute
+    priv messages_count: u64
+}
+
+/// The conversations that are likely to be opened next, the likeliest first.
+priv fn guess(s: State) -> Vec<u64> {
+    if !(s.access is .SignedIn) || s.tab is .Calendar { return [] }
+    let shown = s.visible()
+    let at = place_of_selected(s, shown) ?? 0
+    assert at < shown.len() || shown.is_empty()
+    let out: Vec<u64> = []
+    for step in 0..AHEAD_COUNT + 1 {
+        let has_below = at + step < shown.len() && (!s.is_going_up || step <= BEHIND_COUNT)
+        let has_above = step > 0 && step <= at && (s.is_going_up || step <= BEHIND_COUNT)
+        // The way that somebody goes comes first.
+        if has_above && s.is_going_up { out.push(s.threads[shown[at - step]].id) }
+        if has_below { out.push(s.threads[shown[at + step]].id) }
+        if has_above && !s.is_going_up { out.push(s.threads[shown[at - step]].id) }
+    }
+    assert out.len() <= READY_COUNT_MAX
+    out
+}
+
+/// Asks for what is likely and not here, and forgets what no longer is.
+priv fn look_ahead(mut s: State) {
+    let likely = guess(s)
+    assert likely.len() <= READY_COUNT_MAX
+    s.ready.retain { r => likely.contains(r.thread) && is_current(s.threads, r) }
+    s.awaited.retain { t => likely.contains(t) }
+    for thread in likely {
+        // What is open is here, or on its way.
+        if s.reading is .Some(r) && r.thread == thread { continue }
+        if s.awaited.contains(thread) || s.ready.any({ r => r.thread == thread }) { continue }
+        s.awaited.push(thread)
+        send(mut s, .Prepare { thread })
+    }
+    s.likely = likely
+    assert s.ready.len() <= READY_COUNT_MAX
+    assert s.awaited.len() <= READY_COUNT_MAX
+}
+
+priv fn is_current(threads: [core.mail.Thread], r: Ready) -> bool {
+    threads.any { t =>
+        t.id == r.thread && t.minute == r.minute && t.messages_count == r.messages_count
+    }
+}
+
+/// One without messages could not be made ready. It is not asked for again before somebody opens
+/// it, or comes back to it.
+priv fn take_ready(mut s: State, thread: u64, move messages: Vec<core.mail.Message>) {
+    if messages.is_empty() || !s.awaited.contains(thread) { return }
+    s.awaited.retain { t => t != thread }
+    let .Some(at) = s.find(thread) else { return }
+    messages.truncate(core.mail.MESSAGES_COUNT_MAX)
+    assert !messages.is_empty()
+    assert !s.awaited.contains(thread)
+    let (minute, messages_count) = (s.threads[at].minute, s.threads[at].messages_count)
+    s.ready.retain { r => r.thread != thread }
+    s.ready.push(Ready { thread, messages, minute, messages_count })
+    assert s.ready.len() <= READY_COUNT_MAX
+}
+
+/// Shows a conversation at once when it is ready. Returns whether it was.
+priv fn show_ready(mut s: State, thread: u64) -> bool {
+    let .Some(at) = s.ready.find_index({ r => r.thread == thread }) else { return false }
+    let messages = s.ready[at].messages.clone()
+    take_thread(mut s, messages)
+    true
+}

@@ -1,0 +1,17 @@
+/// What the system offers to encrypt with: a key that never leaves its chip, and AES.
+Package {
+    name: "seal"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_seal_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["seal_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["Foundation", "Security"]
+        }
+        linux: Link { c_sources: ["seal_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["seal_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

@@ -1,0 +1,85 @@
+/// The lines of the list, and which of them are near enough to be drawn. A mailbox has thousands,
+/// and a window shows twenty.
+namespace app.view
+
+/// One line of the list. Each is as high as a row, except for one that leaves: it takes no room.
+@derive(Copy, Eq, Show)
+pub enum Line {
+    /// The day above the conversations that it holds, by the place of the first one.
+    Day { at: u64 }
+    /// A place in `threads`.
+    Row { at: u64 }
+    /// A place among those that are gone.
+    Leaving { at: u64 }
+}
+
+/// So much is drawn above and below what can be seen, so that nobody scrolls faster than that.
+priv const NEAR: f32 = 500.0
+
+/// The list from top to bottom.
+pub fn lines(s: core.state.State) -> Vec<Line> {
+    let gone = s.gone()
+    let shown = s.visible()
+    let out: Vec<Line> = Vec.with_capacity<Line>(shown.len() + gone.len() + 1)
+    let left = [true for _ in gone]
+    let day_above = std.u64.MAX
+    for at in shown {
+        let (id, minute) = (s.threads[at].id, s.threads[at].minute)
+        for i in 0..gone.len() {
+            let is_above = gone[i].minute > minute || (gone[i].minute == minute && gone[i].id > id)
+            if !left[i] || !is_above { continue }
+            left[i] = false
+            out.push(.Leaving { at: i })
+        }
+        let day = minute / core.day.MINUTES
+        if day != day_above { out.push(.Day { at }) }
+        day_above = day
+        out.push(.Row { at })
+    }
+    for i in 0..gone.len() { if left[i] { out.push(.Leaving { at: i }) } }
+    assert out.len() >= shown.len() + gone.len()
+    out
+}
+
+/// How far below the top of the list a conversation is, or nothing when the list does not have it.
+pub fn row_top(s: core.state.State, thread: u64) -> Option<f32> {
+    let above_count: u64 = 0
+    for line in lines(s) {
+        if line is .Row { at } && s.threads[at].id == thread {
+            return .Some(above_count.to_f32() * app.look.ROW_HEIGHT)
+        }
+        if !(line is .Leaving { .. }) { above_count += 1 }
+    }
+    assert above_count <= 2 * s.threads.len()
+    .None
+}
+
+/// Draws the lines around the visible part, and leaves room for all the others.
+priv fn near_lines(mut v: ui.View<core.state.Msg>, desk: Desk, all: Vec<Line>, width: f32) {
+    let (from, to) = (desk.list_top - NEAR, desk.list_top + v.height() + NEAR)
+    let gone = desk.state.gone()
+    let (top, above, below): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    let is_open = false
+    for line in all {
+        let height = if line is .Leaving { .. } { 0.0 } else { app.look.ROW_HEIGHT }
+        let bottom = top + height
+        let is_near = bottom >= from && top <= to
+        top = bottom
+        if !is_near {
+            if is_open { below += height } else { above += height }
+            continue
+        }
+        if !is_open { v.spacer("above", .Fill, .Fixed(above)) }
+        is_open = true
+        match line {
+            .Day { at } => {
+                let minute = desk.state.threads[at].minute
+                day_head(mut v, desk, core.day.heading(minute, desk.state.now), minute, width)
+            }
+            .Row { at } => thread_row(mut v, desk, desk.state.threads[at], width)
+            .Leaving { at } => leaving_row(mut v, desk, gone[at], width)
+        }
+    }
+    v.spacer("below", .Fill, .Fixed(below))
+    assert above + below <= top
+}

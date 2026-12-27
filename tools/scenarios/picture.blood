@@ -6,6 +6,37 @@ priv const STILL_MS: u64 = 250
 priv const LOOK_EVERY_MS: u64 = 10
 priv const LOOKS_COUNT_MAX: u64 = 1_000
 
+/// No motion takes longer than this many times ten milliseconds.
+priv const MOTION_LOOKS_COUNT_MAX: u64 = 300
+
+/// Until nothing glides, leaves or fades any more, so that every step finds things in their place.
+priv fn come_to_rest(mut stage: Stage) needs {
+    app.Outside, page.Engine, std.sys.Clock, ui.WindowHost
+} {
+    settle(mut stage)
+    let was_moving = false
+    for _ in 0..MOTION_LOOKS_COUNT_MAX {
+        let moves = is_moving(mut stage) || !stage.desk.state.leaving.is_empty()
+        // The frame before the last one is not quite there yet, so there is one more.
+        if !moves && !was_moving { return }
+        was_moving = moves
+        std.sys.Clock.sleep(std.time.millis(LOOK_EVERY_MS.to_i64()))
+        // No screen asks a hidden window for its next frame.
+        stage.runner.invalidate(ui.app.MAIN)
+        settle(mut stage)
+    }
+}
+
+priv fn is_moving(mut stage: Stage) -> bool {
+    let .Some(at) = stage.runner.find_slot(ui.app.MAIN) else { return false }
+    let leased = stage.runner.take_slot(at)
+    let .Some(slot) = move leased else { return false }
+    let scene = slot.session.scene
+    let is_busy = scene.motion.busy(scene.now_ns)
+    stage.runner.restore_slot(at, move slot)
+    is_busy
+}
+
 /// Leaves a picture at `path` once nothing moves any more.
 priv fn stand_still(mut stage: Stage, path: str) needs {
     app.Outside, page.Engine, std.sys.Clock, std.sys.Fs, ui.WindowHost

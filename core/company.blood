@@ -1,0 +1,84 @@
+/// Which company a mail comes from, so that its emblem can stand beside it. People keep their
+/// initials, also when they write from work.
+namespace core.company
+
+/// Names of the internet are never longer.
+priv const DOMAIN_BYTES_MAX: u64 = 253
+
+/// Whoever writes from one of these is not the company that carries the mail.
+priv const PERSONAL: [str; 36] = [
+    "aol.com", "disroot.org", "email.com", "fastmail.com", "fastmail.fm", "gmail.com", "gmx.com",
+    "gmx.de", "gmx.net", "googlemail.com", "hey.com", "hotmail.com", "icloud.com", "live.com",
+    "mac.com", "mail.com", "mailbox.org", "me.com", "msn.com", "outlook.com", "pm.me",
+    "posteo.de", "proton.me", "protonmail.ch", "protonmail.com", "qq.com", "riseup.net",
+    "tuta.io", "tutanota.com", "tutanota.de", "yahoo.co.uk", "yahoo.com", "yahoo.fr",
+    "yandex.com", "yandex.ru", "zoho.com",
+]
+
+/// In `example.co.uk`, the part before the last one belongs to the country.
+priv const SHARED: [str; 7] = ["ac", "co", "com", "edu", "gov", "net", "org"]
+
+/// Boxes that a whole company reads, whatever name stands beside the address.
+priv const ROLES: [str; 32] = [
+    "account", "accounts", "alerts", "billing", "bot", "contact", "events", "feedback", "hello",
+    "help", "info", "invoice", "jobs", "legal", "mail", "marketing", "news", "newsletter",
+    "noreply", "notifications", "notify", "orders", "payments", "press", "receipts", "reply",
+    "sales", "security", "service", "shop", "support", "team",
+]
+
+/// The domain of the company that wrote, such as `example.com` for `news@mail.example.com`.
+/// Nothing for a person, and for an address that could not be one.
+pub fn from_sender(name: str, address: str) -> Option<str> {
+    let low = std.text.ascii_lower_str(address.trim())
+    let halves = low.split("@")
+    if halves.len() != 2 || halves[0].is_empty() || !is_domain(halves[1]) { return .None }
+    let domain = root_of(halves[1])
+    assert domain.len() <= DOMAIN_BYTES_MAX
+    assert domain.contains(".")
+    assert halves[1].ends_with(domain)
+    if PERSONAL.any({ p => p == domain }) || is_person(name, halves[0], domain) { return .None }
+    .Some(domain)
+}
+
+/// It goes into an address of the internet, and strangers choose it. So nothing else gets through.
+priv fn is_domain(text: str) -> bool {
+    if text.len() > DOMAIN_BYTES_MAX { return false }
+    let parts = text.split(".")
+    if parts.len() < 2 { return false }
+    for part in parts {
+        if part.is_empty() || part.starts_with("-") || part.ends_with("-") { return false }
+        for i in 0..part.len() {
+            let byte = part.byte(i)
+            let is_letter = byte >= 'a' && byte <= 'z'
+            if !is_letter && !(byte >= '0' && byte <= '9') && byte != '-' { return false }
+        }
+    }
+    // Otherwise it is the number of a computer.
+    let first = parts[parts.len() - 1].byte(0)
+    first >= 'a' && first <= 'z'
+}
+
+priv fn root_of(domain: str) -> str {
+    let parts = domain.split(".")
+    assert parts.len() >= 2
+    let is_shared = parts.len() > 2 && SHARED.any({ s => s == parts[parts.len() - 2] })
+    let count: u64 = if is_shared { 3 } else { 2 }
+    assert count <= parts.len()
+    std.text.join(parts[parts.len() - count..parts.len()].to_vec(), ".")
+}
+
+/// Whether the address is made of the name, as in `Maya Chen <maya@example.com>`. What the name
+/// shares with the company says nothing, and neither does the name of a box for everybody.
+priv fn is_person(name: str, box: str, domain: str) -> bool {
+    let company = domain.split(".")[0]
+    let pieces = box.replace("_", ".").replace("-", ".").replace("+", ".").split(".")
+    if pieces.any({ p => is_role(p) }) { return false }
+    for word in std.text.ascii_lower_str(name).split_whitespace() {
+        let bare = word.replace(",", "").replace("\"", "")
+        if bare.len() < 3 || is_role(bare) || company.contains(bare) { continue }
+        if pieces.contains(bare) || box.starts_with(bare) || box.ends_with(bare) { return true }
+    }
+    false
+}
+
+priv fn is_role(word: str) -> bool { ROLES.any({ r => r == word }) }

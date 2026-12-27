@@ -59,7 +59,7 @@ pub fn list(
     account: u64,
     shelf: core.replay.Shelf,
     source: core.state.Source,
-    category: core.mail.Category,
+    filter: core.mail.Filter,
     count_max: u64,
 ) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
     assert account > 0
@@ -67,13 +67,22 @@ pub fn list(
     let role = match source {
         .Label { label } => return in_box(label, count_max)?
         .Mailbox { mailbox } => match mailbox {
-            .Inbox => return in_tab(shelf, category, count_max)?
-            .Starred => return sql"SELECT ${sql.frag(COLUMNS)} FROM threads t
-                WHERE t.account = $account AND t.is_starred = 1 AND t.is_kept = 1
-                ORDER BY t.sent_ms DESC, t.id DESC LIMIT $count_max".query_as<Listed>()?
-            .AllMail => return sql"SELECT ${sql.frag(COLUMNS)} FROM threads t
-                WHERE t.account = $account AND t.is_kept = 1
-                ORDER BY t.sent_ms DESC, t.id DESC LIMIT $count_max".query_as<Listed>()?
+            .Inbox => {
+                let .Some(box) = shelf.find(.Inbox) else { return [] }
+                if filter is .Only { category } { return in_tab(box, category, count_max)? }
+                return in_box(box, count_max)?
+            }
+            .Starred => {
+                let rows = sql"SELECT id FROM threads
+                    WHERE account = $account AND is_starred = 1 AND is_kept = 1
+                    ORDER BY sent_ms DESC, id DESC LIMIT $count_max"
+                return in_order(sql.column<u64>(rows)?)?
+            }
+            .AllMail => {
+                let rows = sql"SELECT id FROM threads WHERE account = $account AND is_kept = 1
+                    ORDER BY sent_ms DESC, id DESC LIMIT $count_max"
+                return in_order(sql.column<u64>(rows)?)?
+            }
             // Neither service tells other apps what it put to sleep.
             .Snoozed => return []
             .Sent => core.replay.Role.Sent
@@ -87,51 +96,88 @@ pub fn list(
 }
 
 priv fn in_box(box: u64, count_max: u64) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
-    assert box > 0
-    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM thread_boxes b
-        JOIN threads t ON t.id = b.thread
-        WHERE b.box = $box ORDER BY b.sent_ms DESC, b.thread DESC LIMIT $count_max"
-        .query_as<Listed>()?
-    assert found.len() <= count_max
-    found
+    in_order(newest_of(box, count_max)?)?
 }
 
 priv fn in_tab(
-    shelf: core.replay.Shelf,
+    box: u64,
     category: core.mail.Category,
     count_max: u64,
 ) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
-    let .Some(box) = shelf.find(.Inbox) else { return [] }
-    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM thread_boxes b
-        JOIN threads t ON t.id = b.thread
-        WHERE b.box = $box AND b.category = ${category.name()}
-        ORDER BY b.sent_ms DESC, b.thread DESC LIMIT $count_max".query_as<Listed>()?
-    assert found.len() <= count_max
     assert box > 0
-    found
+    let rows = sql"SELECT thread FROM thread_boxes
+        WHERE box = $box AND category = ${category.name()}
+        ORDER BY sent_ms DESC, thread DESC LIMIT $count_max"
+    let newest = sql.column<u64>(rows)?
+    assert newest.len() <= count_max
+    in_order(newest)?
 }
 
-/// Where each of `threads` is.
-priv fn homes(threads: [u64]) -> Vec<Home> needs { sql.Db } fails { sql.Error } {
-    if threads.is_empty() { return [] }
-    assert threads.len() <= core.mail.THREADS_COUNT_MAX + 1
-    let out: Vec<Home> = []
-    // A question can only name so many at once.
-    let from: u64 = 0
-    for _ in 0..threads.len() / IDS_COUNT + 1 {
-        let to = std.num.min(from + IDS_COUNT, threads.len())
-        if from == to { break }
-        let some = threads[from..to].to_vec()
-        out.append_move(sql"SELECT tb.thread, tb.box, b.role FROM thread_boxes tb
-            JOIN boxes b ON b.id = tb.box WHERE tb.thread IN ${sql.list(some)}
-            ORDER BY tb.thread, tb.box".query_as<Home>()?)
-        from = to
+/// The newest conversations in `box`, the newest first. An index has them in this order. Asked
+/// together with the conversations themselves, `bsqlite` would read and sort all of the box.
+priv fn newest_of(box: u64, count_max: u64) -> Vec<u64> needs { sql.Db } fails { sql.Error } {
+    assert box > 0
+    let rows = sql"SELECT thread FROM thread_boxes WHERE box = $box
+        ORDER BY sent_ms DESC, thread DESC LIMIT $count_max"
+    let newest = sql.column<u64>(rows)?
+    assert newest.len() <= count_max
+    newest
+}
+
+/// The conversations with these `ids`, in the same order.
+priv fn in_order(ids: [u64]) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
+    let found: Vec<Listed> = []
+    for near in ranges_of(ids) {
+        found.append_move(sql"SELECT ${sql.frag(COLUMNS)} FROM threads t
+            WHERE t.id >= ${near.first} AND t.id <= ${near.last}".query_as<Listed>()?)
     }
-    assert from == threads.len()
+    let places: std.Map<u64, u64> = std.Map.new()
+    for i in 0..found.len() { places.insert(found[i].id, i) }
+    let out: Vec<Listed> = []
+    for id in ids {
+        // Every place in a box belongs to a conversation, which the database sees to.
+        let .Some(at) = (try places.get(id)).ok() else { fail sql.Error.NotFound }
+        out.push(found[at].clone())
+    }
+    assert out.len() == ids.len()
     out
 }
 
-priv const IDS_COUNT: u64 = 500
+/// Where each of `threads` is, and maybe some others beside them.
+priv fn homes(threads: [u64]) -> Vec<Home> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<Home> = []
+    for near in ranges_of(threads) {
+        out.append_move(sql"SELECT tb.thread, tb.box, b.role FROM thread_boxes tb
+            JOIN boxes b ON b.id = tb.box
+            WHERE tb.thread >= ${near.first} AND tb.thread <= ${near.last}
+            ORDER BY tb.thread, tb.box".query_as<Home>()?)
+    }
+    out
+}
+
+/// Ids from `first` to `last`.
+@derive(Copy)
+priv struct Near { first: u64, last: u64 }
+
+/// Reading a few rows for nothing costs less than asking once more.
+priv const GAP_MAX: u64 = 16
+
+/// `ids` as few ranges, the lowest first. `bsqlite` finds the start of a range in an index, while a
+/// list after `IN` makes it compare every row of the table with every id.
+priv fn ranges_of(ids: [u64]) -> Vec<Near> {
+    assert ids.len() <= core.mail.THREADS_COUNT_MAX + 1
+    let sorted = ids.to_vec()
+    sorted.sort()
+    let out: Vec<Near> = []
+    for id in sorted {
+        let at = out.len()
+        if at > 0 && id - out[at - 1].last <= GAP_MAX { out[at - 1].last = id } else {
+            out.push(Near { first: id, last: id })
+        }
+    }
+    assert out.len() <= ids.len()
+    out
+}
 
 /// The same as the window has them. `me` is the address of who reads them. `minute` says when it
 /// was, for people who live here.
@@ -225,6 +271,32 @@ pub fn pages(thread: u64) -> Vec<Page> needs { sql.Db } fails { sql.Error } {
     found
 }
 
+/// A message whose text is not here, and its conversation.
+@derive(Copy, Eq, Show, sql.Row)
+pub struct Textless { pub thread: u64, pub message: u64 }
+
+/// Which of the newest conversations in `box` miss some of their text, the newest first. Each comes
+/// with the newest message that has none.
+pub fn textless(
+    box: u64,
+    count_max: u64,
+) -> Vec<Textless> needs { sql.Db } fails { sql.Error } {
+    let newest = newest_of(box, count_max)?
+    let found: std.Map<u64, u64> = std.Map.new()
+    for near in ranges_of(newest) {
+        for row in sql"SELECT m.thread, max(m.id) AS message FROM messages m
+            LEFT JOIN bodies b ON b.message = m.id
+            WHERE m.thread >= ${near.first} AND m.thread <= ${near.last} AND b.message IS NULL
+            GROUP BY m.thread".query_as<Textless>()? { found.insert(row.thread, row.message) }
+    }
+    let out: Vec<Textless> = []
+    for thread in newest {
+        if (try found.get(thread)).ok() is .Some(message) { out.push(Textless { thread, message }) }
+    }
+    assert out.len() <= newest.len()
+    out
+}
+
 /// What a mail carries, in its order.
 pub fn files(message: u64) -> Vec<FileOf> needs { sql.Db } fails { sql.Error } {
     assert message > 0
@@ -251,6 +323,8 @@ pub fn close_account(address: str) needs { sql.Db } fails { sql.Error } {
         let _ = sql"DELETE FROM ${sql.ident(table)} WHERE ${sql.ident(column)} IN
             (SELECT id FROM accounts WHERE address = $address)".exec()?
     }
+    // They tell who wrote.
+    let _ = sql"DELETE FROM emblems".exec()?
     let left = sql"SELECT count(*) FROM accounts WHERE address = $address".scalar<u64>()?
     assert left == 0
 }

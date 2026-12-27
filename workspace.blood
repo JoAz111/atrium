@@ -2,9 +2,9 @@
 Workspace {
     members: [
         "app", "app/platform/bundle", "app/platform/consent", "app/platform/hand",
-        "app/platform/page", "app/platform/preview", "app/platform/stay", "core", "gmail",
-        "mime", "outlook", "pretend", "reader", "sync", "tools/check", "tools/goldens",
-        "tools/pages", "tools/scenarios", "tools/simulation", "wire",
+        "app/platform/page", "app/platform/preview", "app/platform/seal", "app/platform/stay",
+        "core", "gmail", "mime", "outlook", "pretend", "reader", "sync", "tools/check",
+        "tools/goldens", "tools/pages", "tools/scenarios", "tools/simulation", "wire",
     ]
     grants: [
         // The database file, and the time for its date functions.

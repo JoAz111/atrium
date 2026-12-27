@@ -76,10 +76,16 @@ pub fn threads_of(
 ) -> Vec<Listed> needs { sql.Db } fails { sql.Error } {
     if remotes.is_empty() { return [] }
     assert remotes.len() <= sync.PAGE_ITEMS_COUNT_MAX
-    let names = [r.clone() for r in remotes]
-    let found = sql"SELECT ${sql.frag(COLUMNS)} FROM threads t WHERE t.id IN (
-            SELECT thread FROM messages WHERE account = $account AND remote IN ${sql.list(names)})
-        ORDER BY t.sent_ms DESC, t.id DESC".query_as<Listed>()?
+    let threads: Vec<u64> = []
+    // One by one, as `bsqlite` compares every message of the account with a list after `IN`.
+    for remote in remotes {
+        let .Some(h) = held(account, remote)? else { continue }
+        if !threads.contains(h.thread) { threads.push(h.thread) }
+    }
+    let found = in_order(threads)?
+    found.sort_by { a, b =>
+        if a.sent_ms == b.sent_ms { b.id.cmp(a.id) } else { b.sent_ms.cmp(a.sent_ms) }
+    }
     assert found.len() <= remotes.len()
     found
 }
@@ -90,12 +96,11 @@ pub fn missing_count(
     remotes: [str],
 ) -> u64 needs { sql.Db } fails { sql.Error } {
     if remotes.is_empty() { return 0 }
-    let names = [r.clone() for r in remotes]
-    let count = sql"SELECT count(*) FROM messages
-        WHERE account = $account AND remote IN ${sql.list(names)}".scalar<u64>()?
+    let count: u64 = 0
+    for remote in remotes { if held(account, remote)?.is_none() { count += 1 } }
     assert account > 0
     assert count <= remotes.len()
-    remotes.len() - count
+    count
 }
 
 /// The text of a message is here now, so its words are too.

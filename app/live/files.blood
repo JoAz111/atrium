@@ -1,10 +1,15 @@
 /// The part of the desk for files that came with mail. What was fetched once stays on this computer
-/// for a while, in a folder that only its user can read.
+/// for a while, encrypted. Other programs only get to see a file that somebody opened.
 namespace app.live
 
-/// Where files go. `cache` is ours, and `downloads` belongs to whoever sits here.
-@derive(Eq)
-pub struct Folders { pub cache: str, pub downloads: str }
+/// Where files go. `cache` and `opened` are ours, and `downloads` belongs to whoever sits here.
+/// Without a `key`, the cache holds files as they are.
+pub struct Folders {
+    pub cache: str
+    pub opened: str
+    pub downloads: str
+    pub key: Option<app.safe.Key>
+}
 
 /// Somebody waits for a file. `keeps` when it goes to the downloads.
 @derive(Copy) priv struct Asked { file: u64, keeps: bool }
@@ -17,17 +22,21 @@ priv const PICTURES_BYTES_MAX: u64 = 40_000_000
 priv const PICTURES_COUNT_MAX: u64 = 200
 /// What nobody looked at for so long is fetched again when it is needed.
 priv const CACHE_S_MAX: i64 = 30 * 24 * 3_600
+/// A program that shows a file may need it for as long as it is open.
+priv const OPENED_S_MAX: i64 = 24 * 3_600
+/// More than any service lets through.
+priv const FILE_BYTES_MAX: u64 = 200_000_000
+/// What encryption adds to a file.
+priv const SEAL_BYTES_MAX: u64 = 64
 /// `plan 2.pdf`, `plan 3.pdf`, and so on.
 priv const COPIES_COUNT_MAX: u64 = 1_000
 
-/// Where the copy of a file is, whether it is there or not. The folder is named after what never
-/// changes about it, as ids of the database are given out again.
-priv fn cached_path(ways: Ways, source: sync.store.Source) -> str {
-    let owner = owner_of(ways).address
-    let name = "$owner\0${source.mail}\0${source.remote}"
-    let folder = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(name))[0..16])
-    assert folder.len() == 32
-    std.path.join(std.path.join(ways.folders.cache, folder), core.file.safe_name(source.name))
+/// What a file is called here. It comes from what never changes about it, as ids of the database
+/// are given out again.
+priv fn cached_name(ways: Ways, source: sync.store.Source) -> str ensures { r => r.len() == 32 } {
+    let name = "${owner_of(ways).address}\0${source.mail}\0${source.remote}"
+    if ways.folders.key is .Some(key) { return key.hidden(name) }
+    std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(name))[0..16])
 }
 
 priv fn is_there(path: str) -> bool needs { std.sys.Fs } {
@@ -45,15 +54,52 @@ priv fn forget_all(folder: str) -> bool needs { std.sys.Fs } {
     is_done || !is_there(folder)
 }
 
-/// Writes a file down, and tells the system where it came from. Without that mark it does not stay.
-priv fn keep(path: str, data: Vec<u8>) -> bool needs { app.platform.Files, std.sys.Fs } {
-    let folder = std.path.parent(path) ?? return false
-    let cache = std.path.parent(folder) ?? return false
-    if !app.platform.open_folder(cache) || !app.platform.open_folder(folder) { return false }
-    if (try std.sys.Fs.write_atomic(path, data)).is_err() { return false }
-    if app.platform.Files.mark(path) { return true }
+/// Puts a file into the cache. Returns whether it is there now.
+priv fn keep(
+    ways: Ways,
+    source: sync.store.Source,
+    data: Vec<u8>,
+) -> bool needs { std.sys.Fs, std.sys.Random } {
+    let name = cached_name(ways, source)
+    let whole = if ways.folders.key is .Some(key) {
+        key.close(name, data) ?? return false
+    } else { data.clone() }
+    if !app.platform.open_folder(ways.folders.cache) { return false }
+    (try std.sys.Fs.write_atomic(std.path.join(ways.folders.cache, name), whole)).is_ok()
+}
+
+/// A file out of the cache. One that is damaged goes, so that it is fetched again.
+priv fn cached(
+    ways: Ways,
+    source: sync.store.Source,
+    size_max: u64,
+) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let name = cached_name(ways, source)
+    let path = std.path.join(ways.folders.cache, name)
+    let whole = (try std.sys.Fs.read_regular_bounded(path, size_max + SEAL_BYTES_MAX)).ok()?
+    let .Some(key) = ways.folders.key else { return .Some(whole.into_vec()) }
+    let data = key.open(name, whole)
+    if data.is_none() { let _ = forget(path) }
+    data
+}
+
+/// Lays a file from the cache where other programs can read it, and tells the system where it came
+/// from. Without that mark it does not stay.
+priv fn lay_out(
+    ways: Ways,
+    source: sync.store.Source,
+) -> Option<str> needs { app.platform.Files, std.sys.Fs } {
+    let folder = std.path.join(ways.folders.opened, cached_name(ways, source))
+    let path = std.path.join(folder, core.file.safe_name(source.name))
+    if is_there(path) { return .Some(path) }
+    let data = cached(ways, source, FILE_BYTES_MAX)?
+    if !app.platform.open_folder(ways.folders.opened) || !app.platform.open_folder(folder) {
+        return .None
+    }
+    if (try std.sys.Fs.write_atomic(path, data)).is_err() { return .None }
+    if app.platform.Files.mark(path) { return .Some(path) }
     let _ = forget(path)
-    false
+    .None
 }
 
 /// Copies a file to the downloads, beside whatever has the same name there.
@@ -75,16 +121,20 @@ priv fn save(
     .None
 }
 
-/// Forgets what was not needed for long.
+/// Forgets what was not needed for long. Folders in the cache are from before it was encrypted.
 priv fn tidy_files(ways: Ways) needs { std.sys.Clock, std.sys.Fs } {
-    let oldest_ns = std.sys.Clock.wall().ns - CACHE_S_MAX * 1_000_000_000
-    let entries = (try std.sys.Fs.list(ways.folders.cache)).ok() ?? return
-    for e in entries {
-        let path = std.path.join(ways.folders.cache, e.name)
-        let is_old = if (try std.sys.Fs.stat(path)).ok() is .Some(s) {
-            s.modified.ns < oldest_ns
-        } else { false }
-        if is_old && !forget_all(path) { return }
+    let places = [
+        (ways.folders.cache.clone(), CACHE_S_MAX), (ways.folders.opened.clone(), OPENED_S_MAX),
+    ]
+    for (folder, age_s) in places {
+        let oldest_ns = std.sys.Clock.wall().ns - age_s * 1_000_000_000
+        let entries = (try std.sys.Fs.list(folder)).ok() ?? continue
+        for e in entries {
+            let path = std.path.join(folder, e.name)
+            let .Some(s) = (try std.sys.Fs.stat(path)).ok() else { continue }
+            let is_from_before = age_s == CACHE_S_MAX && s.kind is .Dir
+            if (is_from_before || s.modified.ns < oldest_ns) && !forget_all(path) { return }
+        }
     }
 }
 
@@ -99,8 +149,9 @@ priv fn want_file(
     let .Some(source) = sync.store.source(file)? else {
         return refuse_file(mut desk, ways, file, "its mail is gone")
     }
-    let path = cached_path(ways, source)
-    if is_there(path) { return hand_out(mut desk, ways, file, path, keeps) }
+    if lay_out(ways, source) is .Some(path) {
+        return hand_out(mut desk, ways, file, path, keeps)
+    }
     if desk.asked.len() == ASKED_COUNT_MAX {
         desk.asked = [desk.asked[i] for i in 1..desk.asked.len()]
     }
@@ -144,14 +195,18 @@ priv fn take_file(
     assert file > 0
     let is_wanted = desk.asked.any { a => a.file == file }
     let source = sync.store.source(file)?
-    let path = if source is .Some(s) { cached_path(ways, s) } else { "" }
-    let reason = if !why.is_empty() { why.clone() } else if path.is_empty() {
+    // Without its bytes, the file is still to be fetched, and must not count as here.
+    let is_kept = why.is_empty() && source is .Some(s) && keep(ways, s, data)
+    let path: Option<str> = if is_wanted && is_kept && source is .Some(s) {
+        lay_out(ways, s)
+    } else { .None }
+    let reason = if !why.is_empty() { why.clone() } else if source.is_none() {
         "its mail is gone"
-    } else if keep(path, data) { "" } else { "it cannot be stored in ${ways.folders.cache}" }
-    if !reason.is_empty() && is_wanted { refuse_file(mut desk, ways, file, reason) }
+    } else { "it cannot be stored in ${ways.folders.opened}" }
+    if is_wanted && path.is_none() { refuse_file(mut desk, ways, file, reason) }
     for a in move std.mem.take(mut desk.asked) {
-        if a.file != file { desk.asked.push(a) } else {
-            hand_out(mut desk, ways, file, path, a.keeps)
+        if a.file != file { desk.asked.push(a) } else if path is .Some(p) {
+            hand_out(mut desk, ways, file, p, a.keeps)
         }
     }
     if !desk.pictures.contains(file) { return }
@@ -161,20 +216,6 @@ priv fn take_file(
         let (shown, _) = messages(ways, w.thread)?
         tell(ways, .Thread { visit: w.visit, messages: shown })
     }
-}
-
-/// Shows a conversation, and asks for the pictures in it that are not here.
-priv fn tell_thread(
-    mut desk: Desk,
-    ways: Ways,
-    view: Waiting,
-) needs { Room } fails { sql.Error } {
-    let (shown, missing) = messages(ways, view.thread)?
-    tell(ways, .Thread { visit: view.visit, messages: shown })
-    desk.viewed = .Some(view)
-    desk.pictures = missing
-    for file in desk.pictures { let _ = ways.nudges.send(.File { file }) }
-    assert desk.pictures.len() <= PICTURES_COUNT_MAX * core.mail.MESSAGES_COUNT_MAX
 }
 
 /// A mail with the pictures that are here, the files that it does not show itself, and what has to
@@ -198,8 +239,7 @@ priv fn unpack(
         let address = reader.NO_PICTURE
         if f.size <= PICTURE_BYTES_MAX && f.size <= room {
             let .Some(source) = sync.store.source(f.id)? else { continue }
-            let path = cached_path(ways, source)
-            if (try std.sys.Fs.read_regular_bounded(path, PICTURE_BYTES_MAX)).ok() is .Some(data) {
+            if cached(ways, source, PICTURE_BYTES_MAX) is .Some(data) {
                 room = room.saturating_sub(data.len())
                 address = "data:${f.kind};base64,${std.enc.base64_str(data, .Standard)}"
             } else if out.missing.len() < PICTURES_COUNT_MAX { out.missing.push(f.id) }

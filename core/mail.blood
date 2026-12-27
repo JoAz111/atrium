@@ -4,7 +4,7 @@ namespace core.mail
 /// Older conversations come a page at a time.
 pub const THREADS_PAGE_COUNT: u64 = 150
 /// As many as are held at once.
-pub const THREADS_COUNT_MAX: u64 = 3_000
+pub const THREADS_COUNT_MAX: u64 = 20_000
 pub const LABELS_COUNT_MAX: u64 = 500
 pub const MESSAGES_COUNT_MAX: u64 = 200
 /// In one message.
@@ -32,7 +32,6 @@ pub enum Place { Inbox, Archive, Snoozed, Sent, Drafts, Spam, Trash }
 @derive(Copy, Eq, Show, std.Name)
 pub enum Category { Priority, Social, Promotions, Updates, Forums, Other }
 
-/// In the order of the tabs.
 pub const CATEGORIES: [(Category, str); 6] = [
     (.Priority, "Priority"),
     (.Social, "Social"),
@@ -41,6 +40,28 @@ pub const CATEGORIES: [(Category, str); 6] = [
     (.Forums, "Forums"),
     (.Other, "Other"),
 ]
+
+/// Which part of the inbox is shown. Nobody's mail belongs to `All`, so it is no category.
+@derive(Copy, Eq, Show)
+pub enum Filter { All, Only { category: Category } }
+
+/// In the order of the tabs.
+pub const FILTERS: [(Filter, str); 7] = [
+    (.All, "All"),
+    (.Only { category: .Priority }, "Priority"),
+    (.Only { category: .Social }, "Social"),
+    (.Only { category: .Promotions }, "Promotions"),
+    (.Only { category: .Updates }, "Updates"),
+    (.Only { category: .Forums }, "Forums"),
+    (.Only { category: .Other }, "Other"),
+]
+
+pub fn Filter.holds(filter: Filter, category: Category) -> bool {
+    match filter {
+        .All => true
+        .Only { category: wanted } => wanted == category
+    }
+}
 
 /// The other way round of `name`, for what was written down.
 pub fn Category.named(text: str) -> Option<Category> {

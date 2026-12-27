@@ -136,9 +136,9 @@ look
     15:00 – 16:00
     16:00
 online
-rest
-asked
+asked 2
     Method.Delete name2_20261223T090000Z 
+    Method.Patch standup if "1026" {"summary":"Standups","extendedProperties":{"private":{"atrium":"name3"}}}
 restart
 wait Lunch on Friday
 press cmd+2
@@ -166,4 +166,3 @@ look
     15:00 – 16:00
     16:00
 asked
-    Method.Patch standup if "1026" {"summary":"Standups","extendedProperties":{"private":{"atrium":"name3"}}}

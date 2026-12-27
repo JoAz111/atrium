@@ -25,7 +25,6 @@ priv fn show(
     let desk = app.view.Desk {
         state: core.state.State.start(app.Outside.minute()),
         look: look_for(o),
-        has_glass: app.platform.has_glass(),
         has_pages: app.platform.has_pages(),
     }
     let r = ui.app.Runner.open<ui.app.Main, core.state.Msg>()
@@ -54,6 +53,7 @@ pub fn main() -> u8 {
         consent.Browser,
         page.Engine,
         preview.Panel,
+        seal.Chip,
         stay.App,
         std.sys.Host,
         std.tasks.PoolTasks,
@@ -62,7 +62,7 @@ pub fn main() -> u8 {
         ui.desktop.Host.Live,
     } {
         let o = try { cli.parse<Options>(std.os.args())? } catch { u => return cli.report(u) }
-        if !o.demo { return live(o) }
+        if !o.demo { return start(o) }
         let box = app.demo.open_box()
         defer std.sync.Channel.release(move box)
         let memory = Mutex.new(app.demo.Memory {})

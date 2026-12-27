@@ -54,6 +54,18 @@ priv fn describe_names(text: str) -> str {
     out
 }
 
+/// One sender a line: the company whose emblem stands beside the mail.
+priv fn describe_companies(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        let start = line.rfind("<") ?? 0
+        let name = line[0..start].trim()
+        let address = line[start..line.len()].clone().replace("<", "").replace(">", "")
+        out.push("$line: ${core.company.from_sender(name, address) ?? "no company"}\n")
+    }
+    out
+}
+
 /// One name a line: the name it is stored under, its second copy, and what the system knows it by.
 priv fn describe_files(text: str) -> str {
     let out = ""

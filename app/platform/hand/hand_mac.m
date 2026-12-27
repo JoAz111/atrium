@@ -155,7 +155,15 @@ static NSArray<WKWebView *> *web_views(void) {
         [open removeObjectAtIndex:0];
         if (view.isHiddenOrHasHiddenAncestor) continue;
         if ([view isKindOfClass:WKWebView.class]) [found addObject:(WKWebView *)view];
-        else [open addObjectsFromArray:view.subviews];
+        else if (view != held.contentView) [open addObjectsFromArray:view.subviews];
+        else {
+            // Mails that wait to be opened lie behind the drawing of the window.
+            bool is_behind = true;
+            for (NSView *sub in view.subviews) {
+                if (![NSStringFromClass(sub.class) isEqualToString:@"AtriumFrame"]) is_behind = false;
+                if (!is_behind) [open addObject:sub];
+            }
+        }
     }
     return found;
 }

@@ -1,4 +1,4 @@
-/// What this computer does for an account in a scenario: its clock, passwords, pages and files.
+/// What this computer does for an account in a scenario: its clock, pages and files.
 namespace scenarios
 
 pub layer std.sys.Clock.FromNoon(start: std.time.Timestamp): std.sys.Clock needs {
@@ -11,16 +11,6 @@ pub layer std.sys.Clock.FromNoon(start: std.time.Timestamp): std.sys.Clock needs
     }
     fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
     fn sleep(d: std.time.Duration) { std.sys.Clock.sleep(d) }
-}
-
-/// What a password store and a browser do, without either.
-pub layer app.platform.Vault.Pocket(kept: Mutex<Option<str>>): app.platform.Vault {
-    fn load() -> Option<str> { kept.with { mut k => k.clone() } }
-    fn save(secret: str) -> bool {
-        kept.with { mut k => k = .Some(secret.clone()) }
-        true
-    }
-    fn clear() { kept.with { mut k => k = .None } }
 }
 
 pub layer app.platform.Zone.London: app.platform.Zone { fn name() -> str { "Europe/London" } }
@@ -60,4 +50,18 @@ pub layer app.platform.Files.Noted(notes: Mutex<Vec<str>>): app.platform.Files {
         true
     }
     fn mark(_path: str) -> bool { true }
+}
+
+/// One company has an emblem, and the others have none.
+pub layer app.platform.Emblems.Drawn: app.platform.Emblems needs { std.sys.Fs } {
+    fn fetch(domains: Vec<str>) -> Vec<app.platform.Drawing> {
+        [
+            if d == "acme.example" {
+                app.platform.Drawing.Found {
+                    data: (try std.sys.Fs.read("app/demo/avatars/acme.test.png")).ok() ?? [],
+                }
+            } else { app.platform.Drawing.Missing }
+            for d in domains
+        ]
+    }
 }

@@ -1,1 +1,3 @@
 crowded_line app/demo/newsletter.blood It is a mail in HTML, whose styles are full of semicolons.
+personal goldens/reader/companies.senders Which addresses are personal is what it tests. Everyone in it is invented.
+personal goldens/reader/companies.senders.golden Which addresses are personal is what it tests. Everyone in it is invented.

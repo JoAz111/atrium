@@ -48,3 +48,23 @@ uint32_t atrium_stay_keep(uint64_t host) {
 }
 
 uint32_t atrium_stay_is_hidden(void) { return NSApp.isHidden ? 1 : 0; }
+
+static NSString *text(const uint8_t *bytes, size_t len) {
+    return [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+uint32_t atrium_stay_admit(const uint8_t *title, size_t title_len, const uint8_t *why,
+                           size_t why_len) {
+    if (!NSThread.isMainThread) return 0;
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = text(title, title_len);
+        alert.informativeText = text(why, why_len);
+        [alert addButtonWithTitle:@"Quit"];
+        [NSApp activate];
+        [alert runModal];
+        return 1;
+    }
+}

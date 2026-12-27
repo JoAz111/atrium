@@ -6,4 +6,6 @@ pub extern service App {
     /// From now on, closing this window of Blood only hides the app. Returns 0 where it still ends.
     fn keep(host: u64) -> u32 = "atrium_stay_keep"
     fn is_hidden() -> u32 = "atrium_stay_is_hidden"
+    /// Says why the app cannot start. Returns 0 where nobody can see that.
+    fn admit(title: [u8], why: [u8]) -> u32 = "atrium_stay_admit"
 }

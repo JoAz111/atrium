@@ -15,16 +15,23 @@ pub extern service Engine {
     ) -> u32 = "atrium_page_picture"
     /// Starts the web engine ahead of time, since the first mail would have to wait for it.
     fn warm() = "atrium_page_warm"
-    /// Puts a mail into a window of Blood, hidden until it is placed. Returns 0 without an engine.
+    /// Whether a mail can be held yet, which takes a moment after this is asked for the first time.
+    fn can_hold() -> u32 = "atrium_page_can_hold"
+    /// Puts a mail into a window of Blood, hidden until it is placed. While it `is_held`, no sender
+    /// hears of it, as it fetches no pictures before it is placed. Returns 0 without an engine.
     fn open(
         host: u64,
         key: u64,
         html: [u8],
         script: [u8],
         is_dark: u32,
+        is_held: u32,
     ) -> u32 = "atrium_page_open"
     /// Moves it. First x, y, width and height, and then the same of the part that can be seen.
     fn place(key: u64, place: [f32]) = "atrium_page_place"
+    /// Keeps a mail ready out of sight, laid out and painted. x, y, width and height say where it
+    /// will be seen, and `place` then shows it at once.
+    fn park(key: u64, place: [f32]) = "atrium_page_park"
     /// In points, or 0 while it is not known.
     fn height(key: u64) -> u32 = "atrium_page_height"
     fn close(key: u64) = "atrium_page_close"

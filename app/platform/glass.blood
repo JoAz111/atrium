@@ -1,9 +1,6 @@
 /// What only the window of one system looks like.
 namespace app.platform
 
-/// Blood draws them on macOS only.
-pub fn has_glass() -> bool { std.os.target() is .MacOs }
-
 /// Whether designed mails can be shown as they are. `page_none.c` stands in where they cannot.
 pub fn has_pages() -> bool { std.os.target() is .MacOs }
 

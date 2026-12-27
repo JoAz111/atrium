@@ -53,7 +53,7 @@ priv fn seed(id: u64) -> Option<Seed> {
 /// Everything at once. The window shows what belongs to the list that it asked for.
 priv fn all_mail(
     source: core.state.Source,
-    category: core.mail.Category,
+    filter: core.mail.Filter,
     deed_number: u64,
 ) -> core.state.News {
     let count = RECENT.len() + OLDER.len()
@@ -61,7 +61,7 @@ priv fn all_mail(
     let threads = [thread(id, s) for (id, s) in seeds]
     .Mail(core.state.Mail {
         source,
-        category,
+        filter,
         unread_count: threads.filter({ t => t.is_unread && t.place is .Inbox }).len(),
         deed_number,
         threads,
@@ -88,13 +88,17 @@ pub struct Memory {
 
 priv fn answer(effect: core.state.Effect, mut m: Memory) -> Vec<core.state.News> {
     match effect {
-        .LoadMail { source, category, deed_number, is_first, .. } => {
+        .LoadMail { source, filter, deed_number, is_first, .. } => {
             // Nothing is stored, so only the window knows what was decided since.
             if !is_first { return [.MailIsThere] }
             let owner = core.state.Owner { name: NAME, address: ADDRESS }
-            [.Account { owner }, all_mail(source, category, deed_number)]
+            [.Account { owner }, all_mail(source, filter, deed_number)]
         }
-        .LoadThread { thread, visit } => match seed(thread) {
+        .Prepare { thread } => match seed(thread) {
+            .Some(s) => [.Ready { thread, messages: conversation(thread, s) }]
+            .None => []
+        }
+        .LoadThread { thread, visit, .. } => match seed(thread) {
             .Some(s) => [.Thread { visit, messages: conversation(thread, s) }]
             .None => [.ThreadFailed { visit }]
         }

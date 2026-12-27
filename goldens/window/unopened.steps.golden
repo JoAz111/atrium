@@ -1,0 +1,18 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+newsletter Our spring sale
+front
+wait Our spring sale
+rest
+heard 0
+    1 in the web engine, and its sender heard: nothing
+click Our spring sale
+heard 5
+    1 in the web engine, and its sender heard: /cell /large /open.gif?who=ada /sheet /table
+press escape
+heard 0
+    1 in the web engine, and its sender heard: nothing

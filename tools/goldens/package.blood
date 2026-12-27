@@ -9,5 +9,6 @@ Package {
         Dep { name: "core", caps: [] }
         Dep { name: "mime", caps: [] }
         Dep { name: "reader", caps: [] }
+        Dep { name: "seal", caps: [], allow_ffi: true }
     ]
 }

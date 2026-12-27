@@ -1,0 +1,41 @@
+/// The chip of this computer that keeps keys. A service, so that no scenario bothers the real one.
+namespace app.platform
+
+pub shareable service Lock {
+    /// What is always the same on this computer, and different on every other. May be empty.
+    fn machine() -> Vec<u8>
+    /// Nothing if this computer has no such chip.
+    fn close(secret: [u8]) -> Option<Vec<u8>>
+    /// Takes exactly what `close` made on this computer. See [[app.safe.unlocked]] for why.
+    fn open(locked: [u8]) -> Option<Vec<u8>>
+}
+
+pub const MACHINE_BYTES: u64 = 16
+/// A key and a short secret take a few hundred bytes.
+pub const LOCKED_BYTES_MAX: u64 = 2_048
+
+pub layer Lock.System: Lock needs { seal.Chip } {
+    fn machine() -> Vec<u8> {
+        let into = Vec.filled(MACHINE_BYTES, 0u8)
+        let count = seal.Chip.machine(mut into)
+        assert count <= MACHINE_BYTES
+        into.truncate(count)
+        into
+    }
+    fn close(secret: [u8]) -> Option<Vec<u8>> {
+        let into = Vec.filled(LOCKED_BYTES_MAX, 0u8)
+        let count = seal.Chip.lock(secret, mut into)
+        assert count <= LOCKED_BYTES_MAX
+        into.truncate(count)
+        if count == 0 { .None } else { .Some(into) }
+    }
+    fn open(locked: [u8]) -> Option<Vec<u8>> {
+        assert locked.len > 0
+        assert locked.len <= LOCKED_BYTES_MAX
+        let into = Vec.filled(LOCKED_BYTES_MAX, 0u8)
+        let count = seal.Chip.unlock(locked, mut into)
+        assert count <= LOCKED_BYTES_MAX
+        into.truncate(count)
+        if count == 0 { .None } else { .Some(into) }
+    }
+}

@@ -226,14 +226,14 @@ priv fn settle(
 }
 
 /// Fetches the text of a conversation. What we know about its messages stays, as this answer may
-/// be older.
+/// be older. Returns whether there was a message in it that nobody here knew.
 pub fn open(
     account: u64,
     shelf: core.replay.Shelf,
     thread: u64,
     now_ms: u64,
-) needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
-    let .Some(remote) = sync.store.remote_thread(thread)? else { return }
+) -> bool needs { sync.Endpoint, sql.Db } fails { sql.Error, sync.Trouble } {
+    let .Some(remote) = sync.store.remote_thread(thread)? else { return false }
     let letters = sync.Endpoint.conversation(remote)?
     sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
         let touched: Vec<u64> = []
@@ -245,7 +245,9 @@ pub fn open(
             }
             sync.store.put_body(account, full.letter.remote, full.body)?
         }
+        let has_changed = !touched.is_empty()
         sync.store.refresh_all(touched, shelf)?
+        has_changed
     } }?
 }
 

@@ -1,0 +1,96 @@
+/// Looks at what a thief of the disk would see of a scenario's mail.
+namespace scenarios
+
+/// What a store for passwords holds.
+priv struct Purse { sign_in: Option<str> = .None, mail_key: Option<str> = .None }
+
+/// What a password store does, without one.
+pub layer app.platform.Vault.Pocket(kept: Mutex<Purse>): app.platform.Vault {
+    fn load(entry: app.platform.Entry) -> app.platform.Kept {
+        let found = kept.with { mut k =>
+            match entry { .SignIn => k.sign_in.clone(), .MailKey => k.mail_key.clone() }
+        }
+        if found is .Some(secret) { .Here { secret } } else { .Nowhere }
+    }
+    fn save(entry: app.platform.Entry, secret: str) -> bool {
+        put_in(kept, entry, .Some(secret.clone()))
+        true
+    }
+    fn clear(entry: app.platform.Entry) { put_in(kept, entry, .None) }
+}
+
+priv fn put_in(kept: Mutex<Purse>, entry: app.platform.Entry, move secret: Option<str>) {
+    kept.with { mut k =>
+        match entry { .SignIn => { k.sign_in = secret }, .MailKey => { k.mail_key = secret } }
+    }
+}
+
+/// Stands for the chip, so that no scenario ever bothers the real one. What it locks is only turned
+/// around, with a word in front.
+pub layer app.platform.Lock.Paper: app.platform.Lock {
+    fn machine() -> Vec<u8> { std.bytes.of_str("a paper computer").clone() }
+    fn close(secret: [u8]) -> Option<Vec<u8>> {
+        let out = std.bytes.of_str(PAPER).clone()
+        for b in secret { out.push(b ^ 0xff) }
+        .Some(out)
+    }
+    fn open(locked: [u8]) -> Option<Vec<u8>> {
+        // The real one may crash the computer when it gets anything else.
+        assert locked.len > PAPER.len()
+        assert locked[0..PAPER.len()] == std.bytes.of_str(PAPER)
+        .Some([b ^ 0xff for b in locked[PAPER.len()..locked.len]])
+    }
+}
+
+priv const PAPER: str = "locked by paper: "
+
+/// Changes one letter of the key that the system keeps for us, in the middle of what the chip
+/// would get.
+priv fn damage(kept: Kept) {
+    kept.vault.with { mut k =>
+        let .Some(key) = k.mail_key.clone() else { return }
+        let middle = key.len() / 2
+        let letter = if key.byte(middle) == 'A' { "B" } else { "A" }
+        k.mail_key = .Some("${key[0..middle]}$letter${key[middle + 1..key.len()]}")
+    }
+}
+
+/// Opens the mail like the app does, or like it did before it encrypted anything.
+priv fn unlock(
+    kept: Kept,
+    is_before: bool,
+) -> app.safe.Ready needs { Theatre } fails { Wrong } {
+    if is_before { return app.safe.Ready { key: .None } }
+    provide { app.platform.Vault.Pocket(kept.vault), app.platform.Lock.Paper } {
+        try { app.safe.open(kept.path)? } catch {
+            std.sys.IoError { path, .. } => fail Wrong { why: "the mail does not open: $path" }
+            std.os.Errno { .. } => fail Wrong { why: "no random numbers" }
+            e => fail Wrong { why: "the mail does not open: $e" }
+        }
+    }
+}
+
+/// Which files of the app `words` can be read in, or in the names of which. The downloads do not
+/// count, as they belong to whoever sits here.
+priv fn readable(kept: Kept, words: str) -> str needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let folders: Vec<str> = [""]
+    // Files of ours are never deeper than this.
+    for _ in 0..3 {
+        for folder in move std.mem.take(mut folders) {
+            let here = std.path.join(kept.folder, folder)
+            for e in (try std.sys.Fs.list(here)).ok() ?? [] {
+                let name = std.path.join(folder, e.name)
+                if name == "downloads" { continue }
+                let path = std.path.join(kept.folder, name)
+                let is_folder = (try std.sys.Fs.list(path)).is_ok()
+                if is_folder { folders.push(name.clone()) }
+                let bytes = if is_folder { [] } else { (try std.sys.Fs.read(path)).ok() ?? [] }
+                let text = std.text.from_utf8_lossy(bytes)
+                if e.name.contains(words) || text.contains(words) { out.push(e.name.clone()) }
+            }
+        }
+    }
+    out.sort()
+    "    ${if out.is_empty() { "nowhere" } else { "in ${std.text.join(out, ", ")}" }}\n"
+}

@@ -8,8 +8,8 @@ priv const PULL_MOVES_COUNT: u64 = 4
 @derive(Copy) priv struct Point { x: i32 = 0, y: i32 = 0 }
 
 /// `pull DX DY NAME` takes hold of a text on the window, or of a point of it with `at X Y` instead
-/// of a name, and moves that far to the right and down. `drop` lets go, and `tap` clicks there
-/// without another move. Returns whether `step` was one of them.
+/// of a name, and moves that far to the right and down. `drop` lets go, and `drop twice` clicks
+/// there again right after, as a nervous finger does. Returns whether `step` was one of them.
 priv fn pull(mut stage: Stage, path: str, step: str) -> bool needs {
     app.Outside, page.Engine, ui.WindowHost
 } fails { Wrong } {
@@ -18,11 +18,14 @@ priv fn pull(mut stage: Stage, path: str, step: str) -> bool needs {
         post(mut stage, ui.engine.EV_UP, 0, held_x, held_y)
         return true
     }
-    if step == "tap" {
+    if step == "drop twice" {
+        post(mut stage, ui.engine.EV_UP, 0, held_x, held_y)
+        settle(mut stage)
         post(mut stage, ui.engine.EV_DOWN, 0, held_x, held_y)
         post(mut stage, ui.engine.EV_UP, 0, held_x, held_y)
         return true
     }
+    if step.starts_with("push ") || step == "lift" { return push(mut stage, path, step)? }
     if !step.starts_with("pull ") { return false }
     let words = step.split(" ")
     if words.len() < 4 { fail Wrong { why: "$path: no such step: $step" } }
@@ -46,6 +49,39 @@ priv fn pull(mut stage: Stage, path: str, step: str) -> bool needs {
         }
         post(mut stage, ui.engine.EV_MOVE, 0, to.x, to.y)
         stage.pointer = to
+        settle(mut stage)
+    }
+    true
+}
+
+/// `push DX NAME` moves two fingers on a trackpad over a text, that far to the right, and `lift`
+/// takes them away. Then the system goes on for a moment, as after every push.
+priv fn push(mut stage: Stage, path: str, step: str) -> bool needs {
+    app.Outside, page.Engine, ui.WindowHost
+} fails { Wrong } {
+    let none = ui.Mods {}
+    if step == "lift" {
+        let end = ui.engine.pack_wheel_mods(none, .Ended, .None, true)
+        post(mut stage, ui.engine.EV_SCROLL, end, 0, 0)
+        settle(mut stage)
+        let on = ui.engine.pack_wheel_mods(none, .None, .Changed, true)
+        for _ in 0..PULL_MOVES_COUNT { post(mut stage, ui.engine.EV_SCROLL, on, -20 * 16, 0) }
+        let done = ui.engine.pack_wheel_mods(none, .None, .Ended, true)
+        post(mut stage, ui.engine.EV_SCROLL, done, 0, 0)
+        return true
+    }
+    let words = std.text.splitn(step, " ", 3)
+    if words.len() < 3 { fail Wrong { why: "$path: no such step: $step" } }
+    let .Some(place) = find(seen(mut stage), words[2], 1) else {
+        fail Wrong { why: "$path: nothing on the window says: ${words[2]}" }
+    }
+    let (x, y) = (place.x + place.w / 2.0, place.y + place.h / 2.0)
+    post(mut stage, ui.engine.EV_MOVE, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    settle(mut stage)
+    let part = (number_of(words[1]) * 16.0 / PULL_MOVES_COUNT.to_f32()).to_i32()
+    for _ in 0..PULL_MOVES_COUNT {
+        let moves = ui.engine.pack_wheel_mods(none, .Changed, .None, true)
+        post(mut stage, ui.engine.EV_SCROLL, moves, part, 0)
         settle(mut stage)
     }
     true

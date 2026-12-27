@@ -1,0 +1,96 @@
+/// Two fingers that push a conversation of the list aside: to the left archives it, and to the
+/// right marks it as read or unread.
+namespace core.state
+
+/// A row that is being pushed. Distances are in sixteenths of a point, as systems send them, and
+/// grow to the right.
+@derive(Copy, Eq, Show)
+pub struct Swipe {
+    pub thread: u64
+    pub moved: i64 = 0
+    pub at_ms: u64 = 0
+    /// The fingers are gone, and the system still sends how the push would run out.
+    pub is_over: bool = false
+    /// Whether any of that came yet.
+    pub is_rolling: bool = false
+}
+
+/// Less than this is a hand that shakes while it scrolls.
+priv const START: i64 = 12 * 16
+/// Letting go behind this does it.
+priv const REACH: i64 = 84 * 16
+priv const MOVED_MAX: i64 = 4_000 * 16
+/// A push, and what follows it, sends something at least this often.
+priv const PUSH_GAP_MS: u64 = 60
+priv const REST_GAP_MS: u64 = 150
+
+/// What letting go now would do.
+pub fn Swipe.action(w: Swipe) -> Option<Action> {
+    assert w.moved.abs() <= MOVED_MAX
+    if w.is_over { return .None }
+    if w.moved <= -REACH { .Some(.Archive) } else if w.moved >= REACH { .Some(.Unread) } else {
+        .None
+    }
+}
+
+/// How far the row is from its place, in points.
+pub fn Swipe.offset(w: Swipe) -> f32 {
+    assert w.moved.abs() <= MOVED_MAX
+    if w.is_over || w.moved.abs() < START { 0.0 } else { w.moved.to_f32() / 16.0 }
+}
+
+/// The fingers moved by `by`, or left when that is nothing. `thread` is what is below them, and
+/// only says where a new push starts.
+priv fn swipe(mut s: State, thread: u64, by: i64, at_ms: u64) {
+    let before = s.swipe ?? Swipe { thread, at_ms }
+    assert before.moved.abs() <= MOVED_MAX
+    assert !before.is_rolling || before.is_over
+    let gap_ms = at_ms.saturating_sub(before.at_ms)
+    if before.is_over && gap_ms <= REST_GAP_MS {
+        // Whatever rolls on must never take hold of the next row. Its end is nothing once more.
+        let is_done = by == 0 && before.is_rolling
+        let rolling = Swipe { at_ms, is_rolling: before.is_rolling || by != 0, ..before }
+        return s.swipe = if is_done { .None } else { .Some(rolling) }
+    }
+    if before.is_over && by == 0 { return s.swipe = .None }
+    let is_stale = before.is_over || (before.moved.abs() < START && gap_ms > PUSH_GAP_MS)
+    let w = if is_stale { Swipe { thread, at_ms } } else { before }
+    let .Some(at) = s.find(w.thread) else { return s.swipe = .None }
+    if by == 0 {
+        s.swipe = .Some(Swipe { thread: w.thread, at_ms, is_over: true })
+        if w.action() is .Some(action) { act(mut s, w.thread, action) }
+        return
+    }
+    // What is in no mailbox to leave stays where it is.
+    let least = if s.threads[at].place is .Inbox | .Snoozed { -MOVED_MAX } else { 0 }
+    let moved = std.num.clamp(w.moved + std.num.clamp(by, -MOVED_MAX, MOVED_MAX), least, MOVED_MAX)
+    assert moved >= least
+    assert moved <= MOVED_MAX
+    s.swipe = .Some(Swipe { moved, at_ms, ..w })
+}
+
+/// More than this never leave the list at once.
+priv const LEAVING_COUNT_MAX: u64 = 8
+
+/// Lets the window show how a conversation goes. It is out of every list already.
+priv fn wave(mut s: State, thread: core.mail.Thread) {
+    s.leaving.retain { t => t.id != thread.id }
+    if s.leaving.len() == LEAVING_COUNT_MAX {
+        s.leaving = [s.leaving[i].clone() for i in 1..s.leaving.len()]
+    }
+    assert !s.leaving.any({ t => t.id == thread.id })
+    s.leaving.push(thread.clone())
+    assert s.leaving.len() <= LEAVING_COUNT_MAX
+}
+
+/// Those of [[State.leaving]] that did not come back meanwhile.
+pub fn State.gone(s: State) -> Vec<core.mail.Thread> {
+    assert s.leaving.len() <= LEAVING_COUNT_MAX
+    let out: Vec<core.mail.Thread> = []
+    for t in s.leaving {
+        let is_back = if s.find(t.id) is .Some(at) { s.shows(s.threads[at]) } else { false }
+        if !is_back { out.push(t.clone()) }
+    }
+    assert out.len() <= s.leaving.len()
+    out
+}

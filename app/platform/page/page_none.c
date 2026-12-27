@@ -12,13 +12,18 @@ uint32_t atrium_page_picture(const uint8_t *html, size_t html_len, const uint8_t
 void atrium_page_warm(void) {}
 
 uint32_t atrium_page_open(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
-                          const uint8_t *script, size_t script_len, uint32_t is_dark) {
-    (void)host; (void)key; (void)html; (void)html_len; (void)script; (void)script_len;
+                          const uint8_t *script, size_t script_len, uint32_t is_dark,
+                          uint32_t is_held) {
+    (void)is_held; (void)host; (void)key; (void)html; (void)html_len; (void)script; (void)script_len;
     (void)is_dark;
     return 0;
 }
 
 void atrium_page_place(uint64_t key, const float *place, size_t place_len) {
+    (void)key; (void)place; (void)place_len;
+}
+
+void atrium_page_park(uint64_t key, const float *place, size_t place_len) {
     (void)key; (void)place; (void)place_len;
 }
 
@@ -33,7 +38,7 @@ size_t atrium_page_link(uint8_t *address, size_t address_len) {
 
 uint32_t atrium_page_edit(uint64_t host, uint64_t key, const uint8_t *html, size_t html_len,
                           const uint8_t *script, size_t script_len, uint32_t is_dark) {
-    return atrium_page_open(host, key, html, html_len, script, script_len, is_dark);
+    return atrium_page_open(host, key, html, html_len, script, script_len, is_dark, 0);
 }
 
 void atrium_page_run(uint64_t key, const uint8_t *script, size_t script_len) {
@@ -50,3 +55,5 @@ size_t atrium_page_said(uint64_t key, uint8_t *text, size_t text_len) {
 void atrium_page_seen(uint64_t key, float *place, size_t place_len) {
     (void)key; (void)place; (void)place_len;
 }
+
+uint32_t atrium_page_can_hold(void) { return 0; }

@@ -4,6 +4,7 @@
 ///     wait [N] TEXT       until the window says so, N times
 ///     server MAIL: LABELS until the server has it like this
 ///     arrive SUBJECT      somebody sends a mail
+///     business SUBJECT    a company sends a mail
 ///     flood NUMBER        so many mails arrive at once
 ///     offline, online     the network
 ///     sent                writes down what the server was given to send
@@ -13,15 +14,23 @@
 ///     choose NAME TEXT    makes a file, for the next time that files are asked for. With
 ///                         `7000000 bytes` as its text, it is that large
 ///     files               writes down which files were shown, addresses copied and files saved
-///     pictures            writes down which pictures the open conversation has
+///     pictures            writes down which pictures the open conversation has, once each of its
+///                         mails has some
 ///     book TITLE          somebody writes an event into the calendar, tomorrow at eleven
 ///     cancel TITLE        somebody deletes the events with this title
 ///     refuse              Google does not allow the next change of a calendar
 ///     hold, release       keeps back the end of a calendar that is read from its start
 ///     held                until somebody waits for that
 ///     rest                until nobody asked the server for a moment
-///     asked               writes down which changes of the calendar the server was asked for
+///     asked [N]           writes down which changes of the calendar the server was asked for, once
+///                         there are N
 ///     forget              what was read of the calendars is too old for the server to go on from
+///     newsletter SUBJECT  a shop sends a mail with pictures that only its own computer has
+///     heard N             writes down what that computer was asked for, once N things were
+///     readable WORDS      writes down which files of the app they can be read in
+///     unsealed            this act is played by the app from before it encrypted anything
+///     keyless             the system lost the key of the mail
+///     damage              one letter of that key is wrong
 ///     restart             closes the app, and opens it again with the same files
 namespace scenarios
 
@@ -36,77 +45,23 @@ priv const REST_MS: u64 = 700
 priv const WAIT_MS_MAX: u64 = 60_000
 
 /// What outlives a restart.
-priv struct Kept {
+priv linear struct Kept {
     /// The files that were shown.
     notes: Mutex<Vec<str>>
     folder: str
     server: Mutex<pretend.Server>
-    vault: Mutex<Option<str>>
+    vault: Mutex<Purse>
     path: str
     /// Whether to write pictures anew, or nothing when they cannot be compared here.
     pictures: Option<bool>
-}
-
-/// A mail in short: the subject, who sent it, its labels, and what it says.
-priv struct Seed { subject: str, from: str, labels: str, html: str }
-
-priv const SEEDS: [Seed; 5] = [
-    Seed {
-        subject: "Lunch on Friday",
-        from: "Maya Chen <maya@example.com>",
-        labels: "INBOX UNREAD",
-        html: "<p>Shall we say noon?</p>",
-    },
-    Seed {
-        subject: "Rent",
-        from: "\"Hill, Jonah\" <jonah@example.com>",
-        labels: "INBOX Label_1",
-        html: "<p>Please pay by the first.</p>",
-    },
-    Seed {
-        subject: "Your order",
-        from: "Shop <shop@example.com>",
-        labels: "INBOX CATEGORY_UPDATES",
-        html: "<p>On its way.</p>",
-    },
-    Seed {
-        subject: "Re: Tickets",
-        from: "Ada Example <ada@example.com>",
-        labels: "SENT",
-        html: "<p>I have them.</p>",
-    },
-    Seed {
-        subject: "You won",
-        from: "Luck <luck@example.com>",
-        labels: "SPAM",
-        html: "<p>Click here.</p>",
-    },
-]
-
-priv fn first_mail() -> pretend.Server {
-    let g = pretend.Server { address: "ada@example.com", now_ms: NOON_MS }
-    for i in 0..SEEDS.len() { g.deliver(note(i + 1, SEEDS[i], NOON_MS - (i + 1) * HOUR_MS)) }
-    first_bookings(mut g)
-    g
-}
-
-priv fn note(id: u64, seed: Seed, ms: u64) -> pretend.Note {
-    pretend.Note {
-        id: "mail$id",
-        thread: "talk$id",
-        labels: seed.labels.split(" "),
-        from: seed.from.clone(),
-        to: "Ada Example <ada@example.com>",
-        subject: seed.subject.clone(),
-        html: seed.html.clone(),
-        sent_ms: ms,
-        mail_id: "<mail$id@example.com>",
-    }
+    /// The computer that newsletters come from.
+    sender: std.os.Fd
 }
 
 priv bundle Theatre = {
     app.platform.Rope,
-    hand.Hand, page.Engine, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random,
+    hand.Hand, page.Engine, seal.Chip, stay.App,
+    std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Random,
     std.tasks.Tasks, ui.WindowHost,
 }
 
@@ -115,18 +70,21 @@ priv fn play_account(
     script: str,
     pictures: Option<bool>,
 ) -> str needs { Theatre } fails { std.sys.IoError, Wrong } {
+    if is_for_real(script) && !app.platform.has_pages() { return "" }
     let folder = std.r#test.TempDir.with_prefix("atrium")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let kept = Kept {
         server: Mutex.new(first_mail()),
-        vault: Mutex.new(.None),
+        vault: Mutex.new(Purse {}),
         notes: Mutex.new([]),
         folder: std.r#test.TempDir.path(folder).clone(),
         path: std.path.join(std.r#test.TempDir.path(folder), "mail.db"),
         pictures,
+        sender: open_sender()?,
     }
     defer {
-        let Kept { server, vault, notes, .. } = move kept
+        let Kept { server, vault, notes, sender, .. } = move kept
+        std.sys.Net.close_quiet(move sender)
         let _ = Mutex.into_inner(move notes)
         let _ = Mutex.into_inner(move server)
         let _ = Mutex.into_inner(move vault)
@@ -154,19 +112,40 @@ priv fn open_app(
     script: str,
     kept: Kept,
 ) -> str needs { Theatre } fails { sql.Error, Wrong } {
-    provide { sql.sqlite.Open(kept.path, readers: 2, busy_ms: 10_000) } {
-        sync.store.prepare()?
-        let ways = app.live.Ways.open(app.live.Folders {
-            cache: std.path.join(kept.folder, "files"),
-            downloads: std.path.join(kept.folder, "downloads"),
-        })
-        defer ways.close()
-        let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
-        defer { let _ = Mutex.into_inner(move attempt) }
-        let answer = Mutex.new("")
-        defer { let _ = Mutex.into_inner(move answer) }
-        beside(path, script, kept, ways, attempt, answer)?
+    let is_before = script.lines().any({ line => line.trim() == "unsealed" })
+    let ready = unlock(kept, is_before)?
+    let database = ready.database()
+    try {
+        provide { app.safe.Sealed(kept.path, database) } {
+            provide { sql.sqlite.Open(kept.path, readers: 2, busy_ms: 10_000) } {
+                sync.store.prepare()?
+                join(path, script, kept, ready)?
+            }
+        }
+    } catch {
+        std.os.Errno { .. } => fail Wrong { why: "$path: no random numbers" }
+        e => fail e
     }
+}
+
+priv fn join(
+    path: str,
+    script: str,
+    kept: Kept,
+    ready: app.safe.Ready,
+) -> str needs { Theatre, sql.Db } fails { Wrong } {
+    let ways = app.live.Ways.open(app.live.Folders {
+        cache: std.path.join(kept.folder, "files"),
+        opened: std.path.join(kept.folder, "opened"),
+        downloads: std.path.join(kept.folder, "downloads"),
+        key: ready.key.clone(),
+    })
+    defer ways.close()
+    let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
+    defer { let _ = Mutex.into_inner(move attempt) }
+    let answer = Mutex.new("")
+    defer { let _ = Mutex.into_inner(move answer) }
+    beside(path, script, kept, ways, ready.note, attempt, answer)?
 }
 
 priv fn beside(
@@ -174,11 +153,13 @@ priv fn beside(
     script: str,
     kept: Kept,
     ways: app.live.Ways,
+    note: str,
     attempt: Mutex<Option<app.live.Try>>,
     answer: Mutex<str>,
 ) -> str needs { Theatre, sql.Db } fails { Wrong } {
     provide {
         app.platform.Clipboard.Noted(kept.notes),
+        app.platform.Emblems.Drawn,
         app.platform.Files.Noted(kept.notes),
         app.platform.Vault.Pocket(kept.vault),
         app.platform.Zone.London,
@@ -188,13 +169,15 @@ priv fn beside(
         ui.desktop.Host.Memory,
     } {
         scope {
-            let desk = fork { app.live.attend(ways, "") }
+            let desk = fork { app.live.attend(ways, "", note) }
             let pump = fork { app.live.pump(ways.nudges, ways.orders) }
+            let emblems = fork { app.live.collect_emblems(ways) }
             let said = provide { app.Outside.Live(ways, attempt) } {
                 try perform(path, script, kept)
             }
             ways.shut_desk()
             desk.join_ok()
+            emblems.join_ok()
             ways.shut_pump()
             pump.join_ok()
             said?
@@ -213,18 +196,25 @@ priv fn perform(
             state: core.state.State.start(app.Outside.minute()),
             look: if is_dark { app.look.DARK } else { app.look.LIGHT },
             is_hidden: true,
+            has_pages: is_for_real(script),
             size: size_of(script),
         },
-        runner: ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x),
+        runner: if is_for_real(script) { ui.app.Runner.open<ui.app.Main, core.state.Msg>() } else {
+            ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x)
+        },
     }
     defer stage.runner.close()
     stage.runner.set_idle_wait_ms(1)
     let out = ""
     settle(mut stage)
+    let is_shown = !stage.desk.has_pages
+        || hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN)) != 0
+    if !is_shown { fail Wrong { why: "$path: no hand for this window" } }
     for line in script.lines() {
         let step = line.trim()
         if step.is_empty() || step == "account" || is_setting(step) { continue }
         out.push("$step\n")
+        if step == "speed" { return race(mut stage)? }
         if step == "look" || step == "look side" {
             out.push(look(mut stage, step == "look side"))
         } else if step.starts_with("picture ") {
@@ -238,15 +228,27 @@ priv fn perform(
         } else if step == "files" {
             let _ = wait(mut stage, { mut s => s.desk.state.fetching.is_none() })
             out.push(shown_files(kept))
-        } else if step == "pictures" { out.push(shown_pictures(stage)) } else if step == "sent" {
+        } else if step == "pictures" {
+            let _ = wait(mut stage, { mut s => !shown_pictures(s).contains(" 0 of ") })
+            out.push(shown_pictures(stage))
+        } else if step == "sent" {
             out.push(kept.server.with { mut g => g.describe_sent() })
-        } else if step == "asked" {
+        } else if step.starts_with("readable ") {
+            out.push(readable(kept, step["readable ".len()..step.len()]))
+        } else if step.starts_with("heard ") {
+            let count = std.num.parse_u64(step["heard ".len()..step.len()]) ?? 0
+            out.push(heard(mut stage, kept.sender, count))
+        } else if step == "asked" || step.starts_with("asked ") {
+            let count = std.num.parse_u64(step["asked".len()..step.len()].trim()) ?? 0
+            let _ = wait(mut stage, { mut _s =>
+                kept.server.with { mut g => g.asked.len() >= count }
+            })
             out.push(kept.server.with { mut g => g.describe_asked() })
         } else if !heed(mut stage, path, step, mut out)? && !steer(mut stage, path, step, kept)?
             && !pull(mut stage, path, step)? {
             act(mut stage, path, step)?
         }
-        settle(mut stage)
+        come_to_rest(mut stage)
     }
     out
 }
@@ -289,12 +291,23 @@ priv fn steer(
             let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
             g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
         }
+        "business" => kept.server.with { mut g =>
+            let from = "Acme <no-reply@mail.acme.example>"
+            let seed = Seed { subject: rest.clone(), from, ..SEEDS[0].clone() }
+            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
+        }
         "flood" => kept.server.with { mut g =>
             let count = std.num.min(std.num.parse_u64(rest) ?? 0, 50)
             for i in 0..count {
                 let seed = Seed { subject: "Wave ${i + 1}", ..SEEDS[i % 2].clone() }
                 g.deliver(note(100 + g.notes.len(), seed, NOON_MS + LATER_MS + i * 1_000))
             }
+        }
+        "newsletter" => {
+            let mail = try { newsletter(kept.sender, rest)? } catch {
+                std.sys.IoError { path: at, .. } => fail Wrong { why: "$path: no server at $at" }
+            }
+            kept.server.with { mut g => g.deliver(mail) }
         }
         "parcel" => kept.server.with { mut g => g.deliver(parcel(rest)) }
         "offline" => kept.server.with { mut g => g.is_offline = true }
@@ -321,6 +334,8 @@ priv fn steer(
             if !is_so { fail Wrong { why: "$path: the server never rests" } }
         }
         "release" => kept.server.with { mut g => g.is_held = false }
+        "keyless" => kept.vault.with { mut k => k.mail_key = .None }
+        "damage" => damage(kept)
         "revoke" => kept.server.with { mut g => g.is_revoked = true }
         verb => return kept.server.with { mut g => book_there(mut g, verb, rest) }
     }

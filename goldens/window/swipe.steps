@@ -1,0 +1,20 @@
+push -60 Stripe
+look
+picture swipe-near
+lift
+look
+push -120 Stripe
+picture swipe-archive
+lift
+look
+push 120 GitHub
+picture swipe-unread
+lift
+look
+push -120 Linear
+press j
+look
+click All Mail
+push -120 Airbnb
+lift
+look

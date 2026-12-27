@@ -74,7 +74,9 @@ pub fn write(
 /// The server mentioned a message, so it is not among those that a sweep asks for.
 pub fn hear_of(account: u64, remote: str) needs { sql.Db } fails { sql.Error } {
     assert !remote.is_empty()
-    let heard = sql"UPDATE messages SET round = (SELECT round FROM accounts WHERE id = $account)
+    // Asked for by itself, as `bsqlite` reads a whole table for a change that asks a question.
+    let round = sql"SELECT round FROM accounts WHERE id = $account".scalar<u64>()?
+    let heard = sql"UPDATE messages SET round = $round
         WHERE account = $account AND remote = $remote".exec()?
     assert heard <= 1
 }

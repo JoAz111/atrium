@@ -5,8 +5,11 @@ type 98765-ada.apps.googleusercontent.com
 click Continue with Google
 wait Lunch on Friday
 wait Rent
+rest
 offline
-click Rent
+click Sent
+wait Re: Tickets
+click Re: Tickets
 wait This conversation did not load. Open it again.
 look
 picture thread-failed

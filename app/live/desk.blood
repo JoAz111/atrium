@@ -6,10 +6,11 @@ namespace app.live
 pub enum Order {
     List {
         source: core.state.Source
-        category: core.mail.Category
+        filter: core.mail.Filter
         count_max: u64
     }
-    Thread { thread: u64, visit: u64 }
+    Thread { thread: u64, visit: u64, is_here: bool }
+    Prepare { thread: u64 }
     Do { thread: u64, deed: core.replay.Deed, number: u64 }
     /// The service led back here.
     SignIn { attempt: Try, code: str }
@@ -35,6 +36,8 @@ pub enum Order {
 priv const WAITING_COUNT_MAX: u64 = 16
 /// How long it says that something was not done.
 priv const ADMIT_MS: u64 = 10_000
+/// What was lost is read more slowly.
+priv const NOTE_MS: u64 = 60_000
 /// While mail pours in, the window gets a new list this often.
 priv const LIST_EVERY_MS: u64 = 400
 priv const IDLE_MS: u64 = 60_000
@@ -46,7 +49,7 @@ pub const ORDERS_COUNT_MAX: u64 = 1_024
 priv struct Desk {
     engine: Option<sync.Engine> = .None
     source: core.state.Source = .Mailbox { mailbox: .Inbox }
-    category: core.mail.Category = .Priority
+    filter: core.mail.Filter = .Only { category: .Priority }
     count_max: u64 = core.mail.THREADS_PAGE_COUNT
     /// The number of the last decision that is in the database.
     deed_number: u64 = 0
@@ -59,6 +62,10 @@ priv struct Desk {
     /// The conversation that was shown last, and the pictures in it that are on their way.
     viewed: Option<Waiting> = .None
     pictures: Vec<u64> = []
+    /// Conversations that the window has already, the latest one last, and those that it will have
+    /// once their text is here.
+    prepared: Vec<u64> = []
+    promised: Vec<u64> = []
     asked: Vec<Asked> = []
     hunt: Option<Hunt> = .None
     /// The conversation that somebody opened last.
@@ -71,12 +78,15 @@ priv struct Desk {
     /// The days of the calendar that the window shows, and what it knows of them.
     days: Option<Days> = .None
     planned: Option<core.state.Known> = .None
+    /// Whose emblems were asked for.
+    companies: Vec<str> = []
 }
 
-/// The ways from the desk to the others.
+/// The ways between the desk and the others.
 pub struct Ways {
     pub orders: std.sync.Channel<Order>
     pub nudges: std.sync.Channel<Nudge>
+    pub companies: std.sync.Channel<Vec<str>>
     pub box: std.sync.Channel<app.Parcel>
     pub bell: Bell
     pub book: Mutex<Book>
@@ -87,6 +97,7 @@ pub fn Ways.open(move folders: Folders) -> Ways {
     Ways {
         orders: std.sync.Channel.new<Order>(ORDERS_COUNT_MAX),
         nudges: std.sync.Channel.new<Nudge>(NUDGES_COUNT_MAX),
+        companies: std.sync.Channel.new<Vec<str>>(COMPANIES_LISTS_COUNT_MAX),
         box: std.sync.Channel.new<app.Parcel>(PARCELS_COUNT_MAX),
         bell: Bell.new(),
         book: Mutex.new(Book {}),
@@ -94,10 +105,12 @@ pub fn Ways.open(move folders: Folders) -> Ways {
     }
 }
 
-/// Lets the desk end once it did everything that it was asked to. What it says goes nowhere.
+/// Lets the desk end once it did everything that it was asked to, and the search for emblems. What
+/// it says goes nowhere.
 pub fn Ways.shut_desk(ways: Ways) {
     ways.box.close()
     ways.orders.close()
+    ways.companies.close()
 }
 
 /// Lets the pump end. It comes last, as the desk may just have given it a mail to send.
@@ -105,9 +118,10 @@ pub fn Ways.shut_pump(ways: Ways) { ways.nudges.close() }
 
 /// Call it once the threads are gone.
 pub fn Ways.close(move ways: Ways) {
-    let Ways { orders, nudges, box, bell, book, .. } = move ways
+    let Ways { orders, nudges, companies, box, bell, book, .. } = move ways
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move nudges)
+    std.sync.Channel.release(move companies)
     std.sync.Channel.release(move box)
     bell.close()
     let _ = Mutex.into_inner(move book)
@@ -132,14 +146,21 @@ priv fn tell(ways: Ways, move news: core.state.News) needs { app.platform.Rope }
     ways.bell.ring()
 }
 
-/// Runs until its channel is closed. `client` is used when nobody signed in before.
-pub fn attend(ways: Ways, client: str) needs { Room } {
+/// Runs until its channel is closed. `client` is used when nobody signed in before. `note` is what
+/// somebody should know about the start.
+pub fn attend(ways: Ways, client: str, note: str) needs { Room } {
     let desk = Desk {}
     tidy_files(ways)
-    let kept = app.platform.Vault.load() ?? ""
+    // What was open when the app ended is not needed any more.
+    defer { let _ = forget_all(ways.folders.opened) }
+    let kept = app.platform.Vault.load(.SignIn).text()
     let grant = (try std.json.decode<Grant>(kept)).ok()
     if grant is .Some(g) { enter(mut desk, ways, g, Pass {}) } else {
-        tell(ways, .SignedOut { client: client.clone(), why: "" })
+        tell(ways, .SignedOut { client: client.clone(), why: note.clone() })
+    }
+    if !note.is_empty() {
+        admit(mut desk, ways, note)
+        desk.status_until_ms = now_ms() + NOTE_MS
     }
     // Ends: when the window closes the channel.
     loop {
@@ -171,18 +192,22 @@ priv fn obey(
     move order: Order,
 ) needs { Room } fails { sql.Error } {
     match move order {
-        .List { source, category, count_max } => {
+        .List { source, filter, count_max } => {
             desk.source = source
-            desk.category = category
+            desk.filter = filter
             desk.count_max = count_max
             // The window forgot the last one, so it needs an answer even when nothing changed.
             desk.shown = .None
             show_list(mut desk, ways)?
         }
-        .Thread { thread, visit } => {
+        .Thread { thread, visit, is_here } => {
             desk.guest = .Some(thread)
-            show_thread(mut desk, ways, thread, visit)?
+            let view = Waiting { thread, visit }
+            if is_here && desk.prepared.contains(thread) { view_now(mut desk, view) } else {
+                show_thread(mut desk, ways, view)?
+            }
         }
+        .Prepare { thread } => prepare(mut desk, ways, thread)?
         .Do { thread, deed, number } => {
             assert number > desk.deed_number
             desk.deed_number = number
@@ -242,11 +267,15 @@ priv fn hear(
             desk.is_stale = true
             complain(mut desk, ways, "")
         }
-        .Opened { thread } => for w in stop_waiting(mut desk, thread) {
-            tell_thread(mut desk, ways, w)?
+        .Opened { thread } => {
+            for w in stop_waiting(mut desk, thread) { tell_thread(mut desk, ways, w)? }
+            keep_promise(mut desk, ways, thread)?
         }
-        .OpenFailed { thread } => for w in stop_waiting(mut desk, thread) {
-            tell(ways, .ThreadFailed { visit: w.visit })
+        .OpenFailed { thread } => {
+            for w in stop_waiting(mut desk, thread) {
+                tell(ways, .ThreadFailed { visit: w.visit })
+            }
+            desk.promised.retain { t => t != thread }
         }
         .Planned => show_plan(mut desk, ways)?
         // The mail itself comes back with the next look at what is new.
@@ -280,7 +309,7 @@ priv fn hear(
             .SignIn => {
                 let known = ways.book.with { mut b => b.grant.clone() }
                 let client = if known is .Some(g) { g.client.clone() } else { "" }
-                app.platform.Vault.clear()
+                app.platform.Vault.clear(.SignIn)
                 let why = "${service_name(ways)} ended the sign-in. Please sign in again."
                 leave(mut desk, ways, client, why)
             }
@@ -304,26 +333,12 @@ priv fn stop_waiting(mut desk: Desk, thread: u64) -> Vec<Waiting> {
     out
 }
 
-/// In the year 2255. Blood counts nanoseconds, and has no room for much more.
-priv const SECONDS_MAX: u64 = 9_000_000_000
-
-/// On the wall of whoever sits at this computer, or in London without summer when the system does
-/// not know the zone.
-priv fn minute_of(ms: u64) -> core.day.Minute needs { std.sys.Clock } {
-    let seconds = std.num.min(ms / 1_000, SECONDS_MAX).to_i64()
-    let moment = std.time.Timestamp { ns: seconds * 1_000_000_000 }
-    let offset = (try std.sys.Clock.zone_offset(moment)).ok() ?? 0
-    let here = seconds + offset
-    let minutes = std.num.max(here, 0).to_u64() / 60
-    core.day.Minute(std.num.min(minutes, core.day.MINUTE_MAX))
-}
-
 priv fn show_list(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
     let .Some(engine) = desk.engine else { return }
     let shelf = engine.shelf()?
     // One more tells whether there are any older ones.
     let count_max = desk.count_max + 1
-    let rows = sync.store.list(engine.account, shelf, desk.source, desk.category, count_max)?
+    let rows = sync.store.list(engine.account, shelf, desk.source, desk.filter, count_max)?
     let has_more = rows.len() == count_max
     rows.truncate(desk.count_max)
     let me = owner_of(ways).address
@@ -334,7 +349,7 @@ priv fn show_list(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error }
     let guest = sync.store.threads(guests, me, { ms => minute_of(ms) })?
     let mail = core.state.Mail {
         source: desk.source,
-        category: desk.category,
+        filter: desk.filter,
         threads: sync.store.threads(rows, me, { ms => minute_of(ms) })?,
         guest: if guest.is_empty() { .None } else { .Some(guest[0].clone()) },
         labels: sync.store.labels(engine.account)?,
@@ -347,53 +362,6 @@ priv fn show_list(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error }
     let is_same = if desk.shown is .Some(old) { old == mail } else { false }
     if is_same { return }
     desk.shown = .Some(mail.clone())
+    want_emblems(mut desk, ways, mail.threads)
     tell(ways, .Mail(mail))
-}
-
-priv fn show_thread(
-    mut desk: Desk,
-    ways: Ways,
-    thread: u64,
-    visit: u64,
-) needs { Room } fails { sql.Error } {
-    let pages = sync.store.pages(thread)?
-    let is_here = !pages.is_empty() && pages.all({ p => p.html.is_some() })
-    if is_here { return tell_thread(mut desk, ways, Waiting { thread, visit })? }
-    if desk.waiting.len() == WAITING_COUNT_MAX {
-        let first = desk.waiting[0]
-        desk.waiting = [desk.waiting[i] for i in 1..desk.waiting.len()]
-        tell(ways, .ThreadFailed { visit: first.visit })
-    }
-    desk.waiting.push(Waiting { thread, visit })
-    let _ = ways.nudges.send(.Open { thread })
-}
-
-/// What a conversation says, and the pictures in it that are not here yet.
-priv fn messages(
-    ways: Ways,
-    thread: u64,
-) -> (Vec<core.mail.Message>, Vec<u64>) needs {
-    sql.Db, std.sys.Clock, std.sys.Fs
-} fails { sql.Error } {
-    let out: Vec<core.mail.Message> = []
-    let missing: Vec<u64> = []
-    let room = PICTURES_BYTES_MAX
-    for page in sync.store.pages(thread)? {
-        let html = page.html ?? ""
-        let text = page.text ?? ""
-        let unpacked = unpack(ways, page.id, html, mut room)?
-        missing.append_move(unpacked.missing.clone())
-        out.push(core.mail.Message {
-            id: page.id,
-            sender: page.sender.clone(),
-            address: page.address.clone(),
-            recipients: page.recipients.clone(),
-            minute: minute_of(page.sent_ms),
-            document: if html.is_empty() { reader.from_text(text) } else { reader.from_html(html) },
-            design: if reader.is_designed(html) { .Some(unpacked.html.clone()) } else { .None },
-            files: unpacked.files.clone(),
-        })
-    }
-    assert out.len() <= core.mail.MESSAGES_COUNT_MAX
-    (out, missing)
 }

@@ -7,8 +7,8 @@ pub fn command(program: str, move arguments: Vec<str>) -> std.sys.Command {
     out
 }
 
-/// What a program printed, and whether it says that it went well.
-pub struct Told { pub text: str, pub is_fine: bool }
+/// What a program printed, and how it ended. There is no `code` when something stopped it.
+pub struct Told { pub text: str, pub is_fine: bool, pub code: Option<u8> = .None }
 
 /// Runs a short program with `input` as its standard input, where other programs cannot look.
 /// Returns what it printed when it went well. The program has to end by itself.
@@ -30,8 +30,8 @@ pub fn ask_program(c: std.sys.Command, input: str) -> Option<Told> needs { std.s
     let .Some(out) = (try child.close()).ok() else {
         return .Some(Told { text: "", is_fine: false })
     }
-    let is_fine = if out.status is .Code { code } { code == 0 } else { false }
-    .Some(Told { text: out.stdout.clone(), is_fine })
+    let code: Option<u8> = if out.status is .Code { code } { .Some(code) } else { .None }
+    .Some(Told { text: out.stdout.clone(), is_fine: code == .Some(0), code })
 }
 
 /// The folder for the mail of this user, or nothing when the system does not say.

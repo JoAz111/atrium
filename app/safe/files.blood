@@ -1,0 +1,38 @@
+/// Encrypts files whole, one by one. Whoever changes one, or puts one in the place of another, gets
+/// nothing out of it.
+namespace app.safe
+
+priv const NONCE_BYTES: u64 = 12
+priv const NAME_BYTES: u64 = 16
+
+/// What a file is called on the disk. It tells nothing about `name`.
+pub fn Key.hidden(key: Key, name: str) -> str ensures { r => r.len() == 2 * NAME_BYTES } {
+    std.enc.hex_str(std.crypto.hmac_sha256(key.files, std.bytes.of_str(name))[0..NAME_BYTES])
+}
+
+/// `name` has to be the same when it is opened. Nothing if there is no luck for it, or it is too
+/// long.
+pub fn Key.close(key: Key, name: str, data: [u8]) -> Option<Vec<u8>> needs { std.sys.Random } {
+    let nonce = (try std.sys.Random.bytes(NONCE_BYTES)).ok()?
+    assert nonce.len() == NONCE_BYTES
+    let size = NONCE_BYTES + data.len + std.crypto.AEAD_TAG_LEN
+    let out = std.bytes.Bytes.with_capacity(size)
+    out.push_bytes(nonce)
+    let about = std.bytes.of_str(name)
+    let sealed = try std.crypto.aes_gcm_seal(key.files, nonce, about, data, mut out)
+    if sealed.is_err() { return .None }
+    assert out.len() == size
+    .Some(out.view_of().to_vec())
+}
+
+/// Nothing if it is not what was put in.
+pub fn Key.open(key: Key, name: str, whole: [u8]) -> Option<Vec<u8>> {
+    if whole.len < NONCE_BYTES + std.crypto.AEAD_TAG_LEN { return .None }
+    let out = std.bytes.Bytes.with_capacity(whole.len)
+    let (nonce, sealed) = (whole[0..NONCE_BYTES], whole[NONCE_BYTES..whole.len])
+    let about = std.bytes.of_str(name)
+    let opened = try std.crypto.aes_gcm_open(key.files, nonce, about, sealed, mut out)
+    if opened.is_err() { return .None }
+    assert out.len() + NONCE_BYTES + std.crypto.AEAD_TAG_LEN == whole.len
+    .Some(out.view_of().to_vec())
+}

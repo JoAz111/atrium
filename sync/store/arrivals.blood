@@ -5,7 +5,14 @@ namespace sync.store
 priv const NEWS_MS_MAX: u64 = 24 * 60 * 60_000
 
 @derive(sql.Row)
-priv struct ArrivalRow { thread: u64, sender: str, address: str, subject: str }
+priv struct ArrivalRow {
+    id: u64
+    thread: u64
+    sent_ms: u64
+    sender: str
+    address: str
+    subject: str
+}
 
 /// Those of `remotes` that lie unread in the inbox, one for each conversation, the newest first.
 /// They have to be messages that were not known before. Until everything is here, that alone does
@@ -19,14 +26,20 @@ pub fn arrivals(
     if remotes.is_empty() { return [] }
     assert remotes.len() <= sync.PAGE_ITEMS_COUNT_MAX
     let .Some(inbox) = shelf.find(.Inbox) else { return [] }
-    let names = [r.clone() for r in remotes]
     let since_ms = now_ms.saturating_sub(NEWS_MS_MAX)
-    let rows = sql"SELECT m.thread, m.sender, m.address, m.subject FROM messages m
-        JOIN accounts a ON a.id = m.account AND m.sent_ms >= a.since_ms
-        JOIN message_boxes b ON b.message = m.id AND b.box = $inbox
-        WHERE m.account = $account AND m.remote IN ${sql.list(names)} AND m.is_unread = 1
-            AND m.sent_ms >= $since_ms
-        ORDER BY m.sent_ms DESC, m.id DESC".query_as<ArrivalRow>()?
+    let rows: Vec<ArrivalRow> = []
+    // One by one, as `bsqlite` compares every message of the account with a list after `IN`.
+    for remote in remotes {
+        rows.append_move(sql"SELECT m.id, m.thread, m.sent_ms, m.sender, m.address, m.subject
+            FROM messages m
+            JOIN accounts a ON a.id = m.account AND m.sent_ms >= a.since_ms
+            JOIN message_boxes b ON b.message = m.id AND b.box = $inbox
+            WHERE m.account = $account AND m.remote = $remote AND m.is_unread = 1
+                AND m.sent_ms >= $since_ms".query_as<ArrivalRow>()?)
+    }
+    rows.sort_by { a, b =>
+        if a.sent_ms == b.sent_ms { b.id.cmp(a.id) } else { b.sent_ms.cmp(a.sent_ms) }
+    }
     let out: Vec<sync.Arrival> = []
     for row in rows {
         if out.any({ a => a.thread == row.thread }) { continue }

@@ -10,6 +10,20 @@ priv const MINUTE_MS: u64 = 60_000
 /// The days that the window shows.
 @derive(Copy, Eq) priv struct Days { from: core.day.Minute, to: core.day.Minute }
 
+/// In the year 2255. Blood counts nanoseconds, and has no room for much more.
+priv const SECONDS_MAX: u64 = 9_000_000_000
+
+/// On the wall of whoever sits at this computer, or in London without summer when the system does
+/// not know the zone.
+priv fn minute_of(ms: u64) -> core.day.Minute needs { std.sys.Clock } {
+    let seconds = std.num.min(ms / 1_000, SECONDS_MAX).to_i64()
+    let moment = std.time.Timestamp { ns: seconds * 1_000_000_000 }
+    let offset = (try std.sys.Clock.zone_offset(moment)).ok() ?? 0
+    let here = seconds + offset
+    let minutes = std.num.max(here, 0).to_u64() / 60
+    core.day.Minute(std.num.min(minutes, core.day.MINUTE_MAX))
+}
+
 /// The other way round of [[minute_of]]. An hour that the clock skips in spring is the one after
 /// it, and of one that it repeats in autumn it is one of the two.
 priv fn moment_of(minute: core.day.Minute) -> u64 needs { std.sys.Clock } {

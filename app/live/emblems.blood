@@ -1,0 +1,102 @@
+/// The thread that finds the emblems of companies. It has its own, so that no mail ever waits for a
+/// picture.
+namespace app.live
+
+/// More companies than this are not asked about while the app is open.
+priv const COMPANIES_COUNT_MAX: u64 = app.view.PORTRAITS_COUNT_MAX
+/// So many lists of them wait at once.
+pub const COMPANIES_LISTS_COUNT_MAX: u64 = 16
+/// After there was no connection.
+priv const EMBLEMS_AGAIN_MS: u64 = 60_000
+/// No emblem has more dots.
+priv const EMBLEM_PIXELS_MAX: u64 = 1_024 * 1_024
+/// Smaller ones look worse than initials.
+priv const EMBLEM_SIDE_MIN: u32 = 24
+
+/// Asks for the emblems of everyone in `threads` that was not asked for yet.
+priv fn want_emblems(mut desk: Desk, ways: Ways, threads: Vec<core.mail.Thread>) {
+    let fresh: Vec<str> = []
+    for t in threads {
+        if desk.companies.len() >= COMPANIES_COUNT_MAX { break }
+        let .Some(company) = core.company.from_sender(t.sender, t.address) else { continue }
+        if desk.companies.contains(company) { continue }
+        desk.companies.push(company.clone())
+        fresh.push(company)
+    }
+    assert desk.companies.len() <= COMPANIES_COUNT_MAX
+    // They are only decoration, so a full channel is no reason to wait.
+    if !fresh.is_empty() { let _ = ways.companies.try_send(fresh) }
+}
+
+/// Runs until its channel is closed.
+pub fn collect_emblems(ways: Ways) needs {
+    app.platform.Emblems, app.platform.Rope, sql.Db, std.sys.Clock
+} {
+    let waiting: Vec<str> = []
+    let rest_ms = IDLE_MS
+    // Ends: when the window closes the channel.
+    loop {
+        match ways.companies.recv_timeout(rest_ms * 1_000_000) {
+            .Ok(companies) => for c in companies { waiting.push(c.clone()) }
+            .Err(.Closed) => return
+            .Err(.Timeout) => {}
+        }
+        waiting.truncate(COMPANIES_COUNT_MAX)
+        let is_done = try { find_some(ways, mut waiting)? } catch {
+            sql.Error.Busy => false
+            sql.Error.Timeout => false
+            // Everything else stays wrong. The mail goes on, and everyone keeps their initials.
+            e => return tell(ways, .Status { text: "The emblems of companies cannot be kept: $e" })
+        }
+        rest_ms = if !is_done { EMBLEMS_AGAIN_MS } else if waiting.is_empty() { IDLE_MS } else { 0 }
+    }
+}
+
+/// Finds the next few of `waiting`, here or outside, and hands them to the window. Returns whether
+/// to go on right away.
+priv fn find_some(ways: Ways, mut waiting: Vec<str>) -> bool needs {
+    app.platform.Emblems, app.platform.Rope, sql.Db, std.sys.Clock
+} fails { sql.Error } {
+    let unknown: Vec<str> = []
+    let count = std.num.min(waiting.len(), app.platform.EMBLEMS_COUNT_MAX)
+    let some = waiting[0..count].to_vec()
+    for company in some {
+        let known = sync.store.emblem(company, now_ms())?
+        if known is .Some(e) { hang(ways, company, e.image) } else { unknown.push(company.clone()) }
+    }
+    waiting.retain { w => !some.contains(w) }
+    if unknown.is_empty() { return true }
+    let found = app.platform.Emblems.fetch(unknown)
+    assert found.len() == unknown.len()
+    let is_reached = true
+    for i in 0..unknown.len() {
+        match found[i] {
+            .Found { data } => {
+                sync.store.keep_emblem(unknown[i], data, now_ms())?
+                hang(ways, unknown[i], data)
+            }
+            .Missing => sync.store.keep_emblem(unknown[i], [], now_ms())?
+            .Unreachable => {
+                is_reached = false
+                waiting.push(unknown[i].clone())
+            }
+        }
+    }
+    is_reached
+}
+
+/// Gives a picture to the window. One that is none, or a tiny one, leaves the initials.
+priv fn hang(ways: Ways, company: str, data: Vec<u8>) needs { app.platform.Rope } {
+    assert !company.is_empty()
+    if data.is_empty() { return }
+    let caps = image.Caps { max_pixels: EMBLEM_PIXELS_MAX }
+    let .Some(drawn) = (try image.decode(data, caps)).ok() else { return }
+    if drawn.w < EMBLEM_SIDE_MIN || drawn.h < EMBLEM_SIDE_MIN { return }
+    let _ = ways.box.send(.Picture {
+        address: company.clone(),
+        width: drawn.w.to_u64(),
+        height: drawn.h.to_u64(),
+        pixels: drawn.pixels,
+    })
+    ways.bell.ring()
+}

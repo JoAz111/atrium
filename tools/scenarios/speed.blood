@@ -1,0 +1,331 @@
+/// `blood run scenarios.main --release -- --speed` says how long it takes until an opened mail is
+/// there: the whole app, with a mailbox of ten thousand conversations in a real database.
+///
+/// The clock starts when a key goes down. `text` is over when the window was drawn with the
+/// conversation in it, `mail` when the web engine has laid out its design and it is in place, and
+/// `paint` when that engine says that it is on the screen.
+namespace scenarios
+
+priv const INBOX_COUNT: u64 = 10_000
+/// The newest ones are as heavy as a mail gets, and the others are only there.
+priv const HEAVY_COUNT: u64 = 400
+priv const BATCH_COUNT: u64 = 500
+/// About a hundred thousand letters of tables in tables.
+priv const SECTIONS_COUNT: u64 = 120
+priv const STEPS_COUNT: u64 = 40
+priv const FLICKS_COUNT: u64 = 120
+/// A key that is held down on a Mac comes this often at its fastest.
+priv const FLICK_NS: u64 = 33_000_000
+/// Somebody who looks at a mail before going on.
+priv const LOOK_NS: u64 = 700_000_000
+/// Enough to get to the end of the mailbox.
+priv const ROLLS_COUNT_MAX: u64 = 6_000
+priv const OPEN_NS_MAX: u64 = 10_000_000_000
+
+/// When something was there, in nanoseconds after the key.
+@derive(Copy)
+priv struct Opened { text_ns: u64 = 0, mail_ns: u64 = 0, paint_ns: u64 = 0 }
+
+/// What a number of keys came to.
+priv struct Tally {
+    opened: Vec<Opened> = []
+    /// How long each turn of the window took.
+    turns_ns: Vec<u64> = []
+}
+
+priv fn measure_speed(is_dark: bool) needs { Theatre, std.sys.Stdio } fails {
+    std.sys.IoError, Wrong
+} {
+    let folder = std.r#test.TempDir.with_prefix("atrium")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let server = first_mail()
+    server.is_offline = true
+    let grant = app.live.Grant {
+        client: "1-speed.apps.googleusercontent.com",
+        name: "Ada Example",
+        address: "ada@example.com",
+        refresh: "none",
+    }
+    let kept = Kept {
+        server: Mutex.new(server),
+        vault: Mutex.new(Purse { sign_in: .Some(std.json.encode(grant)) }),
+        notes: Mutex.new([]),
+        folder: std.r#test.TempDir.path(folder).clone(),
+        path: std.path.join(std.r#test.TempDir.path(folder), "mail.db"),
+        pictures: .None,
+        sender: open_sender()?,
+    }
+    defer {
+        let Kept { server, vault, notes, sender, .. } = move kept
+        std.sys.Net.close_quiet(move sender)
+        let _ = Mutex.into_inner(move notes)
+        let _ = Mutex.into_inner(move server)
+        let _ = Mutex.into_inner(move vault)
+    }
+    let said = try {
+        provide { sql.sqlite.Open(kept.path, readers: 2, busy_ms: 10_000) } {
+            sync.store.prepare()?
+            fill_inbox()?
+        }
+        open_app("speed", if is_dark { "dark\n$SPEED" } else { SPEED }, kept)?
+    } catch {
+        Wrong { why } => fail Wrong { why }
+        e => fail Wrong { why: "the database failed: $e" }
+    }
+    std.sys.Stdio.write_out(said)?
+}
+
+/// Stands for a script, which [[perform]] hands over to [[race]].
+priv const SPEED: str = "real\naccount\nspeed\n"
+
+priv fn fill_inbox() needs { sql.Db } fails { sql.Error } {
+    let account = sync.store.open_account("ada@example.com", NOON_MS)?
+    let inbox = sync.RemoteBox { remote: "INBOX", role: .Inbox, name: "Inbox" }
+    let _ = sync.store.set_boxes(account, .Labels, [inbox], NOON_MS)?
+    let shelf = sync.store.shelf(account, .Labels)?
+    let from: u64 = 0
+    // Ends: every batch has some.
+    while from < INBOX_COUNT {
+        let to = std.num.min(from + BATCH_COUNT, INBOX_COUNT)
+        sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+            let touched: Vec<u64> = []
+            for i in from..to {
+                let written = sync.store.write(account, letter_number(i))?
+                touched.append_move(written.touched.clone())
+                let html = if i < HEAVY_COUNT { heavy_mail(i) } else { "<p>Mail number $i.</p>" }
+                sync.store.put_body(account, "mail$i", sync.Body { html, text: "" })?
+            }
+            sync.store.refresh_all(touched, shelf)?
+        } }?
+        from = to
+    }
+    assert from == INBOX_COUNT
+}
+
+priv fn letter_number(i: u64) -> sync.Letter {
+    sync.Letter {
+        remote: "mail$i",
+        thread: "talk$i",
+        version: 1,
+        sent_ms: NOON_MS - (i + 1) * 600_000,
+        sender: "Sender ${i % 97}",
+        address: "sender${i % 97}@example.com",
+        recipients: "Ada Example",
+        subject: "Letter number $i with a subject of a usual length",
+        preview: "Everything that is new this week, with pictures, tables and a few long sentences",
+        category: .Priority,
+        has_files: i % 5 == 0,
+        is_unread: i % 3 == 0,
+        is_starred: false,
+        boxes: ["INBOX"],
+    }
+}
+
+/// Every tenth is five times as long, which is more than Gmail itself shows at once.
+priv fn heavy_mail(number: u64) -> str {
+    let count = if number % 10 == 9 { 5 * SECTIONS_COUNT } else { SECTIONS_COUNT }
+    let out = match number % 3 {
+        0 => table_mail(number, count)
+        1 => modern_mail(number, count)
+        _ => office_mail(number, count)
+    }
+    assert out.len() > 80_000
+    out
+}
+
+priv const DOT: str =
+    "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+/// Tables in tables, each cell with a style of its own, as the tools for newsletters write them.
+priv fn table_mail(number: u64, count: u64) -> str {
+    let out = "<style>.b{font-family:Helvetica,Arial;color:#333}.t td{padding:4px 12px}</style>"
+    out.push("<table width=100% bgcolor=#f4f4f4><tr><td align=center><table width=600 class=b>")
+    for i in 0..count {
+        let hue = (number * 37 + i * 11) % 200
+        out.push("<tr><td style=\"padding:16px;background:rgb(255,${hue + 55},$hue)\">")
+        out.push("<table class=t width=100%><tr><td width=120><img src=\"$DOT\" width=120 ")
+        out.push("height=${60 + i % 40} style=\"border-radius:8px;display:block\"></td>")
+        out.push("<td style=\"font-size:16px;line-height:24px\"><b>Part $i of $number</b><br>")
+        out.push("<span style=\"color:#666;font-size:13px\">Everything that is new this week, ")
+        out.push("in a paragraph that is long enough to break into several lines on any screen. ")
+        out.push("<a href=\"https://example.com/$number/$i\" style=\"color:#0a58ca\">Read it</a>")
+        out.push("</span></td></tr><tr><td colspan=2 style=\"border-top:1px solid #ddd\">")
+        out.push("<table align=right><tr><td style=\"background:#111;color:#fff;")
+        out.push("border-radius:6px;padding:8px 16px\">Open part $i</td></tr></table>")
+        out.push("</td></tr></table></td></tr>")
+    }
+    out.push("</table></td></tr></table>")
+    out
+}
+
+/// Boxes that bend and wrap, with gradients, shadows and rules for phones.
+priv fn modern_mail(number: u64, count: u64) -> str {
+    let out = "<style>body{font:15px/1.5 -apple-system,sans-serif;background:#eef1f6}"
+    out.push(".g{display:flex;flex-wrap:wrap;gap:12px}.g>div{flex:1 1 240px}")
+    for i in 0..60 { out.push(".c$i{border-left:4px solid hsl(${i * 6},70%,50%)}") }
+    out.push("@media(max-width:480px){.g{display:block}.g>div{margin:8px 0}}</style><div class=g>")
+    for i in 0..count {
+        out.push("<div class=\"c${i % 60}\" style=\"background:#fff;border-radius:14px;")
+        out.push("padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.12)\">")
+        out.push("<div style=\"height:72px;border-radius:10px;background:linear-gradient(")
+        out.push("${i * 7}deg,hsl(${(number + i) * 9 % 360},80%,70%),#fff)\"></div>")
+        out.push("<h2 style=\"margin:12px 0 4px;font-size:18px\">Story $i of $number</h2>")
+        out.push("<p style=\"margin:0;color:#556\">What happened, told in a sentence or two that ")
+        out.push("wrap around, with <em>some</em> <strong>words</strong> that stand out.</p>")
+        out.push("<ul style=\"padding-left:18px\"><li>First point<li>Second point<li>Third</ul>")
+        out.push("<a href=\"https://example.com/$number/$i\" style=\"display:inline-block;")
+        out.push("padding:9px 18px;border-radius:99px;background:#1b64f2;color:#fff\">Go on</a>")
+        out.push("</div>")
+    }
+    out.push("</div>")
+    out
+}
+
+/// What Outlook makes of a page: a span around everything, and classes that nobody uses.
+priv fn office_mail(number: u64, count: u64) -> str {
+    let out = "<!--[if mso]><xml><o:OfficeDocumentSettings/></xml><![endif]--><style>"
+    out.push("p.MsoNormal{margin:0;font-size:11pt;font-family:Calibri,sans-serif}</style>")
+    for i in 0..count {
+        out.push("<p class=MsoNormal><b><span lang=EN-US style='font-size:14.0pt;")
+        out.push("font-family:\"Calibri\",sans-serif;color:#1F497D'>Point $i of $number")
+        out.push("<o:p></o:p></span></b></p><p class=MsoNormal><span lang=EN-US style='font-size:")
+        out.push("11.0pt;mso-fareast-language:EN-US'>As we said on the call, this is long enough ")
+        out.push("that it breaks into lines.<o:p>&nbsp;</o:p></span></p><table border=1 ")
+        out.push("cellspacing=0 cellpadding=0 style='border-collapse:collapse;border:none'>")
+        for row in 0..2 {
+            out.push("<tr style='mso-yfti-irow:$row'>")
+            for cell in 0..3 {
+                out.push("<td width=200 valign=top style='border:solid #8EAADB 1.0pt;")
+                out.push("padding:0 5.4pt'><p class=MsoNormal>${row * 3 + cell}</p></td>")
+            }
+            out.push("</tr>")
+        }
+        out.push("</table>")
+    }
+    out
+}
+
+/// Opens mail in every way that somebody goes through a mailbox, and says how long that took.
+priv fn race(mut stage: Stage) -> str needs {
+    app.Outside, hand.Hand, page.Engine, std.sys.Clock, ui.WindowHost
+} fails { Wrong } {
+    let is_there = wait(mut stage, { mut s => !s.desk.state.threads.is_empty() })
+    if !is_there { fail Wrong { why: "the list never came" } }
+    let window = stage.runner.window_handle(ui.app.MAIN)
+    if hand.Hand.hold(window) == 0 { fail Wrong { why: "this system has no window for it" } }
+    // The app has some time before anybody opens something, if only that for reading the list.
+    let _ = go(mut stage, "q", 1, LOOK_NS)?
+    let out = report("first mail", go(mut stage, "enter", 1, OPEN_NS_MAX)?)
+    out.push(report("next, at leisure", go(mut stage, "j", STEPS_COUNT, LOOK_NS)?))
+    out.push(report("back again", go(mut stage, "k", STEPS_COUNT / 2, LOOK_NS)?))
+    out.push(report("flicking", go(mut stage, "j", FLICKS_COUNT, FLICK_NS)?))
+    let _ = go(mut stage, "escape", 1, LOOK_NS)?
+    let turns = roll(mut stage)
+    let count = stage.desk.state.threads.len()
+    out.push("scrolling, until $count conversations are in the list\n")
+    out.push("    turn  ${spread_of(turns)}\n")
+    let _ = go(mut stage, "enter", 1, LOOK_NS)?
+    out.push(report("back again, with all of them", go(mut stage, "k", STEPS_COUNT, LOOK_NS / 4)?))
+    out
+}
+
+/// Two fingers that go on and on. Returns how long each turn of the window took.
+priv fn roll(mut stage: Stage) -> Vec<u64> needs {
+    app.Outside, page.Engine, std.sys.Clock, ui.WindowHost
+} {
+    let turns_ns: Vec<u64> = []
+    let mods = ui.engine.pack_wheel_mods(ui.Mods {}, .Changed, .None, true)
+    for _ in 0..ROLLS_COUNT_MAX {
+        if !stage.desk.state.has_more { break }
+        post(mut stage, ui.engine.EV_MOVE, 0, 700 * 16, 400 * 16)
+        // The list follows the fingers, so they go up to get further down.
+        post(mut stage, ui.engine.EV_SCROLL, mods, 0, -120 * 16)
+        let before_ns = std.sys.Clock.now()
+        turn(mut stage)
+        turns_ns.push(std.sys.Clock.now() - before_ns)
+    }
+    assert turns_ns.len() <= ROLLS_COUNT_MAX
+    turns_ns
+}
+
+/// Presses `key` so many times, each `every_ns` after the last one.
+priv fn go(mut stage: Stage, key: str, count: u64, every_ns: u64) -> Tally needs {
+    app.Outside, hand.Hand, page.Engine, std.sys.Clock, ui.WindowHost
+} fails { Wrong } {
+    let out = Tally {}
+    for _ in 0..count {
+        let start_ns = std.sys.Clock.now()
+        press(mut stage, key)?
+        let opened = Opened {}
+        // Ends: with the time that is left before the next key.
+        while std.sys.Clock.now() - start_ns < every_ns {
+            let before_ns = std.sys.Clock.now()
+            turn(mut stage)
+            let now_ns = std.sys.Clock.now()
+            out.turns_ns.push(now_ns - before_ns)
+            if opened.text_ns == 0 && has_text(mut stage) { opened.text_ns = now_ns - start_ns }
+            if opened.mail_ns == 0 && has_mail(mut stage) {
+                opened.mail_ns = now_ns - start_ns
+                hand.Hand.ask()
+            }
+            if opened.mail_ns > 0 && opened.paint_ns == 0 && hand.Hand.waits() == 0 {
+                opened.paint_ns = now_ns - start_ns
+            }
+            if every_ns == OPEN_NS_MAX && opened.paint_ns > 0 { break }
+        }
+        out.opened.push(opened)
+    }
+    assert out.opened.len() == count
+    out
+}
+
+/// Whether the window was drawn with the conversation that is selected. The state knows of it
+/// before that, so only what was drawn counts.
+priv fn has_text(mut stage: Stage) -> bool {
+    let .Some(r) = stage.desk.state.reading else { return false }
+    if stage.desk.state.selected != .Some(r.thread) || !(r.load is .Ready) { return false }
+    let key = app.view.page_key(r.messages[r.messages.len() - 1].id)
+    app.window.places_of(mut stage.runner).any { p => p.slot_id == key }
+}
+
+priv fn has_mail(mut stage: Stage) -> bool needs { page.Engine } {
+    if !has_text(mut stage) { return false }
+    let .Some(r) = stage.desk.state.reading else { return false }
+    let key = app.view.page_key(r.messages[r.messages.len() - 1].id)
+    let place = Vec.filled<f32>(4, 0.0)
+    page.Engine.seen(key.to_u64(), mut place)
+    place[2] > 0.0 && place[3] > 0.0
+}
+
+priv fn report(name: str, tally: Tally) -> str {
+    let texts = [o.text_ns for o in tally.opened if o.text_ns > 0]
+    let mails = [o.mail_ns for o in tally.opened if o.mail_ns > 0]
+    let count = tally.opened.len()
+    let paints = [o.paint_ns for o in tally.opened if o.paint_ns > 0]
+    let (no_text, no_mail) = (count - texts.len(), count - mails.len())
+    let no_paint = count - paints.len()
+    let out = "$name, $count times\n"
+    out.push("    text  ${spread_of(texts)}, $no_text never\n")
+    out.push("    mail  ${spread_of(mails)}, $no_mail never\n")
+    out.push("    paint ${spread_of(paints)}, $no_paint never\n")
+    out.push("    turn  ${spread_of(tally.turns_ns.clone())}\n")
+    assert out.starts_with(name)
+    out
+}
+
+/// The middle one, the one that 99 of 100 are below, and the worst, in milliseconds.
+priv fn spread_of(move all: Vec<u64>) -> str {
+    if all.is_empty() { return "none" }
+    all.sort()
+    let last = all.len() - 1
+    let parts = [("half", last / 2), ("99%", last * 99 / 100), ("worst", last)]
+    let said = ["${part.0} ${millis(all[part.1])}" for part in parts]
+    assert all[last / 2] <= all[last]
+    std.text.join(said, ", ")
+}
+
+priv fn millis(ns: u64) -> str {
+    let hundredths = ns / 10_000
+    let rest = hundredths % 100
+    "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest ms"
+}

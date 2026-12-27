@@ -2,7 +2,7 @@ press j
 press e
 look
     selected: Maya commented on Hero / Desktop
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
@@ -27,7 +27,7 @@ click Star
 hover GitHub
 look
     selected: Maya commented on Hero / Desktop
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | starred
     Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
@@ -77,7 +77,7 @@ look side
     demo@swiftmail.example
 look
     selected: Your June payout is on the way
-    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
     Today | Sun, 20 Dec
     Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | starred
     Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
