@@ -13,6 +13,9 @@
 ///     choose NAME TEXT    makes a file, for the next time that files are asked for
 ///     files               writes down which files were shown, and which are in the downloads
 ///     pictures            writes down which pictures the open conversation has
+///     book TITLE          somebody writes an event into the calendar, tomorrow at eleven
+///     cancel TITLE        somebody deletes the events with this title
+///     forget              what was read of the calendars is too old for the server to go on from
 ///     restart             closes the app, and opens it again with the same files
 namespace scenarios
 
@@ -124,6 +127,7 @@ priv const SEEDS: [Seed; 5] = [
 priv fn first_mail() -> pretend.Google {
     let g = pretend.Google { address: "ada@example.com", now_ms: NOON_MS }
     for i in 0..SEEDS.len() { g.deliver(note(i + 1, SEEDS[i], NOON_MS - (i + 1) * HOUR_MS)) }
+    first_bookings(mut g)
     g
 }
 
@@ -328,7 +332,7 @@ priv fn steer(
         "online" => kept.google.with { mut g => g.is_offline = false }
         "lose" => kept.google.with { mut g => g.loses_answer = true }
         "revoke" => kept.google.with { mut g => g.is_revoked = true }
-        _ => return false
+        verb => return kept.google.with { mut g => book_there(mut g, verb, rest) }
     }
     true
 }

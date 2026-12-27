@@ -68,6 +68,7 @@ pub fn new_world(layout: core.replay.Layout, seed: u64) -> pretend.World {
     }
     let dice = std.rand.seeded(seed + 1)
     for i in 0..MAILS_COUNT_FIRST { arrive(mut world, mut dice, "old$i") }
+    fill_diary(mut world, mut dice)
     assert world.mails.len() == MAILS_COUNT_FIRST
     world
 }
@@ -143,13 +144,14 @@ pub fn Day.play(
     d.pass_time(world, CALM_MS)?
     d.check_agreement(world)?
     d.check_written(world)?
+    d.check_diary(world)?
     d.check_index()?
     let overdrafts_count = world.with { mut w => w.weather.overdrafts_count }
     if overdrafts_count > 0 { fail Broken { why: "asked for more than the quota" } }
 }
 
 /// Lets the engine do what it wants to until `length_ms` from now.
-priv fn Day.pass_time(
+pub fn Day.pass_time(
     mut d: Day,
     world: Mutex<pretend.World>,
     length_ms: u64,
@@ -187,7 +189,7 @@ priv fn Day.hear(
     notice: sync.Notice,
     world: Mutex<pretend.World>,
 ) needs { sql.Db } fails { sql.Error, Broken } {
-    if notice is .Changed { return }
+    if notice is .Changed | .Planned { return }
     d.note("engine: $notice")
     d.hear_found(notice)
     d.hear_arrived(notice)?

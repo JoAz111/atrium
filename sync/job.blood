@@ -1,0 +1,41 @@
+/// What the engine can do in one step, and what that costs.
+namespace sync
+
+/// What the server is to look for, and where to go on.
+@derive(Eq, Show)
+priv struct Search { text: str, position: str }
+
+/// What a step is about to do.
+priv enum Job {
+    Open { thread: u64 }
+    Send(sync.store.Outgoing)
+    Act(sync.store.Due)
+    File { file: u64 }
+    Search(Search)
+    /// Fetches a file for a draft.
+    Run(sync.store.Errand)
+    /// Learns which boxes there are, which starts a pass.
+    StartPass
+    Pull { stream: u64 }
+    Fetch { wanted: Vec<sync.store.Wanted> }
+    EndPass { started_ms: u64 }
+    Calendar(CalendarJob)
+}
+
+priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
+    assert t.fetch_count_max <= PAGE_ITEMS_COUNT_MAX
+    assert t.apply_count_max <= PAGE_ITEMS_COUNT_MAX
+    match job {
+        .Open { .. } => (t.conversation_cost, .Reader)
+        .Send(o) => (if o.stage is .Waiting { t.send_cost } else { t.find_cost }, .Reader)
+        .Act(due) => (t.apply_cost * due.targets.len(), .Reader)
+        .File { .. } | .Run(_) => (t.file_cost, .Reader)
+        .Search(_) => (t.search_cost, .Reader)
+        .StartPass => (t.boxes_cost, .Background)
+        .Pull { .. } => (t.pull_cost, .Background)
+        .Fetch { wanted } => (t.fetch_cost * wanted.len(), .Background)
+        .EndPass { .. } => (0, .Background)
+        .Calendar(.Visit { .. }) => (0, .Reader)
+        .Calendar(_) => (t.calendar_cost, .Background)
+    }
+}

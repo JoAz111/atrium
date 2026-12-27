@@ -21,6 +21,7 @@ priv fn outlook_traits() -> sync.Traits {
         search_cost: 1,
         fetch_count_max: 20,
         apply_count_max: 20,
+        calendar_cost: 1,
     }
 }
 
@@ -133,5 +134,16 @@ pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
     }
     fn search(text: str, position: str) -> sync.Finds fails { sync.Trouble } {
         world.with { mut w => w.search(text, position, outlook_traits().search_cost)? }
+    }
+    fn calendars() -> Vec<sync.RemoteCalendar> fails { sync.Trouble } {
+        world.with { mut w => w.list_calendars(outlook_traits().calendar_cost)? }
+    }
+    fn events(
+        calendar: str,
+        window: sync.Window,
+        position: str,
+    ) -> sync.EventPage fails { sync.Trouble } {
+        let cost = outlook_traits().calendar_cost
+        world.with { mut w => w.pull_events(calendar, window, position, cost)? }
     }
 }

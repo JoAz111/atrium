@@ -33,70 +33,8 @@ pub struct Engine {
     priv files: Vec<u64> = []
     /// Only the last search counts.
     priv search: Option<Search> = .None
+    priv almanac: Almanac = Almanac {}
     pub needs_sign_in: bool = false
-}
-
-/// What the server is to look for, and where to go on.
-@derive(Eq, Show)
-priv struct Search { text: str, position: str }
-
-/// When to call [[step]] again.
-@derive(Copy, Eq, Show)
-pub enum Next {
-    Now
-    At { ms: u64 }
-    /// After [[Engine.sign_in]]. Nothing is lost until then.
-    AfterSignIn
-}
-
-/// What the window should know of.
-@derive(Eq, Show)
-pub enum Notice {
-    /// The lists may look different now.
-    Changed
-    /// The text of a conversation is there.
-    Opened { thread: u64 }
-    OpenFailed { thread: u64 }
-    /// The server refused an action, which no longer shows.
-    Undone { thread: u64, message: u64, deed: core.replay.Deed, why: str }
-    /// A mail that was written here went out.
-    Sent { draft: u64 }
-    /// The server did not take a mail. It is still here, with the reason.
-    Unsent { draft: u64 }
-    /// A file that somebody asked for. It is not kept here.
-    File { file: u64, data: Vec<u8> }
-    FileFailed { file: u64, why: str }
-    /// The server no longer has a file that this draft was to take along.
-    Lost { draft: u64 }
-    /// What the server found. `position` is where a next search goes on, or empty.
-    Found { text: str, remotes: Vec<str>, position: str }
-    SearchFailed { text: str }
-    /// Mail that nobody here has seen yet.
-    Arrived { arrivals: Vec<Arrival> }
-    /// Something else went wrong. The engine tries again by itself.
-    Failed { trouble: Trouble }
-}
-
-@derive(Eq, Show)
-pub struct Report {
-    pub next: Next
-    pub notices: Vec<Notice> = []
-}
-
-/// What a step is about to do.
-priv enum Job {
-    Open { thread: u64 }
-    Send(sync.store.Outgoing)
-    Act(sync.store.Due)
-    File { file: u64 }
-    Search(Search)
-    /// Fetches a file for a draft.
-    Run(sync.store.Errand)
-    /// Learns which boxes there are, which starts a pass.
-    StartPass
-    Pull { stream: u64 }
-    Fetch { wanted: Vec<sync.store.Wanted> }
-    EndPass { started_ms: u64 }
 }
 
 pub fn Engine.start(
@@ -142,12 +80,15 @@ pub fn Engine.look_for(mut e: Engine, text: str, position: str) {
 }
 
 /// Asks what is new without waiting, such as when the window comes to the front.
-pub fn Engine.hurry(mut e: Engine) { e.next_pass_ms = 0 }
+pub fn Engine.hurry(mut e: Engine) {
+    e.next_pass_ms = 0
+    e.almanac.next_ms = 0
+}
 
 pub fn Engine.sign_in(mut e: Engine) {
     e.needs_sign_in = false
     e.pace.succeed()
-    e.next_pass_ms = 0
+    e.hurry()
 }
 
 pub fn Engine.shelf(
@@ -181,7 +122,8 @@ pub fn step(
         return Report { next: .At { ms: paused_ms } }
     }
     let .Some(job) = choose(e, now_ms)? else {
-        let pass_ms = std.num.min(e.next_pass_ms, now_ms + PASS_EVERY_MS)
+        let soon_ms = std.num.min(e.next_pass_ms, e.almanac.next_ms)
+        let pass_ms = std.num.min(soon_ms, now_ms + PASS_EVERY_MS)
         let wanted_ms = sync.store.wanted_due_ms(e.account)? ?? pass_ms
         let due_ms = std.num.min(sync.store.outgoing_due_ms(e.account)? ?? pass_ms, wanted_ms)
         return Report { next: .At { ms: std.num.max(std.num.min(pass_ms, due_ms), now_ms + 1) } }
@@ -249,6 +191,8 @@ priv fn choose(
     }
     if !e.files.is_empty() { return .Some(.File { file: e.files[e.files.len() - 1] }) }
     if sync.store.next_errand(e.account)? is .Some(errand) { return .Some(.Run(errand)) }
+    // A pass through the calendars is short, and the first one through the mail can take hours.
+    if choose_calendar(e.almanac, e.account, now_ms)? is .Some(job) { return .Some(.Calendar(job)) }
     let is_due = now_ms >= e.next_pass_ms || e.next_pass_ms > now_ms + PASS_EVERY_MS
     if e.pass.is_none() && is_due { return .Some(.StartPass) }
     let wanted = sync.store.wanted_now(e.account, now_ms, e.traits.fetch_count_max)?
@@ -260,22 +204,6 @@ priv fn choose(
         }
     }
     if wanted.is_empty() { .None } else { .Some(.Fetch { wanted }) }
-}
-
-priv fn price(t: Traits, job: Job) -> (u64, sync.pace.Urgency) {
-    assert t.fetch_count_max <= PAGE_ITEMS_COUNT_MAX
-    assert t.apply_count_max <= PAGE_ITEMS_COUNT_MAX
-    match job {
-        .Open { .. } => (t.conversation_cost, .Reader)
-        .Send(o) => (if o.stage is .Waiting { t.send_cost } else { t.find_cost }, .Reader)
-        .Act(due) => (t.apply_cost * due.targets.len(), .Reader)
-        .File { .. } | .Run(_) => (t.file_cost, .Reader)
-        .Search(_) => (t.search_cost, .Reader)
-        .StartPass => (t.boxes_cost, .Background)
-        .Pull { .. } => (t.pull_cost, .Background)
-        .Fetch { wanted } => (t.fetch_cost * wanted.len(), .Background)
-        .EndPass { .. } => (0, .Background)
-    }
 }
 
 priv fn run(
@@ -336,6 +264,7 @@ priv fn run(
             e.next_pass_ms = started_ms + PASS_EVERY_MS
             [.Changed]
         }
+        .Calendar(calendar_job) => run_calendar(mut e.almanac, e.account, calendar_job, now_ms)?
     }
 }
 
@@ -358,6 +287,10 @@ priv fn cope(
     now_ms: u64,
 ) -> Vec<Notice> needs { sql.Db } fails { sql.Error } {
     let notices: Vec<Notice> = []
+    if job is .Calendar(c) {
+        let is_over = cope_calendar(mut e.almanac, c, trouble, now_ms)?
+        if is_over { return [.Planned] }
+    }
     if job is .Open { thread } {
         // Whoever waits for it learns so at once, and can ask again.
         e.opening.retain { t => t != thread }

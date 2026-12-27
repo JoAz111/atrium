@@ -21,6 +21,9 @@ pub enum Order {
     SearchServer { text: str }
     /// Somebody clicked on what the system said about this conversation, or about several.
     Call { thread: Option<u64> }
+    Plan { from: core.day.Minute, to: core.day.Minute }
+    ShowSource { source: u64, is_shown: bool }
+    Event { event: u64 }
     Heard(Vec<sync.Notice>)
     /// The database failed.
     Broken { why: str }
@@ -59,6 +62,9 @@ priv struct Desk {
     /// Everyone who can be suggested while an address is typed.
     people: Vec<mime.Person> = []
     status: str = ""
+    /// The days of the calendar that the window shows, and what it knows of them.
+    days: Option<Days> = .None
+    planned: Option<core.state.Known> = .None
 }
 
 /// The ways from the desk to the others.
@@ -185,6 +191,9 @@ priv fn obey(
         .Search { text } => search(mut desk, ways, text)?
         .SearchServer { text } => search_server(mut desk, ways, text)
         .Call { thread } => call(ways, thread)?
+        .Plan { from, to } => look_at(mut desk, ways, Days { from, to })?
+        .ShowSource { source, is_shown } => show_source(mut desk, ways, source, is_shown)?
+        .Event { event } => show_event(ways, event)?
         .Heard(notices) => for notice in notices { hear(mut desk, ways, notice)? }
         .Broken { why } => complain(mut desk, ways, "The mail cannot be stored: $why")
     }
@@ -214,6 +223,7 @@ priv fn hear(
         .OpenFailed { thread } => for w in stop_waiting(mut desk, thread) {
             tell(ways, .ThreadFailed { visit: w.visit })
         }
+        .Planned => show_plan(mut desk, ways)?
         // The mail itself comes back with the next look at what is new.
         .Sent { .. } => desk.is_stale = true
         .File { file, data } => take_file(mut desk, ways, file, data, "")?

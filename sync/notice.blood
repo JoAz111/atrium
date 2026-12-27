@@ -1,0 +1,47 @@
+/// What a step of the engine leaves behind: when to go on, and what the window should know of.
+namespace sync
+
+/// When to call [[step]] again.
+@derive(Copy, Eq, Show)
+pub enum Next {
+    Now
+    At { ms: u64 }
+    /// After [[Engine.sign_in]]. Nothing is lost until then.
+    AfterSignIn
+}
+
+/// What the window should know of.
+@derive(Eq, Show)
+pub enum Notice {
+    /// The lists may look different now.
+    Changed
+    /// The calendar may look different now.
+    Planned
+    /// The text of a conversation is there.
+    Opened { thread: u64 }
+    OpenFailed { thread: u64 }
+    /// The server refused an action, which no longer shows.
+    Undone { thread: u64, message: u64, deed: core.replay.Deed, why: str }
+    /// A mail that was written here went out.
+    Sent { draft: u64 }
+    /// The server did not take a mail. It is still here, with the reason.
+    Unsent { draft: u64 }
+    /// A file that somebody asked for. It is not kept here.
+    File { file: u64, data: Vec<u8> }
+    FileFailed { file: u64, why: str }
+    /// The server no longer has a file that this draft was to take along.
+    Lost { draft: u64 }
+    /// What the server found. `position` is where a next search goes on, or empty.
+    Found { text: str, remotes: Vec<str>, position: str }
+    SearchFailed { text: str }
+    /// Mail that nobody here has seen yet.
+    Arrived { arrivals: Vec<Arrival> }
+    /// Something else went wrong. The engine tries again by itself.
+    Failed { trouble: Trouble }
+}
+
+@derive(Eq, Show)
+pub struct Report {
+    pub next: Next
+    pub notices: Vec<Notice> = []
+}

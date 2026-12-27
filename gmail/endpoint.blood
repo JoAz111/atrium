@@ -108,15 +108,15 @@ priv fn rgb(text: str) -> u32 {
 /// Where a stream goes on. First `list` and where the history stood before it, then `history` and
 /// where that goes on. `token` names the next page, if there is one.
 @derive(Eq, Show)
-priv struct Position { kind: str, at: str, token: str }
+pub struct Position { kind: str, at: str, token: str }
 
-priv fn Position.write(p: Position) -> str {
+pub fn Position.write(p: Position) -> str {
     assert !p.at.is_empty()
     assert !p.kind.contains(" ")
     "${p.kind} ${p.at} ${p.token}"
 }
 
-priv fn Position.read(text: str) -> Position fails { sync.Trouble } {
+pub fn Position.read(text: str) -> Position fails { sync.Trouble } {
     let parts = std.text.splitn(text, " ", 3)
     // Nothing that we wrote. Reading it all again mends that.
     if parts.len() != 3 || parts[1].is_empty() { fail sync.Trouble.Expired }
@@ -306,6 +306,8 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
             // The mail, and then its file.
             file_cost: 80,
             search_cost: 5,
+            // The calendar has an allowance of its own, which this never comes near.
+            calendar_cost: 5,
             fetch_count_max: 25,
             apply_count_max: 100,
         }
@@ -333,4 +335,10 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
     fn search(text: str, position: str) -> sync.Finds fails { sync.Trouble } {
         search_mail(text, position)?
     }
+    fn calendars() -> Vec<sync.RemoteCalendar> fails { sync.Trouble } { all_calendars()? }
+    fn events(
+        calendar: str,
+        window: sync.Window,
+        position: str,
+    ) -> sync.EventPage fails { sync.Trouble } { event_page(calendar, window, position)? }
 }

@@ -21,6 +21,8 @@ pub struct Traits {
     pub find_cost: u64
     pub file_cost: u64
     pub search_cost: u64
+    /// For the calendars, and for each page of one.
+    pub calendar_cost: u64
     pub fetch_count_max: u64
     pub apply_count_max: u64
 }
@@ -194,4 +196,9 @@ pub service Endpoint {
     /// The messages that `text` finds, outside the trash and the spam, the newest first. It goes on
     /// from `position` unless that is empty.
     fn search(text: str, position: str) -> Finds fails { Trouble }
+    /// Every calendar, the one of the account itself among them.
+    fn calendars() -> Vec<RemoteCalendar> fails { Trouble }
+    /// What touches `window` in a calendar, or what changed since `position` unless that is empty.
+    /// Each time of a series comes as an event of its own. Changes may be about other times too.
+    fn events(calendar: str, window: Window, position: str) -> EventPage fails { Trouble }
 }

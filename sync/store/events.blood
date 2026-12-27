@@ -1,0 +1,197 @@
+/// Events, as the server last described them.
+namespace sync.store
+
+/// Shorter ones are kept as if they lasted this long, so that each has an end after its start.
+priv const EVENT_MS_MIN: u64 = 60_000
+pub const GUESTS_COUNT_MAX: u64 = 500
+priv const ALERTS_COUNT_MAX: u64 = 10
+
+@derive(Copy, sql.Row)
+priv struct HeldEvent { id: u64, version: u64 }
+
+/// An event as a list has it.
+@derive(Eq, Show, sql.Row)
+pub struct EventRow {
+    pub id: u64
+    pub calendar: u64
+    pub title: str
+    pub place: str
+    pub start_ms: u64
+    pub end_ms: u64
+    pub is_all_day: bool
+    pub is_repeated: bool
+    pub is_editable: bool
+    pub has_meeting: bool
+    /// Empty when it is no invitation.
+    pub reply: str
+}
+
+/// What only an open event shows, apart from its guests.
+@derive(Eq, Show, sql.Row)
+pub struct EventText { pub notes: str, pub meeting: str, pub page: str }
+
+@derive(sql.Row)
+priv struct GuestRow { name: str, address: str, reply: str, is_host: bool }
+
+@derive(Eq, Show, sql.Row)
+pub struct CalendarRow {
+    pub id: u64
+    pub name: str
+    pub color: u32
+    pub is_primary: bool
+    pub is_writable: bool
+    pub is_shown: bool
+}
+
+/// Whether the stretch that is always up to date speaks for this time. What another stretch says
+/// about it may be older, and nothing would correct it later.
+priv fn is_at_home(
+    calendar: u64,
+    start_ms: u64,
+    end_ms: u64,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    assert start_ms < end_ms
+    sql"SELECT EXISTS (SELECT 1 FROM spans WHERE calendar = $calendar AND is_home = 1
+        AND is_listed = 1 AND from_ms < $end_ms AND to_ms > $start_ms)".scalar<bool>()?
+}
+
+/// Writes down what a stretch says about an event. Returns whether that changed anything.
+pub fn put_event(s: Span, e: sync.RemoteEvent) -> bool needs { sql.Db } fails { sql.Error } {
+    assert !e.remote.is_empty()
+    assert s.from_ms < s.to_ms
+    let start_ms = e.time.start_ms
+    let end_ms = std.num.max(e.time.end_ms, start_ms + EVENT_MS_MIN)
+    let held = sql"SELECT id, version FROM events
+        WHERE calendar = ${s.calendar} AND remote = ${e.remote}".query_opt<HeldEvent>()?
+    // Changes are named wherever they are. Only what was moved away from here matters then.
+    let is_inside = start_ms < s.to_ms && end_ms > s.from_ms
+    if held.is_none() && !is_inside { return false }
+    if !s.is_home && is_at_home(s.calendar, start_ms, end_ms)? { return false }
+    if held is .Some(h) && h.version > e.version {
+        let heard = sql"UPDATE events SET round = max(round, ${s.round}) WHERE id = ${h.id}".exec()?
+        assert heard == 1
+        return false
+    }
+    let id = put_event_row(s.calendar, e, end_ms)?
+    put_guests(id, e.guests)?
+    put_alerts(id, e.alerts)?
+    true
+}
+
+priv fn put_event_row(
+    calendar: u64,
+    e: sync.RemoteEvent,
+    end_ms: u64,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert e.time.start_ms < end_ms
+    let (series, origin_ms) = if e.turn is .Some(t) { (t.series.clone(), t.origin_ms) } else {
+        ("", 0u64)
+    }
+    let reply = if e.reply is .Some(r) { r.name() } else { "" }
+    let id = sql"INSERT INTO events (calendar, remote, version, round, title, place, notes,
+            start_ms, end_ms, is_all_day, zone, series, origin_ms, is_editable, reply, meeting,
+            page)
+        SELECT c.id, ${e.remote}, ${e.version}, a.round, ${e.title}, ${e.place}, ${e.notes},
+            ${e.time.start_ms}, $end_ms, ${e.time.is_all_day}, ${e.time.zone}, $series,
+            $origin_ms, ${e.is_editable}, $reply, ${e.meeting}, ${e.page}
+        FROM calendars c JOIN accounts a ON a.id = c.account WHERE c.id = $calendar
+        ON CONFLICT (calendar, remote) DO UPDATE SET version = excluded.version,
+            round = excluded.round, title = excluded.title, place = excluded.place,
+            notes = excluded.notes, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
+            is_all_day = excluded.is_all_day, zone = excluded.zone, series = excluded.series,
+            origin_ms = excluded.origin_ms, is_editable = excluded.is_editable,
+            reply = excluded.reply, meeting = excluded.meeting, page = excluded.page
+        RETURNING id".returning_one<Made>()?.id
+    assert id > 0
+    id
+}
+
+priv fn put_guests(
+    event: u64,
+    guests: [core.calendar.Guest],
+) needs { sql.Db } fails { sql.Error } {
+    assert event > 0
+    let _ = sql"DELETE FROM event_guests WHERE event = $event".exec()?
+    for i in 0..std.num.min(guests.len(), GUESTS_COUNT_MAX) {
+        let g = guests[i].clone()
+        let put = sql"INSERT INTO event_guests (event, place, name, address, reply, is_host)
+            VALUES ($event, $i, ${g.name}, ${g.address}, ${g.reply.name()}, ${g.is_host})".exec()?
+        assert put == 1
+    }
+}
+
+priv fn put_alerts(event: u64, alerts: [u64]) needs { sql.Db } fails { sql.Error } {
+    assert event > 0
+    let _ = sql"DELETE FROM event_alerts WHERE event = $event".exec()?
+    for minutes in alerts[0..std.num.min(alerts.len(), ALERTS_COUNT_MAX)] {
+        let put = sql"INSERT INTO event_alerts (event, minutes) VALUES ($event, $minutes)
+            ON CONFLICT DO NOTHING".exec()?
+        assert put <= 1
+    }
+}
+
+/// The server says that an event is gone. Returns whether it was known.
+pub fn drop_event(s: Span, remote: str) -> bool needs { sql.Db } fails { sql.Error } {
+    assert !remote.is_empty()
+    let dropped = sql"DELETE FROM events WHERE calendar = ${s.calendar} AND remote = $remote"
+        .exec()?
+    assert dropped <= 1
+    dropped == 1
+}
+
+/// After a stretch was read to its end: forgets each event in it that was not mentioned.
+pub fn sweep_events(s: Span) -> i64 needs { sql.Db } fails { sql.Error } {
+    assert s.round > 0
+    assert s.from_ms < s.to_ms
+    sql"DELETE FROM events WHERE calendar = ${s.calendar} AND round < ${s.round}
+        AND start_ms < ${s.to_ms} AND end_ms > ${s.from_ms}
+        AND (${s.is_home} OR NOT EXISTS (SELECT 1 FROM spans h WHERE h.calendar = events.calendar
+            AND h.is_home = 1 AND h.is_listed = 1 AND h.from_ms < events.end_ms
+            AND h.to_ms > events.start_ms))".exec()?
+}
+
+pub fn calendars(account: u64) -> Vec<CalendarRow> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let rows = sql"SELECT id, name, color, is_primary, is_writable, is_shown FROM calendars
+        WHERE account = $account ORDER BY is_primary DESC, place, id".query_as<CalendarRow>()?
+    assert rows.len() <= CALENDARS_COUNT_MAX
+    rows
+}
+
+/// What touches `window` in the calendars that are shown, in order of its start.
+pub fn events(
+    account: u64,
+    window: sync.Window,
+) -> Vec<EventRow> needs { sql.Db } fails { sql.Error } {
+    assert window.from_ms < window.to_ms
+    let rows = sql"SELECT e.id, e.calendar, e.title, e.place, e.start_ms, e.end_ms, e.is_all_day,
+            e.series != '' AS is_repeated, e.is_editable, e.meeting != '' AS has_meeting, e.reply
+        FROM events e JOIN calendars c ON c.id = e.calendar
+        WHERE c.account = $account AND c.is_shown = 1 AND e.start_ms < ${window.to_ms}
+            AND e.end_ms > ${window.from_ms}
+        ORDER BY e.start_ms, e.end_ms DESC, e.id LIMIT ${core.calendar.EVENTS_COUNT_MAX}"
+        .query_as<EventRow>()?
+    assert rows.all({ r => r.start_ms < r.end_ms })
+    rows
+}
+
+pub fn event_text(event: u64) -> Option<EventText> needs { sql.Db } fails { sql.Error } {
+    assert event > 0
+    sql"SELECT notes, meeting, page FROM events WHERE id = $event".query_opt<EventText>()?
+}
+
+pub fn guests(event: u64) -> Vec<core.calendar.Guest> needs { sql.Db } fails { sql.Error } {
+    assert event > 0
+    let rows = sql"SELECT name, address, reply, is_host FROM event_guests WHERE event = $event
+        ORDER BY place".query_as<GuestRow>()?
+    let out: Vec<core.calendar.Guest> = []
+    for row in rows {
+        let .Some(reply) = core.calendar.Reply.named(row.reply) else { fail sql.Error.Decode }
+        out.push(core.calendar.Guest {
+            name: row.name.clone(), address: row.address.clone(), reply, is_host: row.is_host,
+        })
+    }
+    assert out.len() == rows.len()
+    out
+}

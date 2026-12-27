@@ -30,8 +30,20 @@ pub struct Source {
 }
 
 /// What somebody said to an invitation.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Name)
 pub enum Reply { Waiting, Yes, Maybe, No }
+
+priv const REPLIES: [Reply; 4] = [.Waiting, .Yes, .Maybe, .No]
+
+/// Takes back what `name` gives.
+pub fn Reply.named(text: str) -> Option<Reply> {
+    for reply in REPLIES { if reply.name() == text { return .Some(reply) } }
+    .None
+}
+
+/// How often a new event comes back.
+@derive(Copy, Eq, Show, std.Name)
+pub enum Repeat { Never, Daily, Weekly, Monthly, Yearly }
 
 @derive(Eq, Show)
 pub struct Guest {

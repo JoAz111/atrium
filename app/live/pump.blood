@@ -11,6 +11,8 @@ pub enum Nudge {
     Open { thread: u64 }
     File { file: u64 }
     Search { text: str, position: str }
+    /// Somebody looks at these days of the calendar.
+    Look { window: sync.Window }
     /// There is something to tell the server.
     Hurry
     /// Somebody wants to see what is new.
@@ -67,6 +69,7 @@ priv fn serve(
                 .Ok(.Open { thread }) => engine.open(thread)
                 .Ok(.File { file }) => engine.fetch(file)
                 .Ok(.Search { text, position }) => engine.look_for(text, position)
+                .Ok(.Look { window }) => engine.look_at(.Some(window))
                 .Ok(.Hurry) => {}
                 .Ok(.Refresh) => engine.hurry()
                 .Err(.Timeout) => break

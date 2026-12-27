@@ -1,0 +1,150 @@
+/// The calendar as the window sees it: what the database has in moments, put on the wall clock of
+/// whoever sits at this computer.
+namespace app.live
+
+/// No clock on earth is further from London than this. Whole days start at midnight there, so that
+/// much more is looked at on both sides.
+priv const ZONE_MS_MAX: u64 = 14 * 60 * 60_000
+priv const MINUTE_MS: u64 = 60_000
+
+/// The days that the window shows.
+@derive(Copy, Eq) priv struct Days { from: core.day.Minute, to: core.day.Minute }
+
+/// The other way round of [[minute_of]]. An hour that the clock skips in spring is the one after
+/// it, and of one that it repeats in autumn it is one of the two.
+priv fn moment_of(minute: core.day.Minute) -> u64 needs { std.sys.Clock } {
+    let wall_s = (minute * 60).to_i64()
+    let seconds = wall_s
+    // The first guess can be on the wrong side of a change of the clock, and the second is not.
+    for _ in 0..2 {
+        let guess = std.time.Timestamp { ns: seconds * 1_000_000_000 }
+        seconds = wall_s - ((try std.sys.Clock.zone_offset(guess)).ok() ?? 0)
+    }
+    assert (seconds - wall_s).unsigned_abs() * 1_000 <= ZONE_MS_MAX
+    std.num.max(seconds, 0).to_u64() * 1_000
+}
+
+priv fn window_of(days: Days) -> sync.Window needs { std.sys.Clock } {
+    assert days.from < days.to
+    let window = sync.Window { from_ms: moment_of(days.from), to_ms: moment_of(days.to) }
+    assert window.from_ms < window.to_ms
+    window
+}
+
+/// The window shows these days now.
+priv fn look_at(
+    mut desk: Desk,
+    ways: Ways,
+    days: Days,
+) needs { Room } fails { sql.Error } {
+    desk.days = .Some(days)
+    desk.planned = .None
+    let _ = ways.nudges.send(.Look { window: window_of(days) })
+    show_plan(mut desk, ways)?
+}
+
+/// Tells the window what is known of the days that it shows, unless it knows all that.
+priv fn show_plan(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } {
+    let .Some(engine) = desk.engine else { return }
+    let .Some(days) = desk.days else { return }
+    let account = engine.account
+    let now = minute_of(now_ms())
+    let today = core.day.midnight(now)
+    let rest = Days { from: now, to: core.day.shift(today, 1) }
+    let sources = [
+        core.calendar.Source {
+            id: c.id,
+            account: owner_of(ways).address,
+            name: c.name.clone(),
+            color: c.color,
+            is_primary: c.is_primary,
+            is_writable: c.is_writable,
+            is_shown: c.is_shown,
+        }
+        for c in sync.store.calendars(account)?
+    ]
+    let known = core.state.Known {
+        from: days.from,
+        to: days.to,
+        sources,
+        events: events_in(account, days)?,
+        coming: events_in(account, rest)?,
+        is_complete: sync.store.is_known(account, window_of(days))?,
+    }
+    let is_same = if desk.planned is .Some(old) { old == known } else { false }
+    if is_same { return }
+    desk.planned = .Some(known.clone())
+    tell(ways, .Plan(known))
+}
+
+/// What touches these days, in the order of the clock on the wall.
+priv fn events_in(
+    account: u64,
+    days: Days,
+) -> Vec<core.calendar.Event> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let exact = window_of(days)
+    let wide = sync.Window {
+        from_ms: exact.from_ms.saturating_sub(ZONE_MS_MAX), to_ms: exact.to_ms + ZONE_MS_MAX,
+    }
+    let out: Vec<core.calendar.Event> = []
+    for row in sync.store.events(account, wide)? {
+        let e = event_of(row)
+        if e.start < days.to && e.end > days.from { out.push(e) }
+    }
+    out.sort_by { a, b => (a.start + 0).cmp(b.start + 0) }
+    assert out.len() <= core.calendar.EVENTS_COUNT_MAX
+    assert out.all({ e => e.start < e.end })
+    out
+}
+
+priv fn event_of(row: sync.store.EventRow) -> core.calendar.Event needs { std.sys.Clock } {
+    assert row.start_ms < row.end_ms
+    let (start, end) = if row.is_all_day { (day_of(row.start_ms), day_of(row.end_ms)) } else {
+        (minute_of(row.start_ms), minute_of(row.end_ms))
+    }
+    // An hour that the clock repeats can end where it started.
+    let after = core.day.Minute(std.num.max(end + 0, start + 1))
+    core.calendar.Event {
+        id: row.id,
+        source: row.calendar,
+        title: row.title.clone(),
+        start,
+        end: after,
+        is_all_day: row.is_all_day,
+        is_repeated: row.is_repeated,
+        is_editable: row.is_editable,
+        place: row.place.clone(),
+        has_meeting: row.has_meeting,
+        reply: core.calendar.Reply.named(row.reply),
+    }
+}
+
+/// A whole day is the same one everywhere.
+priv fn day_of(ms: u64) -> core.day.Minute {
+    core.day.Minute(std.num.min(ms / MINUTE_MS, core.day.MINUTE_MAX - 1))
+}
+
+/// Shows a calendar, or hides it.
+priv fn show_source(
+    mut desk: Desk,
+    ways: Ways,
+    source: u64,
+    is_shown: bool,
+) needs { Room } fails { sql.Error } {
+    sync.store.show_calendar(source, is_shown)?
+    // One that was hidden may never have been read.
+    if is_shown { let _ = ways.nudges.send(.Refresh) }
+    show_plan(mut desk, ways)?
+}
+
+/// Tells what only an open event shows. One that is gone by now has nothing to say.
+priv fn show_event(ways: Ways, event: u64) needs { Room } fails { sql.Error } {
+    let .Some(text) = sync.store.event_text(event)? else { return }
+    tell(ways, .Event(core.calendar.Details {
+        event,
+        notes: reader.from_note(text.notes),
+        guests: sync.store.guests(event)?,
+        meeting: text.meeting.clone(),
+        page: text.page.clone(),
+    }))
+}

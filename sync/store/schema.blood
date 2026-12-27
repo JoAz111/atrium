@@ -244,12 +244,87 @@ priv const FIFTH: str = r"
 ALTER TABLE accounts ADD COLUMN since_ms INTEGER NOT NULL DEFAULT 0;
 "
 
-priv const MIGRATIONS: [sql.Migration; 5] = [
+priv const SIXTH: str = r"
+CREATE TABLE calendars (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    name TEXT NOT NULL,
+    color INTEGER NOT NULL,
+    is_primary INTEGER NOT NULL,
+    is_writable INTEGER NOT NULL,
+    -- Decided here. The server only says what it is at first.
+    is_shown INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    UNIQUE (account, remote)
+);
+
+-- The stretches of time that were read of a calendar. All times are milliseconds since 1970.
+CREATE TABLE spans (
+    id INTEGER PRIMARY KEY,
+    calendar INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    from_ms INTEGER NOT NULL,
+    to_ms INTEGER NOT NULL,
+    -- Whether it is always kept up to date. It has the last word about every event it touches.
+    is_home INTEGER NOT NULL,
+    position TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    started_ms INTEGER NOT NULL,
+    is_listed INTEGER NOT NULL
+);
+CREATE INDEX spans_calendar ON spans (calendar, is_home, from_ms);
+
+CREATE TABLE events (
+    id INTEGER PRIMARY KEY,
+    calendar INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    remote TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    -- The round in which the server last spoke of it.
+    round INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    place TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    start_ms INTEGER NOT NULL,
+    end_ms INTEGER NOT NULL,
+    is_all_day INTEGER NOT NULL,
+    zone TEXT NOT NULL,
+    -- The series it is one time of, or an empty text, and when that has it start.
+    series TEXT NOT NULL,
+    origin_ms INTEGER NOT NULL,
+    is_editable INTEGER NOT NULL,
+    -- An empty text when it is no invitation.
+    reply TEXT NOT NULL,
+    meeting TEXT NOT NULL,
+    page TEXT NOT NULL,
+    UNIQUE (calendar, remote)
+);
+CREATE INDEX events_start ON events (calendar, start_ms);
+CREATE INDEX events_series ON events (calendar, series, origin_ms);
+
+CREATE TABLE event_guests (
+    event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    place INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    is_host INTEGER NOT NULL,
+    PRIMARY KEY (event, place)
+) WITHOUT ROWID;
+
+CREATE TABLE event_alerts (
+    event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    minutes INTEGER NOT NULL,
+    PRIMARY KEY (event, minutes)
+) WITHOUT ROWID;
+"
+
+priv const MIGRATIONS: [sql.Migration; 6] = [
     sql.Migration { version: 1, name: "mail", up: FIRST },
     sql.Migration { version: 2, name: "writing", up: SECOND },
     sql.Migration { version: 3, name: "files", up: THIRD },
     sql.Migration { version: 4, name: "search", up: FOURTH },
     sql.Migration { version: 5, name: "news", up: FIFTH },
+    sql.Migration { version: 6, name: "calendar", up: SIXTH },
 ]
 
 /// The id of a row that was just added.

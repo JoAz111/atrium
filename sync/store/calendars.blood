@@ -1,0 +1,211 @@
+/// The calendars of an account, and which stretches of each were read.
+namespace sync.store
+
+pub const CALENDARS_COUNT_MAX: u64 = core.calendar.SOURCES_COUNT_MAX
+/// So much of the past is always up to date.
+priv const HOME_BEFORE_MS: u64 = 28 * sync.DAY_MS
+/// So much of what is to come.
+priv const HOME_AFTER_MS: u64 = 84 * sync.DAY_MS
+/// By then the stretch that is always up to date has to move on.
+priv const HOME_MOVES_MS: u64 = 7 * sync.DAY_MS
+/// Other stretches start and end at multiples of this, so that going on by a week stays inside.
+priv const VISIT_MS: u64 = 56 * sync.DAY_MS
+/// What was read for somebody who looked at it is good for this long.
+pub const VISIT_KEPT_MS: u64 = 5 * 60_000
+/// A stretch that nobody looked at for so long is forgotten, though its events stay.
+priv const VISIT_FORGOTTEN_MS: u64 = 30 * sync.DAY_MS
+
+@derive(Eq, Show, sql.Row)
+pub struct Span {
+    pub id: u64
+    pub calendar: u64
+    /// The name of the calendar at the server.
+    pub remote: str
+    pub from_ms: u64
+    pub to_ms: u64
+    pub is_home: bool
+    pub position: str
+    pub round: u64
+    pub started_ms: u64
+    /// Whether it was read to its end since it started.
+    pub is_listed: bool
+}
+
+@derive(sql.Row) priv struct KnownCalendar { id: u64, remote: str }
+
+/// Writes down which calendars there are. One that the server no longer has goes with its events.
+pub fn set_calendars(
+    account: u64,
+    found: [sync.RemoteCalendar],
+) needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let count = std.num.min(found.len(), CALENDARS_COUNT_MAX)
+    for i in 0..count {
+        let c = found[i].clone()
+        assert !c.remote.is_empty()
+        let set = sql"INSERT INTO calendars (account, remote, name, color, is_primary, is_writable,
+                is_shown, place)
+            VALUES ($account, ${c.remote}, ${c.name}, ${c.color}, ${c.is_primary},
+                ${c.is_writable}, ${c.is_shown}, $i)
+            ON CONFLICT (account, remote) DO UPDATE SET name = excluded.name,
+                color = excluded.color, is_primary = excluded.is_primary,
+                is_writable = excluded.is_writable, place = excluded.place".exec()?
+        assert set == 1
+    }
+    let known = sql"SELECT id, remote FROM calendars WHERE account = $account"
+        .query_as<KnownCalendar>()?
+    for k in known {
+        if found.any({ c => c.remote == k.remote }) { continue }
+        let gone = sql"DELETE FROM calendars WHERE id = ${k.id}".exec()?
+        assert gone == 1
+    }
+}
+
+/// Shows a calendar, or hides it. Only here: the server is not told.
+pub fn show_calendar(id: u64, is_shown: bool) needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let set = sql"UPDATE calendars SET is_shown = $is_shown WHERE id = $id".exec()?
+    // The server may have dropped it a moment ago.
+    assert set <= 1
+}
+
+/// The stretches that are always up to date, one for each calendar that is shown. One that has
+/// become old starts again further on.
+pub fn home_spans(account: u64, now_ms: u64) -> Vec<u64> needs { sql.Db } fails { sql.Error } {
+    assert account > 0
+    let today_ms = now_ms / sync.DAY_MS * sync.DAY_MS
+    let from_ms = today_ms.saturating_sub(HOME_BEFORE_MS)
+    let to_ms = today_ms + HOME_AFTER_MS
+    let shown = sql.column<u64>(sql"SELECT id FROM calendars WHERE account = $account
+        AND is_shown = 1 ORDER BY is_primary DESC, place")?
+    let out: Vec<u64> = []
+    for calendar in shown {
+        let kept = sql"SELECT id FROM spans WHERE calendar = $calendar AND is_home = 1
+            AND from_ms <= $from_ms AND from_ms > ${from_ms.saturating_sub(HOME_MOVES_MS)}"
+            .scalar_opt<u64>()?
+        if kept is .Some(id) {
+            out.push(id)
+            continue
+        }
+        let _ = sql"DELETE FROM spans WHERE calendar = $calendar AND is_home = 1".exec()?
+        out.push(open_span(calendar, sync.Window { from_ms, to_ms }, true, now_ms)?)
+    }
+    assert out.len() == shown.len()
+    out
+}
+
+priv fn open_span(
+    calendar: u64,
+    window: sync.Window,
+    is_home: bool,
+    now_ms: u64,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    assert window.from_ms < window.to_ms
+    let id = sql"INSERT INTO spans (calendar, from_ms, to_ms, is_home, position, round, started_ms,
+            is_listed)
+        VALUES ($calendar, ${window.from_ms}, ${window.to_ms}, $is_home, '', 0, $now_ms, 0)
+        RETURNING id".returning_one<Made>()?.id
+    restart_span(id, now_ms)?
+    assert id > 0
+    id
+}
+
+/// Has a stretch read from its start again. Whatever it does not mention by its end is gone.
+pub fn restart_span(id: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let counted = sql"UPDATE accounts SET round = round + 1 WHERE id = (SELECT c.account
+        FROM spans s JOIN calendars c ON c.id = s.calendar WHERE s.id = $id)".exec()?
+    assert counted <= 1
+    let started = sql"UPDATE spans SET position = '', is_listed = 0, started_ms = $now_ms,
+        round = (SELECT a.round FROM calendars c JOIN accounts a ON a.id = c.account
+            WHERE c.id = spans.calendar) WHERE id = $id".exec()?
+    assert started <= 1
+}
+
+/// Leaves a stretch as it is, since the server refuses to speak of it. It is asked from the start
+/// the next time.
+pub fn skip_span(id: u64, now_ms: u64) needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    assert now_ms > 0
+    let skipped = sql"UPDATE spans SET position = '', is_listed = 1, started_ms = $now_ms
+        WHERE id = $id".exec()?
+    assert skipped <= 1
+}
+
+pub fn span(id: u64) -> Option<Span> needs { sql.Db } fails { sql.Error } {
+    assert id > 0
+    let found = sql"SELECT s.id, s.calendar, c.remote, s.from_ms, s.to_ms, s.is_home, s.position,
+            s.round, s.started_ms, s.is_listed
+        FROM spans s JOIN calendars c ON c.id = s.calendar WHERE s.id = $id".query_opt<Span>()?
+    if found is .Some(s) { assert s.from_ms < s.to_ms }
+    found
+}
+
+pub fn move_span(
+    id: u64,
+    position: str,
+    is_listed: bool,
+) needs { sql.Db } fails { sql.Error } {
+    assert !position.is_empty()
+    let moved = sql"UPDATE spans SET position = $position, is_listed = $is_listed WHERE id = $id"
+        .exec()?
+    assert moved == 1
+}
+
+/// The stretch around `window` that is read when somebody looks there.
+pub fn visited(window: sync.Window) -> sync.Window {
+    assert window.from_ms < window.to_ms
+    let from_ms = window.from_ms / VISIT_MS * VISIT_MS
+    let to_ms = (window.to_ms + VISIT_MS - 1) / VISIT_MS * VISIT_MS
+    assert from_ms <= window.from_ms
+    assert to_ms >= window.to_ms
+    sync.Window { from_ms, to_ms }
+}
+
+/// A calendar that is shown, and of which not all of `window` is known. A stretch that was read for
+/// somebody counts only while it is fresh.
+pub fn unknown_calendar(
+    account: u64,
+    window: sync.Window,
+    now_ms: u64,
+) -> Option<u64> needs { sql.Db } fails { sql.Error } {
+    assert window.from_ms < window.to_ms
+    let fresh_ms = now_ms.saturating_sub(VISIT_KEPT_MS)
+    let found = sql"SELECT c.id FROM calendars c WHERE c.account = $account AND c.is_shown = 1
+        AND NOT EXISTS (SELECT 1 FROM spans s WHERE s.calendar = c.id
+            AND s.from_ms <= ${window.from_ms} AND s.to_ms >= ${window.to_ms}
+            AND (s.is_home = 1 OR (s.is_listed = 1 AND s.started_ms >= $fresh_ms)))
+        ORDER BY c.is_primary DESC, c.place LIMIT 1".scalar_opt<u64>()?
+    if found is .Some(id) { assert id > 0 }
+    found
+}
+
+/// Whether every calendar that is shown was read for all of `window` at least once.
+pub fn is_known(account: u64, window: sync.Window) -> bool needs { sql.Db } fails { sql.Error } {
+    let missing_count = sql"SELECT count(*) FROM calendars c WHERE c.account = $account
+        AND c.is_shown = 1 AND NOT EXISTS (SELECT 1 FROM spans s WHERE s.calendar = c.id
+            AND s.from_ms <= ${window.from_ms} AND s.to_ms >= ${window.to_ms}
+            AND s.is_listed = 1)".scalar<u64>()?
+    let count = sql"SELECT count(*) FROM calendars WHERE account = $account".scalar<u64>()?
+    count > 0 && missing_count == 0
+}
+
+/// The stretch to read for somebody who looks at `window` of a calendar. It goes on where it
+/// stopped, or starts again when it has become old.
+pub fn visit(
+    calendar: u64,
+    window: sync.Window,
+    now_ms: u64,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    let w = visited(window)
+    let old_ms = now_ms.saturating_sub(VISIT_FORGOTTEN_MS)
+    let _ = sql"DELETE FROM spans WHERE is_home = 0 AND started_ms < $old_ms".exec()?
+    let known = sql"SELECT id FROM spans WHERE calendar = $calendar AND is_home = 0
+        AND from_ms = ${w.from_ms} AND to_ms = ${w.to_ms}".scalar_opt<u64>()?
+    let .Some(id) = known else { return open_span(calendar, w, false, now_ms)? }
+    let .Some(s) = span(id)? else { fail sql.Error.Decode }
+    let is_old = s.started_ms.saturating_add(VISIT_KEPT_MS) <= now_ms || s.started_ms > now_ms
+    if s.is_listed || is_old { restart_span(id, now_ms)? }
+    assert id > 0
+    id
+}

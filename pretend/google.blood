@@ -25,6 +25,7 @@ pub struct Note {
 pub struct Google {
     pub address: str
     pub notes: Vec<Note> = []
+    pub bookings: Vec<Booking> = []
     pub is_offline: bool = false
     /// Whether the sign-in ended on the side of Google.
     pub is_revoked: bool = false
@@ -38,6 +39,8 @@ pub struct Google {
     /// Files have another number in every answer, and only the last ones are good.
     files_number: u64 = 0
     history: u64 = 1_000
+    /// Older tokens of a calendar are no longer known.
+    forgotten: u64 = 0
     changed: Vec<(u64, str)> = []
 }
 
@@ -81,6 +84,7 @@ pub fn Google.answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
     if r.url == "https://oauth2.googleapis.com/token" { return g.tokens(r.body) }
     if g.is_revoked || r.pass != "pass${g.pass}" { return failure(401, "authError") }
     if r.url.starts_with(SENDING) { return g.send(r) }
+    if r.url.starts_with(CALENDAR_API) { return calendar_answer(mut g, r) }
     if !r.url.starts_with(API) { return failure(404, "notFound") }
     let asked = r.url[API.len()..r.url.len()].clone()
     let halves = std.text.splitn(asked, "?", 2)

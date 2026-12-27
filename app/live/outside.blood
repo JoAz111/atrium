@@ -48,8 +48,11 @@ pub layer app.Outside.Live(
             .SearchServer { text } => { let _ = ways.orders.send(.SearchServer { text }) }
             .Alert(alert) => show_alert(alert)
             .Badge { count } => show_badge(count)
-            // Not yet.
-            .LoadPlan { .. } | .ShowSource { .. } | .LoadEvent { .. } => {}
+            .LoadPlan { from, to } => { let _ = ways.orders.send(.Plan { from, to }) }
+            .ShowSource { source, is_shown } => {
+                let _ = ways.orders.send(.ShowSource { source, is_shown })
+            }
+            .LoadEvent { event } => { let _ = ways.orders.send(.Event { event }) }
             .Refresh => { let _ = ways.nudges.send(.Refresh) }
             .Preview { path } => if !app.platform.Files.show(ways.bell.window(), path) {
                 reveal(ways, path)

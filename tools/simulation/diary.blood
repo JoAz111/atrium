@@ -1,0 +1,197 @@
+/// What happens in the calendars on a random day, and what must be true of them at its end.
+namespace simulation
+
+priv const HOUR_MS: u64 = 3_600_000
+
+@derive(sql.Row)
+priv struct Seen { remote: str, title: str, start_ms: u64, end_ms: u64 }
+
+@derive(Copy, sql.Row) priv struct Reach { from_ms: u64, to_ms: u64 }
+
+/// Three calendars, with something in each.
+priv fn fill_diary(mut w: pretend.World, mut dice: std.rand.Rng) {
+    for name in ["own", "team", "holidays"] {
+        w.diary.calendars.push(sync.RemoteCalendar {
+            remote: name.clone(),
+            name: name.clone(),
+            color: 0x3b82f6,
+            is_primary: name == "own",
+            is_writable: name != "holidays",
+        })
+    }
+    for i in 0..40u64 {
+        let calendar = w.diary.calendars[dice.below(3)].remote.clone()
+        let event = random_event("first$i", mut dice, w.now_ms)
+        w.note_event(calendar, "first$i", .Some(event))
+    }
+    assert w.diary.log.len() == 40
+}
+
+/// Anywhere from half a year before `around_ms` to half a year after it, and mostly close to it.
+priv fn random_event(
+    name: str,
+    mut dice: std.rand.Rng,
+    around_ms: u64,
+) -> sync.RemoteEvent {
+    let reach = if dice.below(3) == 0 { 180u64 } else { 20u64 }
+    let start_ms = around_ms + dice.below(2 * reach * 24) * HOUR_MS - reach * sync.DAY_MS
+    assert start_ms > 0
+    sync.RemoteEvent {
+        remote: name.clone(),
+        version: 0,
+        title: "$name ${dice.below(1_000)}",
+        time: sync.Time { start_ms, end_ms: start_ms + (1 + dice.below(60)) * HOUR_MS },
+    }
+}
+
+/// Something changes in a calendar elsewhere, or somebody looks at one here.
+pub fn Day.turn_page(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
+    let roll = d.dice.pick(24)
+    if roll >= 20 { return d.delete_at_edge(world)? }
+    let dice = std.rand.seeded(d.dice.pick_any())
+    if roll < 4 {
+        let from_ms = d.now_ms + dice.below(300) * sync.DAY_MS - 150 * sync.DAY_MS
+        let to_ms = from_ms + (1 + dice.below(42)) * sync.DAY_MS
+        d.engine.look_at(if roll == 0 { .None } else { .Some(sync.Window { from_ms, to_ms }) })
+        d.note("looks at the calendar")
+        return
+    }
+    if roll < 7 {
+        let ids = sql.column<u64>(sql"SELECT id FROM calendars ORDER BY id")?
+        if ids.is_empty() { return }
+        let id = ids[dice.below(ids.len())]
+        d.engine.show_calendar(id, roll > 4)?
+        d.note("shows or hides the calendar $id")
+        return
+    }
+    let name = d.name("event")
+    // Mostly where somebody looks, as nobody sees what goes wrong elsewhere.
+    let window = d.engine.looked_at() ?? sync.Window { from_ms: d.now_ms, to_ms: d.now_ms + 1 }
+    let around_ms = if roll % 4 == 0 { d.now_ms } else { window.from_ms }
+    let said = world.with { mut w => change_diary(mut w, mut dice, roll, name, around_ms) }
+    d.note("calendar: $said")
+}
+
+/// Somebody looks across the end of what is always up to date, just after an event there was
+/// deleted. The answer may come from a copy that still has it, and nothing mends that later.
+priv fn Day.delete_at_edge(
+    mut d: Day,
+    world: Mutex<pretend.World>,
+) needs { sync.Endpoint, sql.Db } fails { sql.Error, Broken } {
+    let edges = sql.column<u64>(sql"SELECT to_ms FROM spans WHERE is_home = 1")?
+    if edges.is_empty() { return }
+    let edge_ms = edges[0]
+    let name = d.name("edge")
+    let event = sync.RemoteEvent {
+        remote: name.clone(),
+        version: 0,
+        title: name.clone(),
+        time: sync.Time { start_ms: edge_ms - HOUR_MS, end_ms: edge_ms },
+    }
+    world.with { mut w => w.note_event("own", name, .Some(event)) }
+    d.note("calendar: $name is new at the edge")
+    d.engine.hurry()
+    d.pass_time(world, 30_000)?
+    world.with { mut w => w.note_event("own", name, .None) }
+    d.note("calendar: $name is deleted")
+    d.engine.hurry()
+    d.pass_time(world, 2_000)?
+    // Never the same days twice, or they would count as read.
+    let from_ms = edge_ms - (2 + d.dice.pick(20)) * sync.DAY_MS
+    let to_ms = edge_ms + (1 + d.dice.pick(60)) * sync.DAY_MS
+    d.engine.look_at(.Some(sync.Window { from_ms, to_ms }))
+    d.note("looks across the edge")
+}
+
+priv fn change_diary(
+    mut w: pretend.World,
+    mut dice: std.rand.Rng,
+    roll: u64,
+    name: str,
+    around_ms: u64,
+) -> str {
+    if roll == 7 {
+        w.diary.expired_at = w.diary.log.len()
+        return "positions expire"
+    }
+    if roll == 8 && w.diary.calendars.len() > 1 {
+        let gone = w.diary.calendars[w.diary.calendars.len() - 1].remote.clone()
+        w.diary.calendars.retain { c => c.remote != gone }
+        return "$gone is deleted"
+    }
+    let calendars = w.diary.calendars.clone()
+    let there = [
+        h.clone() for h in w.diary.happenings
+        if h.latest().is_some() && calendars.any({ c => c.remote == h.calendar })
+    ]
+    if roll < 13 || there.is_empty() {
+        let calendar = calendars[dice.below(calendars.len())].remote.clone()
+        let event = random_event(name, mut dice, around_ms)
+        w.note_event(calendar, name, .Some(event))
+        return "$name is new in $calendar"
+    }
+    // Three tries for one that is close, since far away nobody would notice.
+    let h = there[dice.below(there.len())].clone()
+    for _ in 0..3 {
+        let other = there[dice.below(there.len())].clone()
+        if distance(other, around_ms) < distance(h, around_ms) { h = other }
+    }
+    let next = if roll < 17 {
+        Option.Some(random_event(h.remote, mut dice, around_ms))
+    } else { Option<sync.RemoteEvent>.None }
+    w.note_event(h.calendar, h.remote, next)
+    if next.is_some() { "${h.remote} moves" } else { "${h.remote} is deleted" }
+}
+
+priv fn distance(h: pretend.Happening, ms: u64) -> u64 {
+    let .Some(e) = h.latest() else { return std.u64.MAX }
+    std.num.max(e.time.start_ms, ms) - std.num.min(e.time.start_ms, ms)
+}
+
+/// What is shown of the calendars is what the server has: where it is always up to date, and
+/// where somebody looks.
+pub fn Day.check_diary(
+    d: Day,
+    world: Mutex<pretend.World>,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    let names = world.with { mut w => [c.remote.clone() for c in w.diary.calendars] }
+    let known = sql.column<str>(sql"SELECT remote FROM calendars ORDER BY remote")?
+    names.sort()
+    if known != names { fail Broken { why: "the calendars are $known here, $names there" } }
+    let homes = sql"SELECT DISTINCT from_ms, to_ms FROM spans WHERE is_home = 1"
+        .query_as<Reach>()?
+    if homes.is_empty() && !names.is_empty() { fail Broken { why: "no days are kept up to date" } }
+    for h in homes { check_window(world, sync.Window { from_ms: h.from_ms, to_ms: h.to_ms })? }
+    if d.engine.looked_at() is .Some(window) {
+        if !sync.store.is_known(d.engine.account, window)? {
+            fail Broken { why: "what somebody looks at was never read" }
+        }
+        check_window(world, window)?
+    }
+}
+
+priv fn check_window(
+    world: Mutex<pretend.World>,
+    window: sync.Window,
+) needs { sql.Db } fails { sql.Error, Broken } {
+    let shown = sql.column<str>(sql"SELECT remote FROM calendars WHERE is_shown = 1")?
+    let there: Vec<str> = world.with { mut w =>
+        let out: Vec<str> = []
+        for h in w.diary.happenings {
+            if !shown.contains(h.calendar) { continue }
+            let .Some(e) = h.latest() else { continue }
+            if e.time.start_ms >= window.to_ms || e.time.end_ms <= window.from_ms { continue }
+            out.push("${e.remote} ${e.title} ${e.time.start_ms} ${e.time.end_ms}")
+        }
+        out
+    }
+    let rows = sql"SELECT e.remote, e.title, e.start_ms, e.end_ms FROM events e
+        JOIN calendars c ON c.id = e.calendar WHERE c.is_shown = 1
+            AND e.start_ms < ${window.to_ms} AND e.end_ms > ${window.from_ms}".query_as<Seen>()?
+    let here = ["${r.remote} ${r.title} ${r.start_ms} ${r.end_ms}" for r in rows]
+    for e in there { if !here.contains(e) { fail Broken { why: "the event $e is missing" } } }
+    for e in here { if !there.contains(e) { fail Broken { why: "the event $e is not there" } } }
+}

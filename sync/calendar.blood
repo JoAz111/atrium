@@ -1,0 +1,181 @@
+/// The calendar's share of the engine. Its jobs take turns with those of the mail, and what goes
+/// wrong with a calendar never keeps mail from coming.
+namespace sync
+
+/// How often the server is asked what is new in the calendars.
+pub const CALENDAR_EVERY_MS: u64 = 60_000
+
+/// Which stretches of the calendars are still to be read.
+@derive(Eq, Show)
+priv struct Almanac {
+    /// Those of this pass. The next one comes last.
+    spans: Vec<u64> = []
+    next_ms: u64 = 0
+    /// What somebody looks at. It is kept fresh for as long as they do.
+    window: Option<Window> = .None
+    /// The stretch that is being read for them.
+    visit: Option<u64> = .None
+}
+
+@derive(Copy)
+priv enum CalendarJob {
+    /// Learns which calendars there are, which starts a pass.
+    Learn
+    Read { span: u64 }
+    /// Reads what somebody looks at, and what is not always up to date.
+    Visit { calendar: u64, window: Window }
+}
+
+/// Somebody looks at these days of the calendar, or at none of them any more.
+pub fn Engine.look_at(mut e: Engine, window: Option<Window>) {
+    if window is .Some(w) { assert w.from_ms < w.to_ms }
+    if e.almanac.window == window { return }
+    e.almanac.window = window
+    e.almanac.visit = .None
+}
+
+pub fn Engine.looked_at(e: Engine) -> Option<Window> { e.almanac.window }
+
+/// Shows a calendar, or hides it. One that was hidden may have to be read first.
+pub fn Engine.show_calendar(
+    mut e: Engine,
+    calendar: u64,
+    is_shown: bool,
+) needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    sync.store.show_calendar(calendar, is_shown)?
+    if is_shown { e.almanac.next_ms = 0 }
+}
+
+/// What there is to do for the calendars, if anything. Whoever looks at one comes first.
+priv fn choose_calendar(
+    a: Almanac,
+    account: u64,
+    now_ms: u64,
+) -> Option<CalendarJob> needs { sql.Db } fails { sql.Error } {
+    if a.visit is .Some(span) { return .Some(.Read { span }) }
+    if a.window is .Some(window) {
+        if sync.store.unknown_calendar(account, window, now_ms)? is .Some(calendar) {
+            return .Some(.Visit { calendar, window })
+        }
+    }
+    if !a.spans.is_empty() { return .Some(.Read { span: a.spans[a.spans.len() - 1] }) }
+    // The clock may have been set back.
+    let is_due = now_ms >= a.next_ms || a.next_ms > now_ms + CALENDAR_EVERY_MS
+    if is_due { .Some(.Learn) } else { .None }
+}
+
+/// The stretch was read to its end, or cannot be read now.
+priv fn Almanac.finish(mut a: Almanac, span: u64) {
+    assert span > 0
+    if a.visit == .Some(span) { a.visit = .None }
+    a.spans.retain { s => s != span }
+    assert !a.spans.contains(span)
+}
+
+priv fn run_calendar(
+    mut a: Almanac,
+    account: u64,
+    job: CalendarJob,
+    now_ms: u64,
+) -> Vec<Notice> needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
+    match job {
+        .Learn => {
+            let spans = learn_calendars(account, now_ms)?
+            spans.reverse()
+            a.spans = spans
+            a.next_ms = now_ms + CALENDAR_EVERY_MS
+            [.Planned]
+        }
+        .Read { span } => {
+            let done = read_span(span, now_ms)?
+            if !done.has_more { a.finish(span) }
+            done.notices
+        }
+        .Visit { calendar, window } => {
+            let span = sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+                sync.store.visit(calendar, window, now_ms)?
+            } }?
+            a.visit = .Some(span)
+            []
+        }
+    }
+}
+
+/// What to do when the server refused. Returns whether there is nothing more to it, and
+/// otherwise the engine waits as it does for mail.
+priv fn cope_calendar(
+    mut a: Almanac,
+    job: CalendarJob,
+    trouble: Trouble,
+    now_ms: u64,
+) -> bool needs { sql.Db } fails { sql.Error } {
+    match trouble {
+        .Unreachable | .SlowDown { .. } | .SignIn => return false
+        .Expired => if job is .Read { span } {
+            sync.store.restart_span(span, now_ms)?
+            return true
+        }
+        // Such as when somebody signed in without letting us see the calendar.
+        .Refused { .. } => if job is .Read { span } {
+            sync.store.skip_span(span, now_ms)?
+            a.finish(span)
+        }
+    }
+    if job is .Learn { a.next_ms = now_ms + CALENDAR_EVERY_MS }
+    assert a.next_ms <= now_ms + CALENDAR_EVERY_MS
+    true
+}
+
+/// Returns the stretches to read, in their order.
+priv fn learn_calendars(
+    account: u64,
+    now_ms: u64,
+) -> Vec<u64> needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
+    assert account > 0
+    let found = Endpoint.calendars()?
+    // Every account has one. An answer without it would make us forget everything else.
+    if !found.any({ c => c.is_primary }) {
+        fail Trouble.Refused { why: "the server listed no calendar of the account itself" }
+    }
+    sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        sync.store.set_calendars(account, found)?
+        sync.store.home_spans(account, now_ms)?
+    } }?
+}
+
+/// Reads one page of a stretch.
+priv fn read_span(
+    id: u64,
+    now_ms: u64,
+) -> sync.jobs.Done needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
+    assert now_ms > 0
+    let .Some(first) = sync.store.span(id)? else {
+        return sync.jobs.Done { has_more: false, notices: [.Planned] }
+    }
+    // It was skipped the last time.
+    if first.is_listed && first.position.is_empty() { sync.store.restart_span(id, now_ms)? }
+    let .Some(s) = sync.store.span(id)? else { fail sql.Error.Decode }
+    let window = Window { from_ms: s.from_ms, to_ms: s.to_ms }
+    let page = Endpoint.events(s.remote, window, s.position)?
+    assert page.items.len() <= PAGE_ITEMS_COUNT_MAX
+    if page.has_more && page.position == s.position {
+        fail Trouble.Refused { why: "the calendar goes in circles" }
+    }
+    let is_new = sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
+        let is_changed = false
+        for item in page.items {
+            let is_told = match item {
+                .Event(event) => sync.store.put_event(s, event)?
+                .Gone { remote } => sync.store.drop_event(s, remote)?
+            }
+            is_changed = is_changed || is_told
+        }
+        let is_listed = s.is_listed || !page.has_more
+        sync.store.move_span(id, page.position, is_listed)?
+        if is_listed && !s.is_listed { let _ = sync.store.sweep_events(s)? }
+        is_changed || is_listed != s.is_listed
+    } }?
+    let notices: Vec<Notice> = if is_new { [.Planned] } else { [] }
+    sync.jobs.Done { has_more: page.has_more, notices }
+}

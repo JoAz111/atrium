@@ -1,0 +1,284 @@
+/// The calendars of a Google account.
+/// See https://developers.google.com/workspace/calendar/api/v3/reference.
+namespace gmail
+
+priv const CALENDARS: str = "https://www.googleapis.com/calendar/v3"
+priv const CALENDAR_FIELDS: str =
+    "nextPageToken,items(id,summary,summaryOverride,backgroundColor,primary,selected,accessRole)"
+/// What is asked of each event.
+priv const EVENT_FIELDS: Vec<str> = [
+    "id,status,updated,summary,location,description,start,end",
+    "recurringEventId,originalStartTime,eventType,htmlLink,hangoutLink",
+    "conferenceData/entryPoints(entryPointType,uri)",
+    "organizer(email,displayName,self)",
+    "attendees(email,displayName,responseStatus,self,organizer,resource)",
+    "reminders",
+]
+priv const CALENDAR_PAGES_COUNT_MAX: u64 = 10
+priv const EVENTS_COUNT: u64 = 250
+
+@derive(std.Json)
+priv struct RawCalendar {
+    id: str
+    summary: str = ""
+    @std.Json(rename: "summaryOverride")
+    own_name: str = ""
+    @std.Json(rename: "backgroundColor")
+    color: str = ""
+    primary: bool = false
+    selected: bool = false
+    @std.Json(rename: "accessRole")
+    access: str = ""
+}
+@derive(std.Json)
+priv struct RawCalendars {
+    items: Vec<RawCalendar> = []
+    @std.Json(rename: "nextPageToken")
+    next: str = ""
+}
+
+/// A day has only `date`, and everything else has only `moment`.
+@derive(std.Json)
+priv struct Stamp {
+    date: str = ""
+    @std.Json(rename: "dateTime")
+    moment: str = ""
+    @std.Json(rename: "timeZone")
+    zone: str = ""
+}
+@derive(std.Json) priv struct Reminder { method: str = "", minutes: u64 = 0 }
+@derive(std.Json)
+priv struct Reminders {
+    @std.Json(rename: "useDefault")
+    is_default: bool = false
+    overrides: Vec<Reminder> = []
+}
+@derive(std.Json)
+priv struct Attendee {
+    email: str = ""
+    @std.Json(rename: "displayName")
+    name: str = ""
+    @std.Json(rename: "responseStatus")
+    reply: str = ""
+    @std.Json(rename: "self")
+    is_me: bool = false
+    organizer: bool = false
+    /// Whether it is a room, or some other thing.
+    resource: bool = false
+}
+@derive(std.Json)
+priv struct Entry {
+    @std.Json(rename: "entryPointType")
+    kind: str = ""
+    uri: str = ""
+}
+@derive(std.Json)
+priv struct Conference {
+    @std.Json(rename: "entryPoints")
+    entries: Vec<Entry> = []
+}
+@derive(std.Json)
+priv struct RawEvent {
+    id: str
+    status: str = ""
+    updated: str = ""
+    summary: str = ""
+    location: str = ""
+    description: str = ""
+    start: Stamp = Stamp {}
+    end: Stamp = Stamp {}
+    @std.Json(rename: "recurringEventId")
+    series: str = ""
+    @std.Json(rename: "originalStartTime")
+    origin: Stamp = Stamp {}
+    @std.Json(rename: "eventType")
+    kind: str = "default"
+    @std.Json(rename: "htmlLink")
+    page: str = ""
+    @std.Json(rename: "hangoutLink")
+    meet: str = ""
+    @std.Json(rename: "conferenceData")
+    conference: Conference = Conference {}
+    organizer: Attendee = Attendee {}
+    attendees: Vec<Attendee> = []
+    reminders: Reminders = Reminders {}
+}
+@derive(std.Json)
+priv struct RawEvents {
+    items: Vec<RawEvent> = []
+    @std.Json(rename: "accessRole")
+    access: str = ""
+    @std.Json(rename: "defaultReminders")
+    reminders: Vec<Reminder> = []
+    @std.Json(rename: "nextPageToken")
+    next: str = ""
+    @std.Json(rename: "nextSyncToken")
+    since: str = ""
+}
+
+/// Who may change what is in a calendar.
+priv fn can_write(access: str) -> bool {
+    ["owner", "writer", "writerWithoutPrivateAccess"].any({ a => a == access })
+}
+
+priv fn all_calendars() -> Vec<sync.RemoteCalendar> needs { Keys, Web } fails { sync.Trouble } {
+    let out: Vec<sync.RemoteCalendar> = []
+    let token = ""
+    for _ in 0..CALENDAR_PAGES_COUNT_MAX {
+        let query = "maxResults=250&minAccessRole=reader&fields=$CALENDAR_FIELDS"
+        let url = "$CALENDARS/users/me/calendarList?$query${page_of(token)}"
+        let page = read<RawCalendars>(ask([Request { url }])?[0])?
+        for c in page.items {
+            if c.id.is_empty() { continue }
+            out.push(sync.RemoteCalendar {
+                remote: c.id.clone(),
+                name: if c.own_name.is_empty() { c.summary.clone() } else { c.own_name.clone() },
+                color: rgb(c.color),
+                is_primary: c.primary,
+                is_writable: can_write(c.access),
+                is_shown: c.selected || c.primary,
+            })
+        }
+        token = page.next.clone()
+        if token.is_empty() { break }
+    }
+    assert out.all({ c => !c.remote.is_empty() })
+    out
+}
+
+/// One page of a calendar. Its position is `list` and the next page, and after that `since`, what
+/// Google calls the state that was read, and again the next page.
+priv fn event_page(
+    calendar: str,
+    window: sync.Window,
+    text: str,
+) -> sync.EventPage needs { Keys, Web } fails { sync.Trouble } {
+    assert !calendar.is_empty()
+    assert window.from_ms < window.to_ms
+    let p = if text.is_empty() { Position { kind: "list", at: "-", token: "" } } else {
+        Position.read(text)?
+    }
+    let url = "$CALENDARS/calendars/"
+    std.url.encode_component(mut url, calendar)
+    let fields = "nextPageToken,nextSyncToken,accessRole,defaultReminders,items"
+    url.push("/events?singleEvents=true&showDeleted=true&maxResults=$EVENTS_COUNT")
+    url.push("&fields=$fields(${std.text.join(EVENT_FIELDS, ",")})")
+    if p.kind == "list" {
+        url.push("&timeMin=${moment(window.from_ms)}&timeMax=${moment(window.to_ms)}")
+    } else {
+        url.push("&syncToken=")
+        std.url.encode_component(mut url, p.at)
+    }
+    url.push(page_of(p.token))
+    let answer = ask([Request { url }])?[0]
+    if answer.status == 410 { fail sync.Trouble.Expired }
+    let page = read<RawEvents>(answer)?
+    let next = if !page.next.is_empty() { Position { token: page.next.clone(), ..p } } else {
+        if page.since.is_empty() {
+            fail sync.Trouble.Refused { why: "Google did not say how far the calendar was read" }
+        }
+        Position { kind: "since", at: page.since.clone(), token: "" }
+    }
+    let items: Vec<sync.EventItem> = []
+    for raw in page.items { if event_item(raw, page) is .Some(item) { items.push(item) } }
+    sync.EventPage { items, position: next.write(), has_more: !page.next.is_empty() }
+}
+
+/// As Google writes a moment, which has no character that an address could not have.
+priv fn moment(ms: u64) -> str {
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 })
+    assert text.ends_with("Z")
+    assert !text.contains("+")
+    text
+}
+
+/// When a stamp is. None when it makes no sense, or is from before 1970.
+priv fn Stamp.ms(s: Stamp) -> Option<u64> {
+    let text = if s.moment.is_empty() { "${s.date}T00:00:00Z" } else { s.moment.clone() }
+    let .Some(at) = (try std.time.parse_rfc3339(text)).ok() else { return .None }
+    if at.ns < 0 { return .None }
+    let ms = at.ns.to_u64() / 1_000_000
+    assert ms <= std.i64.MAX.to_u64()
+    .Some(ms)
+}
+
+/// What Google says about one event. One without a time that makes sense is left out, as a page
+/// must not fail for it.
+priv fn event_item(raw: RawEvent, page: RawEvents) -> Option<sync.EventItem> {
+    if raw.id.is_empty() { return .None }
+    if raw.status == "cancelled" { return .Some(.Gone { remote: raw.id.clone() }) }
+    let .Some(start_ms) = raw.start.ms() else { return .None }
+    let .Some(end_ms) = raw.end.ms() else { return .None }
+    if end_ms < start_ms { return .None }
+    let origin_ms = raw.origin.ms() ?? start_ms
+    let turn = if raw.series.is_empty() { Option<sync.Turn>.None } else {
+        Option.Some(sync.Turn { series: raw.series.clone(), origin_ms })
+    }
+    let version = Stamp { moment: raw.updated.clone() }.ms() ?? 0
+    let reminders = if raw.reminders.is_default { page.reminders.clone() } else {
+        raw.reminders.overrides.clone()
+    }
+    assert end_ms >= start_ms
+    .Some(.Event(sync.RemoteEvent {
+        remote: raw.id.clone(),
+        version,
+        title: raw.summary.clone(),
+        place: raw.location.clone(),
+        notes: raw.description.clone(),
+        time: sync.Time {
+            start_ms,
+            end_ms,
+            is_all_day: raw.start.moment.is_empty(),
+            zone: raw.start.zone.clone(),
+        },
+        turn,
+        is_editable: can_write(page.access) && raw.organizer.is_me && raw.kind == "default",
+        guests: raw.guests(),
+        reply: raw.reply(),
+        meeting: raw.meeting(),
+        page: if raw.page.starts_with("https://") { raw.page.clone() } else { "" },
+        alerts: [r.minutes for r in reminders if r.method == "popup"],
+    }))
+}
+
+priv fn reply_named(name: str) -> core.calendar.Reply {
+    match name {
+        "accepted" => .Yes
+        "tentative" => .Maybe
+        "declined" => .No
+        _ => .Waiting
+    }
+}
+
+/// Everybody who comes, without the rooms.
+priv fn RawEvent.guests(raw: RawEvent) -> Vec<core.calendar.Guest> {
+    let out = [
+        core.calendar.Guest {
+            name: reader.clean_name(a.name),
+            address: a.email.clone(),
+            reply: reply_named(a.reply),
+            is_host: a.organizer,
+        }
+        for a in raw.attendees if !a.email.is_empty() && !a.resource
+    ]
+    assert out.len() <= raw.attendees.len()
+    out
+}
+
+/// What was answered here, when somebody else invites.
+priv fn RawEvent.reply(raw: RawEvent) -> Option<core.calendar.Reply> {
+    if raw.organizer.is_me { return .None }
+    for a in raw.attendees { if a.is_me { return .Some(reply_named(a.reply)) } }
+    assert !raw.attendees.any({ a => a.is_me })
+    .None
+}
+
+/// Where to meet, be it Google's own place or another one.
+priv fn RawEvent.meeting(raw: RawEvent) -> str {
+    for e in raw.conference.entries {
+        if e.kind == "video" && e.uri.starts_with("https://") { return e.uri.clone() }
+    }
+    let link = if raw.meet.starts_with("https://") { raw.meet.clone() } else { "" }
+    assert link.is_empty() || link.len() > 8
+    link
+}

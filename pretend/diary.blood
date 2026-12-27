@@ -1,0 +1,147 @@
+/// The calendars of the pretended server. Like the mail, every state that an event ever had is
+/// kept, so that a copy which lags behind can answer too.
+namespace pretend
+
+priv const DIARY_PAGE_COUNT: u64 = 10
+
+/// How an event was from the change `at` on. None once it was deleted.
+@derive(Eq, Show)
+pub struct Moment { pub at: u64, pub event: Option<sync.RemoteEvent> }
+
+@derive(Eq, Show)
+pub struct Happening {
+    pub remote: str
+    pub calendar: str
+    /// The oldest first, and never empty.
+    pub moments: Vec<Moment>
+}
+
+pub struct Diary {
+    pub calendars: Vec<sync.RemoteCalendar> = []
+    pub happenings: Vec<Happening> = []
+    /// Every change there was. The first one is number 1, and `mail` is a place in `happenings`.
+    pub log: Vec<Entry> = []
+    /// Positions before this change are no longer known.
+    pub expired_at: u64 = 0
+}
+
+priv fn Happening.at(h: Happening, at: u64) -> Option<sync.RemoteEvent> {
+    assert !h.moments.is_empty()
+    let out: Option<sync.RemoteEvent> = .None
+    for moment in h.moments { if moment.at <= at { out = moment.event.clone() } }
+    out
+}
+
+pub fn Happening.latest(h: Happening) -> Option<sync.RemoteEvent> { h.at(std.u64.MAX) }
+
+/// Writes an event into a calendar, changes the one with its name, or deletes it.
+pub fn World.note_event(
+    mut w: World,
+    calendar: str,
+    remote: str,
+    event: Option<sync.RemoteEvent>,
+) {
+    assert w.diary.calendars.any({ c => c.remote == calendar })
+    let at = w.diary.log.len() + 1
+    let known = w.diary.happenings.find_index { h => h.remote == remote }
+    let place = known ?? w.diary.happenings.len()
+    if known.is_none() {
+        assert event.is_some()
+        w.diary.happenings.push(Happening {
+            remote: remote.clone(), calendar: calendar.clone(), moments: [],
+        })
+    }
+    let numbered = if event is .Some(e) {
+        Option.Some(sync.RemoteEvent { version: at, ..e.clone() })
+    } else { Option<sync.RemoteEvent>.None }
+    w.diary.happenings[place].moments.push(Moment { at, event: numbered })
+    w.diary.log.push(Entry { mail: place, ms: w.now_ms })
+}
+
+/// The last change of a calendar that the copy knows which happens to answer.
+priv fn World.diary_horizon(mut w: World) -> u64 {
+    let known = w.diary.log.len()
+    if !w.weather.strikes(w.weather.odds.is_late) { return known }
+    let seen_ms = w.now_ms.saturating_sub(w.weather.dice.below(LAG_MS_MAX))
+    // Ends: at the first change, if not before.
+    while known > 0 && w.diary.log[known - 1].ms > seen_ms { known -= 1 }
+    assert known <= w.diary.log.len()
+    known
+}
+
+pub fn World.list_calendars(
+    mut w: World,
+    cost: u64,
+) -> Vec<sync.RemoteCalendar> fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    w.weather.reply()?
+    w.diary.calendars.clone()
+}
+
+pub fn World.pull_events(
+    mut w: World,
+    calendar: str,
+    window: sync.Window,
+    position: str,
+    cost: u64,
+) -> sync.EventPage fails { sync.Trouble } {
+    w.weather.admit(cost, w.now_ms)?
+    if !w.diary.calendars.any({ c => c.remote == calendar }) {
+        fail sync.Trouble.Refused { why: "there is no such calendar" }
+    }
+    let p = if position.is_empty() {
+        Position { kind: "list", at: w.diary_horizon(), offset: 0 }
+    } else { Position.parse(position)? }
+    if p.at < w.diary.expired_at { fail sync.Trouble.Expired }
+    let page = if p.kind == "list" { w.diary_list(calendar, window, p) } else {
+        w.diary_changes(calendar, p)
+    }
+    w.weather.reply()?
+    assert !page.position.is_empty()
+    page
+}
+
+/// What touched `window` after the change `p.at`.
+priv fn World.diary_list(
+    w: World,
+    calendar: str,
+    window: sync.Window,
+    p: Position,
+) -> sync.EventPage {
+    let found: Vec<sync.RemoteEvent> = []
+    for h in w.diary.happenings {
+        if h.calendar != calendar { continue }
+        let .Some(e) = h.at(p.at) else { continue }
+        if e.time.start_ms < window.to_ms && e.time.end_ms > window.from_ms { found.push(e) }
+    }
+    let from = std.num.min(p.offset, found.len())
+    let to = std.num.min(from + DIARY_PAGE_COUNT, found.len())
+    let next = if to < found.len() { Position { kind: "list", at: p.at, offset: to } } else {
+        Position { kind: "since", at: p.at, offset: 0 }
+    }
+    assert to - from <= DIARY_PAGE_COUNT
+    sync.EventPage {
+        items: [.Event(found[i].clone()) for i in from..to],
+        position: next.write(),
+        has_more: to < found.len(),
+    }
+}
+
+/// What happened after the change `p.at`, whenever those events are.
+priv fn World.diary_changes(mut w: World, calendar: str, p: Position) -> sync.EventPage {
+    // A copy that lags behind may not even know the position.
+    let horizon = std.num.max(w.diary_horizon(), p.at)
+    let end = std.num.min(horizon, p.at + DIARY_PAGE_COUNT)
+    let items: Vec<sync.EventItem> = []
+    for at in p.at + 1..end + 1 {
+        let h = w.diary.happenings[w.diary.log[at - 1].mail].clone()
+        if h.calendar != calendar { continue }
+        items.push(match h.at(at) {
+            .Some(e) => .Event(e)
+            .None => .Gone { remote: h.remote.clone() }
+        })
+    }
+    assert items.len() <= DIARY_PAGE_COUNT
+    let next = Position { kind: "since", at: end, offset: 0 }
+    sync.EventPage { items, position: next.write(), has_more: end < horizon }
+}

@@ -1,0 +1,127 @@
+/// Calendars and events as a server has them, and what it is asked to change. Everything here is in
+/// milliseconds since 1970: only the window knows the clock on the wall. A whole day starts at its
+/// midnight in London without summer, wherever somebody is.
+namespace sync
+
+pub const DAY_MS: u64 = 24 * 60 * 60 * 1_000
+
+/// A stretch of time, up to `to_ms` but without it.
+@derive(Copy, Eq, Show)
+pub struct Window { pub from_ms: u64, pub to_ms: u64 }
+
+@derive(Eq, Show)
+pub struct RemoteCalendar {
+    pub remote: str
+    pub name: str
+    pub color: u32
+    pub is_primary: bool = false
+    pub is_writable: bool = false
+    /// Whether somebody wants to see it who has not decided about it here.
+    pub is_shown: bool = true
+}
+
+@derive(Eq, Show)
+pub struct RemoteEvent {
+    pub remote: str
+    /// Rises when the event changes. Of two copies, the one with the lower number is older.
+    pub version: u64
+    pub title: str
+    pub place: str = ""
+    /// HTML or plain text, whichever its writer had.
+    pub notes: str = ""
+    pub time: Time
+    /// None when it happens only once.
+    pub turn: Option<Turn> = .None
+    /// Whether whoever has the account may change it.
+    pub is_editable: bool = false
+    pub guests: Vec<core.calendar.Guest> = []
+    /// None when it is no invitation.
+    pub reply: Option<core.calendar.Reply> = .None
+    pub meeting: str = ""
+    pub page: str = ""
+    /// How many minutes before its start somebody wants to hear of it.
+    pub alerts: Vec<u64> = []
+}
+
+/// Which time of a series an event is. It stays the same when that one time is moved, so a series
+/// can be split there even after the event itself is gone.
+@derive(Eq, Show)
+pub struct Turn {
+    /// The name of the series at the server.
+    pub series: str
+    /// When the series has it start.
+    pub origin_ms: u64
+}
+
+/// When an event is. `zone` is a name such as `Europe/Paris`, or empty when nobody knows.
+@derive(Eq, Show)
+pub struct Time {
+    pub start_ms: u64
+    pub end_ms: u64
+    pub is_all_day: bool = false
+    pub zone: str = ""
+}
+
+/// One thing that a calendar says.
+@derive(Eq, Show)
+pub enum EventItem { Event(RemoteEvent), Gone { remote: str } }
+
+@derive(Eq, Show)
+pub struct EventPage {
+    pub items: Vec<EventItem>
+    /// Where to go on from. Only the endpoint knows what it means.
+    pub position: str
+    pub has_more: bool
+}
+
+/// What is to be different about an event. What is None stays as the server has it, so that a
+/// change made elsewhere at the same time is not lost.
+@derive(Eq, Show)
+pub struct EventChange {
+    pub title: Option<str> = .None
+    pub place: Option<str> = .None
+    pub notes: Option<str> = .None
+    pub time: Option<Time> = .None
+    /// What to answer to the invitation. Only for an event of somebody else.
+    pub reply: Option<core.calendar.Reply> = .None
+}
+
+/// What only a new event has.
+@derive(Eq, Show)
+pub struct EventPlan {
+    /// The addresses of those who are invited.
+    pub guests: Vec<str> = []
+    pub repeats: core.calendar.Repeat = .Never
+    pub wants_meeting: bool = false
+}
+
+/// How much of a series a change is about. An event that happens once only knows `One`.
+@derive(Copy, Eq, Show)
+pub enum Reach {
+    One
+    /// This time and all later ones. The server knows no such thing, so the series is split: a new
+    /// one starts here, and only then the old one is made to end before it. Both steps can be
+    /// repeated without harm, and a stop between them loses nothing.
+    Following
+    All
+}
+
+@derive(Eq, Show)
+pub enum Wish {
+    Create { change: EventChange, plan: EventPlan }
+    Change { change: EventChange, reach: Reach }
+    Delete { reach: Reach }
+}
+
+/// How it went for one event.
+@derive(Eq, Show)
+pub enum Kept {
+    /// How the server has it now.
+    Event(RemoteEvent)
+    /// It repeats, and each time is an event of its own, which the calendar names.
+    Series
+    /// It is no longer there, or never was.
+    Gone
+    /// The answer got lost, so it may have been done or not.
+    Unclear
+}

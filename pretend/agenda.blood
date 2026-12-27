@@ -1,0 +1,151 @@
+/// The calendars of [[Google]], in the JSON of its documentation.
+namespace pretend
+
+priv const CALENDAR_API: str = "https://www.googleapis.com/calendar/v3/"
+/// So few that every script turns a page.
+priv const BOOKINGS_PAGE_COUNT: u64 = 3
+
+/// An event in a calendar. Times are `2026-12-21T09:00:00Z`, or `2026-12-21` for whole days.
+@derive(Eq)
+pub struct Booking {
+    pub id: str
+    pub calendar: str
+    pub title: str
+    pub start: str
+    pub end: str
+    pub place: str = ""
+    pub notes: str = ""
+    /// The series it is one time of, or empty.
+    pub series: str = ""
+    pub meet: str = ""
+    /// The name, the address, and what they answered. The first one invited the others.
+    pub guests: Vec<(str, str, str)> = []
+    pub is_gone: bool = false
+    changed: u64 = 0
+}
+
+/// A calendar: its id, its name, its color, what may be done with it, and whether it is shown.
+priv const CALENDARS: [(str, str, str, str, bool); 3] = [
+    ("ada@example.com", "Ada Example", "#5b8bd6", "owner", true),
+    ("team@example.com", "Team", "#9b7fd1", "reader", true),
+    ("moon@example.com", "Phases of the moon", "#d9a441", "reader", false),
+]
+
+/// Writes an event into a calendar, or over the one with its id.
+pub fn Google.book(mut g: Google, move booking: Booking) {
+    assert !booking.id.is_empty()
+    g.history += 1
+    g.bookings.retain { b => b.id != booking.id }
+    g.bookings.push(Booking { changed: g.history, ..booking })
+    assert g.bookings.len() > 0
+}
+
+/// Somebody deletes the events with this title.
+pub fn Google.cancel(mut g: Google, title: str) {
+    for b in [b.clone() for b in g.bookings if b.title == title] {
+        g.book(Booking { is_gone: true, ..b })
+    }
+    let left_count = [1u64 for b in g.bookings if b.title == title && !b.is_gone].len()
+    assert left_count == 0
+}
+
+/// Every token that was given out until now is too old.
+pub fn Google.forget(mut g: Google) {
+    g.history += 1
+    g.forgotten = g.history
+}
+
+priv fn calendar_answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
+    assert r.url.starts_with(CALENDAR_API)
+    let halves = std.text.splitn(r.url[CALENDAR_API.len()..r.url.len()].clone(), "?", 2)
+    let query = if halves.len() == 2 { halves[1].clone() } else { "" }
+    if halves[0] == "users/me/calendarList" { return fine(calendar_list(g)) }
+    let parts = halves[0].split("/")
+    if parts.len() != 3 || parts[0] != "calendars" || parts[2] != "events" {
+        return failure(404, "notFound")
+    }
+    let calendar = field("id=${parts[1]}", "id")
+    for c in CALENDARS { if c.0 == calendar { return bookings(g, c, query) } }
+    failure(404, "notFound")
+}
+
+priv fn calendar_list(g: Google) -> str {
+    assert !g.address.is_empty()
+    let items = [
+        "{\"id\":\"${c.0}\",\"summary\":\"${c.1}\",\"backgroundColor\":\"${c.2}\",
+            \"accessRole\":\"${c.3}\",\"selected\":${c.4},\"primary\":${c.0 == g.address}}"
+        for c in CALENDARS
+    ]
+    "{\"kind\":\"calendar#calendarList\",\"items\":[${std.text.join(items, ",")}]}"
+}
+
+/// Those in a stretch of time, or those that changed since a token, a few at a time.
+priv fn bookings(g: Google, c: (str, str, str, str, bool), query: str) -> gmail.Answer {
+    let since = field(query, "syncToken")
+    let from = std.num.parse_u64(field(query, "pageToken")) ?? 0
+    // Google answers 400 to a token together with a stretch of time.
+    if !since.is_empty() && query.contains("timeM") { return failure(400, "badRequest") }
+    let changed = std.num.parse_u64(since) ?? 0
+    if !since.is_empty() && changed < g.forgotten { return failure(410, "fullSyncRequired") }
+    let all = [b.clone() for b in g.bookings if b.calendar == c.0]
+    let found = if !since.is_empty() { all.filter({ b => b.changed > changed }) } else {
+        all.filter({ b => !b.is_gone && touches(b, query) })
+    }
+    let to = std.num.min(from + BOOKINGS_PAGE_COUNT, found.len())
+    if from > to { return failure(400, "badRequest") }
+    let items = [told_booking(found[i], g.address) for i in from..to]
+    let next = if to < found.len() { "\"nextPageToken\":\"$to\"" } else {
+        "\"nextSyncToken\":\"${g.history}\""
+    }
+    fine("{\"accessRole\":\"${c.3}\",\"defaultReminders\":[{\"method\":\"popup\",\"minutes\":10}],
+        \"items\":[${std.text.join(items, ",")}],$next}")
+}
+
+/// Moments that are written alike come in the order of their letters.
+priv fn touches(b: Booking, query: str) -> bool {
+    let (from, to) = (field(query, "timeMin"), field(query, "timeMax"))
+    assert !from.is_empty()
+    assert !to.is_empty()
+    b.start < to && b.end > from
+}
+
+priv fn stamp(text: str) -> str {
+    assert text.len() >= 10
+    if text.len() == 10 { return "{\"date\":\"$text\"}" }
+    "{\"dateTime\":\"$text\",\"timeZone\":\"Europe/London\"}"
+}
+
+priv fn told_booking(b: Booking, me: str) -> str {
+    assert b.changed > 1_000
+    if b.is_gone { return "{\"id\":\"${b.id}\",\"status\":\"cancelled\"}" }
+    let host = if b.guests.is_empty() { me.clone() } else { b.guests[0].1.clone() }
+    let second = b.changed % 60
+    let shown_second = if second < 10 { "0$second" } else { "$second" }
+    let fields: Vec<str> = [
+        "\"id\":\"${b.id}\"",
+        "\"status\":\"confirmed\"",
+        // Later changes have later times, for the thousand changes that a script may make.
+        "\"updated\":\"2026-12-20T1${(b.changed - 1_000) / 60 % 10}:00:$shown_second.000Z\"",
+        "\"summary\":${std.json.encode(b.title)}",
+        "\"start\":${stamp(b.start)}",
+        "\"end\":${stamp(b.end)}",
+        "\"organizer\":{\"email\":\"$host\",\"self\":${host == me}}",
+        "\"reminders\":{\"useDefault\":true}",
+        "\"htmlLink\":\"https://calendar.example.com/${b.id}\"",
+    ]
+    if !b.place.is_empty() { fields.push("\"location\":${std.json.encode(b.place)}") }
+    if !b.notes.is_empty() { fields.push("\"description\":${std.json.encode(b.notes)}") }
+    if !b.meet.is_empty() { fields.push("\"hangoutLink\":\"${b.meet}\"") }
+    if !b.series.is_empty() {
+        fields.push("\"recurringEventId\":\"${b.series}\"")
+        fields.push("\"originalStartTime\":${stamp(b.start)}")
+    }
+    let guests = [
+        "{\"email\":\"${b.guests[i].1}\",\"displayName\":\"${b.guests[i].0}\",
+            \"responseStatus\":\"${b.guests[i].2}\",\"organizer\":${i == 0},
+            \"self\":${b.guests[i].1 == me}}"
+        for i in 0..b.guests.len()
+    ]
+    if !guests.is_empty() { fields.push("\"attendees\":[${std.text.join(guests, ",")}]") }
+    "{${std.text.join(fields, ",")}}"
+}

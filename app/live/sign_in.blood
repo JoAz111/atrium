@@ -5,7 +5,13 @@ namespace app.live
 priv const AUTHORIZE: str = "https://accounts.google.com/o/oauth2/v2/auth"
 priv const TOKENS: str = "https://oauth2.googleapis.com/token"
 /// To read, sort and send mail, and to know whose it is.
-priv const SCOPES: str = "https://www.googleapis.com/auth/gmail.modify openid email profile"
+/// The mail, the calendars with their events, and who it is.
+priv const SCOPES: Vec<str> = [
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+    "openid", "email", "profile",
+]
 priv const CLIENT_END: str = ".apps.googleusercontent.com"
 /// A pass is not used in its last minute, as it could end on the way.
 priv const MARGIN_MS: u64 = 60_000
@@ -63,7 +69,7 @@ pub fn Try.page(t: Try) -> str {
         ("client_id", t.client.clone()),
         ("response_type", "code"),
         ("redirect_uri", t.way_back()),
-        ("scope", SCOPES),
+        ("scope", std.text.join(SCOPES, " ")),
         ("state", t.state.clone()),
         ("code_challenge_method", "S256"),
         ("code_challenge", std.enc.base64_str(std.crypto.sha256(t.verifier), .UrlNoPad)),

@@ -1,0 +1,88 @@
+/// What is in the calendars of the pretended account, around noon on Sunday, 20 December 2026.
+namespace scenarios
+
+priv const OWN: str = "ada@example.com"
+priv const TEAM: str = "team@example.com"
+priv const MOON: str = "moon@example.com"
+
+/// Everything that lasts an hour. The last one is further away than what is always up to date.
+priv const SLOTS: [Slot; 6] = [
+    Slot { id: "standup_a", title: "Standup", day: "2026-12-21", hour: 9, series: "standup" },
+    Slot { id: "standup_b", title: "Standup", day: "2026-12-22", hour: 9, series: "standup" },
+    Slot { id: "standup_c", title: "Standup", day: "2026-12-23", hour: 9, series: "standup" },
+    Slot { id: "dinner", title: "Dinner with Jonah", day: "2026-12-20", hour: 19 },
+    Slot { id: "review", calendar: TEAM, title: "Team review", day: "2026-12-24", hour: 15 },
+    Slot { id: "summer", title: "Summer party", day: "2027-07-15", hour: 17 },
+]
+priv const KICKOFF: Slot = Slot { id: "kickoff", title: "Kickoff", day: "2026-12-22", hour: 13 }
+priv const CLOSED: Slot = Slot {
+    id: "closed", calendar: TEAM, title: "Office closed", day: "2026-12-25",
+}
+priv const FULL_MOON: Slot = Slot {
+    id: "moon", calendar: MOON, title: "Full moon", day: "2026-12-24",
+}
+
+priv fn first_bookings(mut g: pretend.Google) {
+    for slot in SLOTS { g.book(booking(slot)) }
+    g.book(whole_day(CLOSED, "2026-12-27"))
+    g.book(whole_day(FULL_MOON, "2026-12-25"))
+    g.book(pretend.Booking {
+        notes: "<p>Bring the <b>drawings</b>.</p>",
+        place: "Room 4",
+        meet: "https://meet.example.com/kickoff",
+        guests: [
+            ("Maya Chen", "maya@example.com", "accepted"),
+            ("Ada Example", OWN, "needsAction"),
+        ],
+        ..booking(KICKOFF)
+    })
+    assert g.bookings.len() == SLOTS.len() + 3
+}
+
+/// What makes an event of an hour.
+priv struct Slot {
+    id: str
+    calendar: str = OWN
+    title: str
+    day: str
+    hour: u64 = 0
+    series: str = ""
+}
+
+priv fn booking(s: Slot) -> pretend.Booking {
+    assert s.hour < 23
+    pretend.Booking {
+        id: s.id.clone(),
+        calendar: s.calendar.clone(),
+        title: s.title.clone(),
+        start: "${s.day}T${two_digits(s.hour)}:00:00Z",
+        end: "${s.day}T${two_digits(s.hour + 1)}:00:00Z",
+        series: s.series.clone(),
+    }
+}
+
+priv fn two_digits(n: u64) -> str {
+    assert n < 100
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+/// All of the days up to `to`, but without that one.
+priv fn whole_day(s: Slot, to: str) -> pretend.Booking {
+    assert s.day < to
+    pretend.Booking { start: s.day.clone(), end: to.clone(), ..booking(s) }
+}
+
+/// The steps that change a calendar at the server. Returns whether `verb` was one.
+priv fn book_there(mut g: pretend.Google, verb: str, title: str) -> bool {
+    match verb {
+        "book" => g.book(booking(Slot {
+            id: "new", title: title.clone(), day: "2026-12-21", hour: 11,
+        }))
+        "cancel" => g.cancel(title)
+        // Every calendar has to be read from its start again.
+        "forget" => g.forget()
+        _ => return false
+    }
+    assert !verb.is_empty()
+    true
+}
