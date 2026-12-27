@@ -120,12 +120,14 @@ priv fn make(o: Options) needs {
         "MACOSX_DEPLOYMENT_TARGET=$SYSTEM_MIN", "blood", "build", "app.main", "--release", "-o",
         program,
     ])?
+    // The work is done by a process that stays, and may have started in another folder.
+    let here = call("pwd", [])?.trim().clone()
     let _ = call("xcrun", [
-        "actool", ICON, "--compile", PARTS, "--app-icon", "AppIcon",
+        "actool", "$here/$ICON", "--compile", "$here/$PARTS", "--app-icon", "AppIcon",
         "--enable-on-demand-resources", "NO", "--development-region", "en",
         "--target-device", "mac", "--platform", "macosx",
         "--minimum-deployment-target", SYSTEM_MIN,
-        "--output-partial-info-plist", "$PARTS/icon.plist", "--include-all-app-icons",
+        "--output-partial-info-plist", "$here/$PARTS/icon.plist", "--include-all-app-icons",
     ])?
     for name in ["Assets.car", "AppIcon.icns"] {
         let _ = std.sys.Fs.copy_file("$PARTS/$name", "$APP/Contents/Resources/$name")?
