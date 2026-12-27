@@ -9,5 +9,6 @@ Package {
         Dep { name: "gmail", caps: [.Clock] }
         Dep { name: "mime", caps: [] }
         Dep { name: "sync", caps: [.Clock] }
+        Dep { name: "wire", caps: [.Clock] }
     ]
 }

@@ -1,0 +1,35 @@
+/// Moments, colors and notes, as every service writes them.
+namespace wire
+
+/// `#e66550` as a number.
+pub fn rgb(text: str) -> Option<u32> {
+    if text.len() != 7 || !text.starts_with("#") { return .None }
+    let .Some(color) = (try std.num.parse_u64_radix(text[1..7], 16)).ok() else { return .None }
+    assert color <= 0xffffff
+    .Some(color.to_u32())
+}
+
+/// `2026-12-20T12:00:00Z`, which has no character that an address could not have.
+pub fn moment(ms: u64) -> str {
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 })
+    assert text.ends_with("Z")
+    assert !text.contains("+")
+    text
+}
+
+/// None when it makes no sense, or is from before 1970.
+pub fn ms_of(moment: str) -> Option<u64> {
+    let .Some(at) = (try std.time.parse_rfc3339(moment)).ok() else { return .None }
+    if at.ns < 0 { return .None }
+    let ms = at.ns.to_u64() / 1_000_000
+    assert ms <= std.i64.MAX.to_u64()
+    .Some(ms)
+}
+
+/// Plain text as HTML, which is what notes are to a server.
+pub fn marked(text: str) -> str {
+    let out = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    assert !out.contains("<")
+    assert out.len() >= text.len()
+    out.replace("\n", "<br>")
+}

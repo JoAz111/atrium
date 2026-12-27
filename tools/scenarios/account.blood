@@ -60,13 +60,13 @@ priv layer app.platform.Zone.London: app.platform.Zone { fn name() -> str { "Eur
 
 /// Someone who says yes at once. `answer` is the address that Google leads back to.
 priv layer app.platform.Asking.Willing(
-    google: Mutex<pretend.Google>,
+    server: Mutex<pretend.Server>,
     answer: Mutex<str>,
 ): app.platform.Asking {
     fn open(_window: u64, page: str, scheme: str) -> bool {
         let query = std.text.splitn(page, "?", 2)[1].clone()
         let state = (try std.url.query_param(query, "state")).ok() ?? ""
-        google.with { mut g => g.code = "code1" }
+        server.with { mut g => g.code = "code1" }
         answer.with { mut a => a = "$scheme:/oauth2redirect?state=$state&code=code1&scope=email" }
         true
     }
@@ -90,7 +90,7 @@ priv struct Kept {
     /// The files that were shown.
     notes: Mutex<Vec<str>>
     folder: str
-    google: Mutex<pretend.Google>
+    server: Mutex<pretend.Server>
     vault: Mutex<Option<str>>
     path: str
     /// Whether to write pictures anew, or nothing when they cannot be compared here.
@@ -133,8 +133,8 @@ priv const SEEDS: [Seed; 5] = [
     },
 ]
 
-priv fn first_mail() -> pretend.Google {
-    let g = pretend.Google { address: "ada@example.com", now_ms: NOON_MS }
+priv fn first_mail() -> pretend.Server {
+    let g = pretend.Server { address: "ada@example.com", now_ms: NOON_MS }
     for i in 0..SEEDS.len() { g.deliver(note(i + 1, SEEDS[i], NOON_MS - (i + 1) * HOUR_MS)) }
     first_bookings(mut g)
     g
@@ -168,7 +168,7 @@ priv fn play_account(
     let folder = std.r#test.TempDir.with_prefix("atrium")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let kept = Kept {
-        google: Mutex.new(first_mail()),
+        server: Mutex.new(first_mail()),
         vault: Mutex.new(.None),
         notes: Mutex.new([]),
         folder: std.r#test.TempDir.path(folder).clone(),
@@ -176,9 +176,9 @@ priv fn play_account(
         pictures,
     }
     defer {
-        let Kept { google, vault, notes, .. } = move kept
+        let Kept { server, vault, notes, .. } = move kept
         let _ = Mutex.into_inner(move notes)
-        let _ = Mutex.into_inner(move google)
+        let _ = Mutex.into_inner(move server)
         let _ = Mutex.into_inner(move vault)
     }
     std.sys.Fs.create_dir(std.path.join(kept.folder, "downloads"))?
@@ -231,9 +231,9 @@ priv fn beside(
         app.platform.Files.Noted(kept.notes),
         app.platform.Vault.Pocket(kept.vault),
         app.platform.Zone.London,
-        app.platform.Asking.Willing(kept.google, answer),
-        gmail.Web.Pretended(kept.google),
-        gmail.Keys.Google(ways.book),
+        app.platform.Asking.Willing(kept.server, answer),
+        wire.Web.Pretended(kept.server),
+        wire.Keys.Google(ways.book),
         ui.desktop.Host.Memory,
     } {
         scope {
@@ -288,9 +288,9 @@ priv fn perform(
             let _ = wait(mut stage, { mut s => s.desk.state.fetching.is_none() })
             out.push(shown_files(kept))
         } else if step == "pictures" { out.push(shown_pictures(stage)) } else if step == "sent" {
-            out.push(kept.google.with { mut g => g.describe_sent() })
+            out.push(kept.server.with { mut g => g.describe_sent() })
         } else if step == "asked" {
-            out.push(kept.google.with { mut g => g.describe_asked() })
+            out.push(kept.server.with { mut g => g.describe_asked() })
         } else if !heed(mut stage, path, step, mut out)? && !steer(mut stage, path, step, kept)?
             && !pull(mut stage, path, step)? {
             act(mut stage, path, step)?
@@ -327,40 +327,40 @@ priv fn steer(
         }
         "server" => {
             let is_so = wait(mut stage, { mut _s =>
-                kept.google.with { mut g => g.describe().contains("    $rest\n") }
+                kept.server.with { mut g => g.describe().contains("    $rest\n") }
             })
             if !is_so {
-                let has = kept.google.with { mut g => g.describe() }
+                let has = kept.server.with { mut g => g.describe() }
                 fail Wrong { why: "$path: the server should have: $rest\n$has" }
             }
         }
-        "arrive" => kept.google.with { mut g =>
+        "arrive" => kept.server.with { mut g =>
             let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
             g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
         }
-        "flood" => kept.google.with { mut g =>
+        "flood" => kept.server.with { mut g =>
             let count = std.num.min(std.num.parse_u64(rest) ?? 0, 50)
             for i in 0..count {
                 let seed = Seed { subject: "Wave ${i + 1}", ..SEEDS[i % 2].clone() }
                 g.deliver(note(100 + g.notes.len(), seed, NOON_MS + LATER_MS + i * 1_000))
             }
         }
-        "parcel" => kept.google.with { mut g => g.deliver(parcel(rest)) }
-        "offline" => kept.google.with { mut g => g.is_offline = true }
-        "online" => kept.google.with { mut g => g.is_offline = false }
-        "lose" => kept.google.with { mut g => g.loses_answer = true }
-        "refuse" => kept.google.with { mut g => g.refuses = true }
-        "hold" => kept.google.with { mut g => g.is_held = true }
+        "parcel" => kept.server.with { mut g => g.deliver(parcel(rest)) }
+        "offline" => kept.server.with { mut g => g.is_offline = true }
+        "online" => kept.server.with { mut g => g.is_offline = false }
+        "lose" => kept.server.with { mut g => g.loses_answer = true }
+        "refuse" => kept.server.with { mut g => g.refuses = true }
+        "hold" => kept.server.with { mut g => g.is_held = true }
         "held" => {
             let is_so = wait(mut stage, { mut _s =>
-                kept.google.with { mut g => g.keeps_waiting }
+                kept.server.with { mut g => g.keeps_waiting }
             })
             if !is_so { fail Wrong { why: "$path: nobody waits for the calendar" } }
         }
         "rest" => {
             let (count, since_ns) = (0u64, std.sys.Clock.now())
             let is_so = wait(mut stage, { mut _s =>
-                let now_count = kept.google.with { mut g => g.requests_count }
+                let now_count = kept.server.with { mut g => g.requests_count }
                 if now_count != count {
                     count = now_count
                     since_ns = std.sys.Clock.now()
@@ -369,9 +369,9 @@ priv fn steer(
             })
             if !is_so { fail Wrong { why: "$path: the server never rests" } }
         }
-        "release" => kept.google.with { mut g => g.is_held = false }
-        "revoke" => kept.google.with { mut g => g.is_revoked = true }
-        verb => return kept.google.with { mut g => book_there(mut g, verb, rest) }
+        "release" => kept.server.with { mut g => g.is_held = false }
+        "revoke" => kept.server.with { mut g => g.is_revoked = true }
+        verb => return kept.server.with { mut g => book_there(mut g, verb, rest) }
     }
     true
 }

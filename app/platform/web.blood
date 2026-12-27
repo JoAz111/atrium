@@ -9,8 +9,8 @@ priv const PIECE_BYTES_MAX: u64 = 4_000_000
 /// Comes after each body. JSON never holds this byte as it is.
 priv const MARK: str = "\u{1e}"
 
-pub layer gmail.Web.Curl: gmail.Web needs { std.sys.Process } {
-    fn ask(requests: Vec<gmail.Request>) -> Vec<gmail.Answer> {
+pub layer wire.Web.Curl: wire.Web needs { std.sys.Process } {
+    fn ask(requests: Vec<wire.Request>) -> Vec<wire.Answer> {
         // `--disable` leaves out the settings that someone has for their own use of `curl`.
         let c = command("curl", ["--disable", "--config", "-"])
         // It ends badly as soon as one request does, and still prints what came of the others.
@@ -26,7 +26,7 @@ priv fn quoted(text: str) -> str {
 }
 
 /// `curl` reads this from standard input, so that no other program sees the pass.
-priv fn settings(requests: Vec<gmail.Request>) -> str {
+priv fn settings(requests: Vec<wire.Request>) -> str {
     let out = ""
     for r in requests {
         assert r.url.starts_with("https://")
@@ -53,7 +53,7 @@ priv fn settings(requests: Vec<gmail.Request>) -> str {
 }
 
 /// `curl` takes no line of more than 10 MB, so a long body comes in pieces, which it joins.
-priv fn put_body(mut out: str, method: str, r: gmail.Request) {
+priv fn put_body(mut out: str, method: str, r: wire.Request) {
     out.push("request = \"$method\"\n")
     if r.body.len() <= PIECE_BYTES_MAX { return out.push("data-raw = ${quoted(r.body)}\n") }
     out.push("header = \"Accept:\"\n")
@@ -74,16 +74,16 @@ priv fn put_body(mut out: str, method: str, r: gmail.Request) {
 }
 
 /// Takes apart what `curl` printed for `count` requests. One without an answer has status 0.
-priv fn answers(text: str, count: u64) -> Vec<gmail.Answer> {
+priv fn answers(text: str, count: u64) -> Vec<wire.Answer> {
     let parts = text.split(MARK)
     let body = parts[0].clone()
-    let out: Vec<gmail.Answer> = []
+    let out: Vec<wire.Answer> = []
     for i in 1..parts.len() {
         // The end of one answer, and then the body of the next.
         let lines = std.text.splitn(parts[i], "\n", 2)
         let numbers = lines[0].split(" ")
         let status = number(numbers, 0)
-        out.push(gmail.Answer {
+        out.push(wire.Answer {
             status,
             is_lost: status == 0 && number(numbers, 1) > 0,
             wait_s: number(numbers, 2),
@@ -101,6 +101,6 @@ priv fn number(parts: [str], at: u64) -> u64 {
     if at < parts.len() { std.num.parse_u64(parts[at].trim()) ?? 0 } else { 0 }
 }
 
-priv fn no_answers(count: u64, is_lost: bool) -> Vec<gmail.Answer> {
-    [gmail.Answer { is_lost } for _ in 0..count]
+priv fn no_answers(count: u64, is_lost: bool) -> Vec<wire.Answer> {
+    [wire.Answer { is_lost } for _ in 0..count]
 }

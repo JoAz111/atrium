@@ -42,7 +42,7 @@ priv fn Note.has(note: Note, question: str) -> bool {
 }
 
 /// Answers a search, a few at a time like every list.
-pub fn Google.look_for(g: Google, question: str, token: str) -> gmail.Answer {
+pub fn Server.look_for(g: Server, question: str, token: str) -> wire.Answer {
     assert !question.is_empty()
     let newest = [
         n.clone() for n in g.notes if if question.starts_with("rfc822msgid:") {

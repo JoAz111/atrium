@@ -124,7 +124,7 @@ pub layer sync.Endpoint.Outlook(world: Mutex<World>): sync.Endpoint {
     ) -> Vec<sync.Verdict> fails { sync.Trouble } {
         world.with { mut w => w.apply(remotes, change, outlook_traits().apply_cost)? }
     }
-    fn send(mail: str, thread: str) -> sync.Delivery fails { sync.Trouble } {
+    fn send(mail: mime.Outgoing, thread: str) -> sync.Delivery fails { sync.Trouble } {
         world.with { mut w => w.send(mail, thread, outlook_traits().send_cost)? }
     }
     fn has_sent(mail_id: str) -> bool fails { sync.Trouble } {

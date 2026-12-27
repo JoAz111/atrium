@@ -231,7 +231,7 @@ pub fn refused(account: u64) -> Vec<core.state.Unsent> needs { sql.Db } fails { 
 
 /// A mail as it travels.
 @derive(Eq)
-pub struct Parcel { pub mail_id: str, pub thread: str, pub mail: str }
+pub struct Parcel { pub mail_id: str, pub thread: str, pub mail: mime.Outgoing }
 
 /// Puts a mail together. `thread` is what the server calls its conversation, or empty.
 pub fn pack(
@@ -247,5 +247,5 @@ pub fn pack(
     assert sender.len() == 1
     assert !to.mail_id.is_empty()
     let mail = d.outgoing(sender[0].clone(), to.mail_id, now_ms / 1_000, files)
-    .Some(Parcel { mail_id: to.mail_id, thread: to.remote_thread, mail: mime.write(mail) })
+    .Some(Parcel { mail_id: to.mail_id, thread: to.remote_thread, mail })
 }

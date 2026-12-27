@@ -69,7 +69,9 @@ priv struct Modify {
 priv const GREY: u32 = 0xc2c2c2
 
 /// Whose mailbox it is.
-pub fn profile() -> Profile needs { Keys, Web } fails { sync.Trouble } { get<Profile>("profile")? }
+pub fn profile() -> Profile needs { wire.Line } fails { sync.Trouble } {
+    get<Profile>("profile")?
+}
 
 priv fn role(name: str) -> core.replay.Role {
     match name {
@@ -82,27 +84,19 @@ priv fn role(name: str) -> core.replay.Role {
     }
 }
 
-priv fn all_boxes() -> Vec<sync.RemoteBox> needs { Keys, Web } fails { sync.Trouble } {
+priv fn all_boxes() -> Vec<sync.RemoteBox> needs { wire.Line } fails { sync.Trouble } {
     let found = get<Labels>("labels")?.labels
     let out = [
         sync.RemoteBox {
             remote: l.id.clone(),
             role: role(l.id),
             name: if l.name.is_empty() { l.id.clone() } else { l.name.clone() },
-            color: rgb(l.color.back),
+            color: wire.rgb(l.color.back) ?? GREY,
         }
         for l in found if is_box(l.id) && !l.id.is_empty()
     ]
     assert out.len() <= found.len()
     out
-}
-
-/// `#e66550` as a number.
-priv fn rgb(text: str) -> u32 {
-    if text.len() != 7 || !text.starts_with("#") { return GREY }
-    let color = std.num.parse_u64_radix(text[1..7], 16) ?? GREY.to_u64()
-    assert color <= 0xffffff
-    color.to_u32()
 }
 
 /// Where a stream goes on. First `list` and where the history stood before it, then `history` and
@@ -135,7 +129,7 @@ priv fn page_of(token: str) -> str {
 
 priv fn pull_page(
     text: str,
-) -> sync.Page needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Page needs { wire.Line } fails { sync.Trouble } {
     let p = if text.is_empty() {
         // The history starts before the list does, so nothing falls between the two.
         Position { kind: "list", at: profile()?.history, token: "" }
@@ -146,7 +140,7 @@ priv fn pull_page(
     page
 }
 
-priv fn list_page(p: Position) -> sync.Page needs { Keys, Web } fails { sync.Trouble } {
+priv fn list_page(p: Position) -> sync.Page needs { wire.Line } fails { sync.Trouble } {
     let path = "messages?includeSpamTrash=true&maxResults=$LIST_COUNT${page_of(p.token)}"
     let found = get<Listing>(path)?
     let items = [sync.Item.Changed { remote: m.id.clone(), version: 1 } for m in found.messages]
@@ -161,12 +155,12 @@ priv fn list_page(p: Position) -> sync.Page needs { Keys, Web } fails { sync.Tro
     sync.Page { items, position: next.write(), has_more }
 }
 
-priv fn history_page(p: Position) -> sync.Page needs { Keys, Web } fails { sync.Trouble } {
+priv fn history_page(p: Position) -> sync.Page needs { wire.Line } fails { sync.Trouble } {
     let path = "history?startHistoryId=${p.at}&maxResults=$HISTORY_COUNT${page_of(p.token)}"
-    let answers = ask([Request { url: "$SERVER/$path" }])?
+    let answer = wire.ask_one(wire.Request { url: "$SERVER/$path" })?
     // Google keeps the history for about a week.
-    if answers[0].status == 404 { fail sync.Trouble.Expired }
-    let found = read<History>(answers[0])?
+    if answer.status == 404 { fail sync.Trouble.Expired }
+    let found = read<History>(answer)?
     let items = events(found.history)
     let has_more = !found.next.is_empty()
     let next = Position {
@@ -210,9 +204,11 @@ priv fn events(history: [Event]) -> Vec<sync.Item> {
 
 priv fn fetch_all(
     remotes: [str],
-) -> Vec<sync.Answer> needs { Keys, Web } fails { sync.Trouble } {
+) -> Vec<sync.Answer> needs { wire.Line } fails { sync.Trouble } {
     let fields = "$SHORT&$SHORT_MORE&$SHORT_LAST"
-    let answers = ask([Request { url: "$SERVER/messages/$name?$fields" } for name in remotes])?
+    let answers = wire.ask([
+        wire.Request { url: "$SERVER/messages/$name?$fields" } for name in remotes
+    ])?
     assert answers.len() == remotes.len()
     let out: Vec<sync.Answer> = []
     for i in 0..answers.len() {
@@ -232,7 +228,7 @@ priv fn fetch_all(
 
 priv fn read_thread(
     thread: str,
-) -> Vec<sync.FullLetter> needs { Keys, Web } fails { sync.Trouble } {
+) -> Vec<sync.FullLetter> needs { wire.Line } fails { sync.Trouble } {
     assert !thread.is_empty()
     let raw = get<RawThread>("threads/$thread?format=full")?
     let out = [sync.FullLetter { letter: letter(m), body: body(m) } for m in raw.messages]
@@ -243,7 +239,7 @@ priv fn read_thread(
 priv fn change_all(
     remotes: [str],
     change: sync.RemoteChange,
-) -> Vec<sync.Verdict> needs { Keys, Web } fails { sync.Trouble } {
+) -> Vec<sync.Verdict> needs { wire.Line } fails { sync.Trouble } {
     assert !remotes.is_empty()
     let add: Vec<str> = []
     let drop = change.drop.clone()
@@ -255,9 +251,9 @@ priv fn change_all(
     let body = std.json.encode(Modify {
         ids: remotes.to_vec(), add: add.clone(), drop: drop.clone(),
     })
-    let sent = Request { url: "$SERVER/messages/batchModify", method: .Post, body }
-    let answer = ask([sent])?[0].clone()
-    if answer.status >= 200 && answer.status < 300 { return [.Done for _ in remotes] }
+    let sent = wire.Request { url: "$SERVER/messages/batchModify", method: .Post, body }
+    let answer = wire.ask_one(sent)?
+    if answer.is_good() { return [.Done for _ in remotes] }
     // One that is gone spoils it for the others, so each is then asked for by itself.
     if answer.status != 404 && answer.status != 400 { fail trouble(answer) }
     if remotes.len() == 1 {
@@ -265,7 +261,7 @@ priv fn change_all(
     }
     let verdicts: Vec<sync.Verdict> = []
     let each = [
-        Request {
+        wire.Request {
             url: "$SERVER/messages/batchModify",
             method: .Post,
             body: std.json.encode(Modify {
@@ -274,8 +270,8 @@ priv fn change_all(
         }
         for name in remotes
     ]
-    for a in ask(each)? {
-        let is_done = a.status == 404 || (a.status >= 200 && a.status < 300)
+    for a in wire.ask(each)? {
+        let is_done = a.status == 404 || a.is_good()
         verdicts.push(if is_done { .Done } else { refusal(a) })
     }
     assert verdicts.len() == remotes.len()
@@ -283,14 +279,14 @@ priv fn change_all(
 }
 
 /// A refusal is final. Everything else can be tried again.
-priv fn refusal(answer: Answer) -> sync.Verdict {
+priv fn refusal(answer: wire.Answer) -> sync.Verdict {
     match trouble(answer) {
         .Refused { why } => .Refused { why }
         .Unreachable | .SlowDown { .. } | .SignIn | .Expired => .Later
     }
 }
 
-pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
+pub layer sync.Endpoint.Google: sync.Endpoint needs { wire.Line } {
     fn traits() -> sync.Traits {
         // See "Usage limits" in the documentation of the Gmail API.
         sync.Traits {
@@ -326,7 +322,7 @@ pub layer sync.Endpoint.Google: sync.Endpoint needs { Keys, Web } {
         remotes: [str],
         change: sync.RemoteChange,
     ) -> Vec<sync.Verdict> fails { sync.Trouble } { change_all(remotes, change)? }
-    fn send(mail: str, thread: str) -> sync.Delivery fails { sync.Trouble } {
+    fn send(mail: mime.Outgoing, thread: str) -> sync.Delivery fails { sync.Trouble } {
         send_mail(mail, thread)?
     }
     fn has_sent(mail_id: str) -> bool fails { sync.Trouble } { knows_sent(mail_id)? }

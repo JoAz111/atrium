@@ -112,7 +112,7 @@ priv struct Place {
 }
 
 /// Answers an upload to `messages/send`. A mail that nobody can get is refused.
-pub fn Google.send(mut g: Google, r: gmail.Request) -> gmail.Answer {
+pub fn Server.send(mut g: Server, r: wire.Request) -> wire.Answer {
     let parts = parts_of(r.body, edge_of(r.kind))
     if parts.len() != 2 { return failure(400, "badContent") }
     let (_, place_text) = halves(parts[0])
@@ -143,13 +143,13 @@ pub fn Google.send(mut g: Google, r: gmail.Request) -> gmail.Answer {
     })
     assert g.notes.len() == count + 1
     // The mail is on its way, but whoever sent it never hears of that.
-    if std.mem.replace(mut g.loses_answer, false) { return gmail.Answer { is_lost: true } }
+    if std.mem.replace(mut g.loses_answer, false) { return wire.Answer { is_lost: true } }
     fine("{\"id\":\"$id\"}")
 }
 
 /// What was sent from Atrium, for a test to read. The names of the mails are random, so it only
 /// says which one an answer belongs to.
-pub fn Google.describe_sent(g: Google) -> str {
+pub fn Server.describe_sent(g: Server) -> str {
     let out = ""
     for note in g.notes {
         if !note.id.starts_with("sent") { continue }

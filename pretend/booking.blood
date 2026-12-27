@@ -1,4 +1,4 @@
-/// Changes to the calendars of [[Google]], as its documentation has them.
+/// Changes to the calendars of [[Server]], as its documentation has them.
 namespace pretend
 
 @derive(std.Json)
@@ -39,11 +39,11 @@ priv struct Asked {
 
 /// `parts` is what comes after `calendars/ID/events`.
 priv fn change_booking(
-    mut g: Google,
-    r: gmail.Request,
+    mut g: Server,
+    r: wire.Request,
     calendar: str,
     parts: Vec<str>,
-) -> gmail.Answer {
+) -> wire.Answer {
     let name = if parts.is_empty() { "" } else { " ${parts[0]}" }
     let guard = if r.only_if.is_empty() { "" } else { " if ${r.only_if}" }
     if !(r.method is .Get) { g.asked.push("${r.method}$name$guard ${r.body}") }
@@ -59,19 +59,19 @@ priv fn change_booking(
         .Delete => delete_booking(mut g, parts[0])
     }
     if !(r.method is .Get) && std.mem.replace(mut g.loses_answer, false) {
-        return gmail.Answer { is_lost: true }
+        return wire.Answer { is_lost: true }
     }
     answer
 }
 
-priv fn told_one(g: Google, id: str) -> gmail.Answer {
+priv fn told_one(g: Server, id: str) -> wire.Answer {
     assert !id.is_empty()
     for m in g.masters { if m.first.id == id { return fine(told_master(m, g.address)) } }
     for b in g.bookings { if b.id == id { return fine(told_booking(b, g.address)) } }
     failure(404, "notFound")
 }
 
-priv fn instances(g: Google, series: str) -> gmail.Answer {
+priv fn instances(g: Server, series: str) -> wire.Answer {
     assert !series.is_empty()
     let times = [
         "{\"originalStartTime\":${stamp(if b.origin.is_empty() { b.start } else { b.origin })}}"
@@ -109,7 +109,7 @@ priv fn revised(b: Booking, a: Asked, me: str) -> Booking {
     }
 }
 
-priv fn add_booking(mut g: Google, body: str, calendar: str) -> gmail.Answer {
+priv fn add_booking(mut g: Server, body: str, calendar: str) -> wire.Answer {
     let .Some(a) = (try std.json.decode<Asked>(body)).ok() else {
         return failure(400, "badRequest")
     }
@@ -128,7 +128,7 @@ priv fn add_booking(mut g: Google, body: str, calendar: str) -> gmail.Answer {
     told_one(g, a.id)
 }
 
-priv fn patch_booking(mut g: Google, r: gmail.Request, id: str) -> gmail.Answer {
+priv fn patch_booking(mut g: Server, r: wire.Request, id: str) -> wire.Answer {
     let .Some(a) = (try std.json.decode<Asked>(r.body)).ok() else {
         return failure(400, "badRequest")
     }
@@ -152,21 +152,21 @@ priv fn patch_booking(mut g: Google, r: gmail.Request, id: str) -> gmail.Answer 
     failure(404, "notFound")
 }
 
-priv fn delete_booking(mut g: Google, id: str) -> gmail.Answer {
+priv fn delete_booking(mut g: Server, id: str) -> wire.Answer {
     for m in [m.clone() for m in g.masters if m.first.id == id] {
         g.repeat(Master { rules: [], ..m })
-        return gmail.Answer { status: 204 }
+        return wire.Answer { status: 204 }
     }
     for b in [b.clone() for b in g.bookings if b.id == id && !b.is_gone] {
         g.book(Booking { is_gone: true, ..b })
-        return gmail.Answer { status: 204 }
+        return wire.Answer { status: 204 }
     }
     failure(410, "deleted")
 }
 
 /// What was asked of the calendars, for a test to read. Names that were made up by chance are
 /// counted instead.
-pub fn Google.describe_asked(mut g: Google) -> str {
+pub fn Server.describe_asked(mut g: Server) -> str {
     let out = ""
     for line in g.asked { out.push("    $line\n") }
     for i in 0..g.named.len() { out = out.replace(g.named[i], "name${i + 1}") }

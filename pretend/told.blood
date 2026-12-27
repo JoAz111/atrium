@@ -74,7 +74,7 @@ priv fn file_leaf(place: u64, number: u64, file: mime.File) -> Leaf {
 }
 
 /// Answers with the bytes of a file.
-pub fn Google.file(g: Google, mail: str, name: str) -> gmail.Answer {
+pub fn Server.file(g: Server, mail: str, name: str) -> wire.Answer {
     let .Some(at) = g.find(mail) else { return failure(404, "notFound") }
     let start = "file${g.files_number}-"
     if !name.starts_with(start) { return failure(400, "invalidArgument") }

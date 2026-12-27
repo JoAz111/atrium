@@ -1,4 +1,4 @@
-/// The calendars of [[Google]], in the JSON of its documentation.
+/// The calendars of [[Server]], in the JSON of its documentation.
 namespace pretend
 
 priv const CALENDAR_API: str = "https://www.googleapis.com/calendar/v3/"
@@ -34,7 +34,7 @@ priv const CALENDARS: [(str, str, str, str, bool); 3] = [
 ]
 
 /// Writes an event into a calendar, or over the one with its id.
-pub fn Google.book(mut g: Google, move booking: Booking) {
+pub fn Server.book(mut g: Server, move booking: Booking) {
     assert !booking.id.is_empty()
     g.history += 1
     g.bookings.retain { b => b.id != booking.id }
@@ -43,7 +43,7 @@ pub fn Google.book(mut g: Google, move booking: Booking) {
 }
 
 /// Somebody deletes the events with this title.
-pub fn Google.cancel(mut g: Google, title: str) {
+pub fn Server.cancel(mut g: Server, title: str) {
     for b in [b.clone() for b in g.bookings if b.title == title] {
         g.book(Booking { is_gone: true, ..b })
     }
@@ -52,12 +52,12 @@ pub fn Google.cancel(mut g: Google, title: str) {
 }
 
 /// Every token that was given out until now is too old.
-pub fn Google.forget(mut g: Google) {
+pub fn Server.forget(mut g: Server) {
     g.history += 1
     g.forgotten = g.history
 }
 
-priv fn calendar_answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
+priv fn calendar_answer(mut g: Server, r: wire.Request) -> wire.Answer {
     assert r.url.starts_with(CALENDAR_API)
     let halves = std.text.splitn(r.url[CALENDAR_API.len()..r.url.len()].clone(), "?", 2)
     let query = if halves.len() == 2 { halves[1].clone() } else { "" }
@@ -76,7 +76,7 @@ priv fn calendar_answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
     failure(404, "notFound")
 }
 
-priv fn calendar_list(g: Google) -> str {
+priv fn calendar_list(g: Server) -> str {
     assert !g.address.is_empty()
     let items = [
         "{\"id\":\"${c.0}\",\"summary\":\"${c.1}\",\"backgroundColor\":\"${c.2}\",
@@ -87,7 +87,7 @@ priv fn calendar_list(g: Google) -> str {
 }
 
 /// Those in a stretch of time, or those that changed since a token, a few at a time.
-priv fn bookings(g: Google, c: (str, str, str, str, bool), query: str) -> gmail.Answer {
+priv fn bookings(g: Server, c: (str, str, str, str, bool), query: str) -> wire.Answer {
     let since = field(query, "syncToken")
     let from = std.num.parse_u64(field(query, "pageToken")) ?? 0
     // Google answers 400 to a token together with a stretch of time.

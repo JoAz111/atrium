@@ -106,7 +106,7 @@ pub layer sync.Endpoint.Gmail(world: Mutex<World>): sync.Endpoint {
     ) -> Vec<sync.Verdict> fails { sync.Trouble } {
         world.with { mut w => w.apply(remotes, change, gmail_traits().apply_cost)? }
     }
-    fn send(mail: str, thread: str) -> sync.Delivery fails { sync.Trouble } {
+    fn send(mail: mime.Outgoing, thread: str) -> sync.Delivery fails { sync.Trouble } {
         world.with { mut w => w.send(mail, thread, gmail_traits().send_cost)? }
     }
     fn has_sent(mail_id: str) -> bool fails { sync.Trouble } {

@@ -75,8 +75,8 @@ priv fn beside(
         app.platform.Files.System,
         app.platform.Vault.System,
         app.platform.Zone.System,
-        gmail.Web.Curl,
-        gmail.Keys.Google(ways.book),
+        wire.Web.Curl,
+        wire.Keys.Google(ways.book),
     } {
         scope {
             let desk = fork {

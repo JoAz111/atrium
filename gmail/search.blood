@@ -6,7 +6,7 @@ priv const FOUND_COUNT: u64 = 50
 priv fn search_mail(
     text: str,
     position: str,
-) -> sync.Finds needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Finds needs { wire.Line } fails { sync.Trouble } {
     assert !text.is_empty()
     let query = ""
     std.url.encode_component(mut query, text)

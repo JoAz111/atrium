@@ -9,7 +9,7 @@ priv fn read_file(
     mail: str,
     place: str,
     size: u64,
-) -> Vec<u8> needs { Keys, Web } fails { sync.Trouble } {
+) -> Vec<u8> needs { wire.Line } fails { sync.Trouble } {
     assert !mail.is_empty()
     let raw = get<Raw>("messages/$mail?format=full")?
     let .Some(part) = find_part(raw.payload, place) else {
@@ -20,9 +20,9 @@ priv fn read_file(
     if part.body.file.is_empty() { return [] }
     let url = "$SERVER/messages/$mail/attachments/${part.body.file}"
     // It comes as letters, which are a third more.
-    let answers = ask([Request { url, size: std.num.max(size, part.body.size) / 3 * 4 }])?
-    assert answers.len() == 1
-    bytes_of(read<FileContent>(answers[0])?.data)?
+    let letters_count = std.num.max(size, part.body.size) / 3 * 4
+    let answer = wire.ask_one(wire.Request { url, size: letters_count })?
+    bytes_of(read<FileContent>(answer)?.data)?
 }
 
 priv fn find_part(whole: Part, place: str) -> Option<Part> {

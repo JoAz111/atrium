@@ -61,7 +61,7 @@ priv fn keep_wish(
     name: str,
     target: sync.EventTarget,
     wish: sync.Wish,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     assert !name.is_empty()
     match wish {
         .Create { change, plan } => create(calendar, name, change, plan)?
@@ -89,7 +89,9 @@ priv fn fields_of(change: sync.EventChange, me: str) -> Vec<str> {
     let out: Vec<str> = []
     if change.title is .Some(text) { out.push("\"summary\":${std.json.encode(text)}") }
     if change.place is .Some(text) { out.push("\"location\":${std.json.encode(text)}") }
-    if change.notes is .Some(text) { out.push("\"description\":${std.json.encode(marked(text))}") }
+    if change.notes is .Some(text) {
+        out.push("\"description\":${std.json.encode(wire.marked(text))}")
+    }
     if change.time is .Some(time) { out.append_move(time_fields(time)) }
     if change.reply is .Some(reply) {
         let said = match reply {
@@ -106,20 +108,12 @@ priv fn fields_of(change: sync.EventChange, me: str) -> Vec<str> {
     out
 }
 
-/// Google takes notes for HTML.
-priv fn marked(text: str) -> str {
-    let out = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    assert !out.contains("<")
-    assert out.len() >= text.len()
-    out.replace("\n", "<br>")
-}
-
 priv fn time_fields(time: sync.Time) -> Vec<str> {
     assert time.start_ms < time.end_ms
     let out: Vec<str> = []
     let zone = std.json.encode(if time.zone.is_empty() { "UTC" } else { time.zone.clone() })
     for (name, ms) in [("start", time.start_ms), ("end", time.end_ms)] {
-        let text = moment(ms)
+        let text = wire.moment(ms)
         if time.is_all_day {
             let day = "\"date\":\"${text[0..10]}\""
             out.push("\"$name\":{$day,\"dateTime\":null,\"timeZone\":null}")
@@ -137,7 +131,7 @@ priv fn create(
     name: str,
     change: sync.EventChange,
     plan: sync.EventPlan,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     let fields = fields_of(change, calendar)
     fields.push("\"id\":\"$name\"")
     let guests = ["{\"email\":${std.json.encode(address)}}" for address in plan.guests]
@@ -157,13 +151,13 @@ priv fn insert(
     calendar: str,
     name: str,
     body: str,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     let url = "${events_url(calendar)}?$TOLD"
-    let answer = ask([Request {
+    let answer = wire.ask_one(wire.Request {
         url, method: .Post, body: body.clone(),
-    }])?[0].clone()
+    })?
     if answer.status == 409 {
-        answer = ask([Request { url: event_url(calendar, name) }])?[0].clone()
+        answer = wire.ask_one(wire.Request { url: event_url(calendar, name) })?
     }
     let kept = kept_of(answer)?
     if answer.body.contains("\"recurrence\"") { .Series } else { kept }
@@ -180,14 +174,14 @@ priv fn patch(
     calendar: str,
     event: str,
     revision: Revision,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     assert !revision.fields.is_empty()
-    let answer = ask([Request {
+    let answer = wire.ask_one(wire.Request {
         url: "${event_url(calendar, event)}?$TOLD",
         method: .Patch,
         body: "{${std.text.join(revision.fields, ",")}}",
         only_if: revision.etag.clone(),
-    }])?[0].clone()
+    })?
     // Somebody else was faster. It is read once more, and then tried again.
     if answer.status == 412 { fail sync.Trouble.Unreachable }
     kept_of(answer)?
@@ -196,16 +190,16 @@ priv fn patch(
 priv fn drop(
     calendar: str,
     event: str,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     let url = "${event_url(calendar, event)}?$TOLD"
-    let answer = ask([Request { url, method: .Delete }])?[0].clone()
+    let answer = wire.ask_one(wire.Request { url, method: .Delete })?
     let is_gone = answer.status == 404 || answer.status == 410
-    if is_gone || (answer.status >= 200 && answer.status < 300) { return .Gone }
+    if is_gone || answer.is_good() { return .Gone }
     fail trouble(answer)
 }
 
 /// Who may change an event can write to its calendar, which an answer about one does not say.
-priv fn kept_of(answer: Answer) -> sync.Kept fails { sync.Trouble } {
+priv fn kept_of(answer: wire.Answer) -> sync.Kept fails { sync.Trouble } {
     if answer.status == 404 || answer.status == 410 { return .Gone }
     let raw = read<RawEvent>(answer)?
     match event_item(raw, RawEvents { access: "owner" }) {
@@ -220,8 +214,8 @@ priv fn find_series(
     calendar: str,
     name: str,
     turn: sync.Turn,
-) -> Option<Series> needs { Keys, Web } fails { sync.Trouble } {
-    let answer = ask([Request { url: event_url(calendar, turn.series) }])?[0].clone()
+) -> Option<Series> needs { wire.Line } fails { sync.Trouble } {
+    let answer = wire.ask_one(wire.Request { url: event_url(calendar, turn.series) })?
     if answer.status == 404 || answer.status == 410 { return .None }
     let raw = read<RawSeries>(answer)?
     if raw.extended.own.atrium == name { return .None }
@@ -248,7 +242,7 @@ priv fn end_series(
     calendar: str,
     name: str,
     turn: sync.Turn,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     let .Some(s) = find_series(calendar, name, turn)? else { return .Series }
     if s.start_ms == turn.origin_ms { return as_series(drop(calendar, turn.series)?) }
     let lines = ended(s.raw.recurrence, turn.origin_ms, s.raw.start.moment.is_empty())?
@@ -277,7 +271,7 @@ priv fn change_series(
     change: sync.EventChange,
     reach: core.calendar.Reach,
     turn: sync.Turn,
-) -> sync.Kept needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
     let .Some(s) = find_series(calendar, name, turn)? else { return .Series }
     let is_whole = reach is .All || s.start_ms == turn.origin_ms
     let lines = s.raw.recurrence.clone()
@@ -342,11 +336,11 @@ priv fn inherited(body: str, fields: [str]) -> Vec<str> fails { sync.Trouble } {
 priv fn times_before(
     calendar: str,
     s: Series,
-) -> u64 needs { Keys, Web } fails { sync.Trouble } {
+) -> u64 needs { wire.Line } fails { sync.Trouble } {
     if !s.raw.recurrence.any({ line => !part_of(line, "COUNT").is_empty() }) { return 0 }
     let query = "showDeleted=true&maxResults=$TIMES_COUNT_MAX&fields=items(originalStartTime)"
     let url = "${event_url(calendar, s.turn.series)}/instances?$query"
-    let found = read<RawTimes>(ask([Request { url }])?[0])?
+    let found = read<RawTimes>(wire.ask_one(wire.Request { url })?)?
     let count: u64 = 0
     for t in found.items { if (ms_of(t.origin) ?? std.u64.MAX) < s.turn.origin_ms { count += 1 } }
     assert count <= TIMES_COUNT_MAX

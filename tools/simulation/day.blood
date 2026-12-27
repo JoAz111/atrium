@@ -39,6 +39,8 @@ pub struct Day {
     priv sought: Option<str> = .None
     /// The subjects of the mails that somebody was told of. Each mail has its own.
     priv announced: Vec<str> = []
+    /// The last action that the server had before this step. It takes them in their order.
+    priv settled: u64 = 0
     /// The names of what was asked of a calendar, and of what the server refused.
     priv wishes: Vec<str> = []
     priv unkept: Vec<str> = []
@@ -92,7 +94,8 @@ priv fn arrive(mut w: pretend.World, mut dice: std.rand.Rng, name: str) {
         remote: name.clone(),
         thread,
         version: 0,
-        sent_ms: w.now_ms - dice.below(5_000),
+        // Mail from the very moment in which the account was opened could be old or new.
+        sent_ms: w.now_ms - 1 - dice.below(5_000),
         sender: "Maya Chen",
         address: "maya@northstar.example",
         recipients: "you@example.com",
@@ -170,6 +173,8 @@ pub fn Day.pass_time(
     while true {
         let now_ms = d.now_ms
         world.with { mut w => w.now_ms = now_ms }
+        d.settled = sql"SELECT coalesce(max(id), 0) FROM actions WHERE accepted_ms IS NOT NULL"
+            .scalar<u64>()?
         let report = sync.step(mut d.engine, now_ms)?
         for notice in report.notices { d.hear(notice, world)? }
         d.check_claims(world)?
@@ -203,10 +208,9 @@ priv fn Day.hear(
     d.hear_arrived(notice)?
     if notice is .Unkept { name, .. } { d.unkept.push(name.clone()) }
     let .Undone { thread, message, deed, .. } = notice else { return }
-    let now_ms = d.now_ms
     let kept_count = sql"SELECT count(*) FROM action_targets t JOIN actions a ON a.id = t.action
-        WHERE t.message = $message AND a.deed = ${deed.name()} AND a.accepted_ms = $now_ms"
-        .scalar<u64>()?
+        WHERE t.message = $message AND a.deed = ${deed.name()} AND a.accepted_ms IS NOT NULL
+            AND a.id > ${d.settled}".scalar<u64>()?
     if kept_count > 0 { fail Broken { why: "$deed was refused, and still shows" } }
     let .Some(remote) = sync.store.remote_thread(thread)? else { return }
     let names = world.with { mut w =>

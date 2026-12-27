@@ -1,19 +1,10 @@
 /// The mail that was handed to the pretended server to send.
 namespace pretend
 
-/// The `Message-ID` that a mail carries.
-pub fn id_of(mail: str) -> str {
-    let start = mail.find("\r\nMessage-ID: <") ?? return ""
-    let rest = mail[start + 15..mail.len()]
-    let end = rest.find(">") ?? return ""
-    assert end < rest.len()
-    rest[0..end].clone()
-}
-
 /// Sends a mail, which then is in the box for what was sent.
 pub fn World.send(
     mut w: World,
-    mail: str,
+    mail: mime.Outgoing,
     thread: str,
     cost: u64,
 ) -> sync.Delivery fails { sync.Trouble } {
@@ -21,8 +12,7 @@ pub fn World.send(
     if w.weather.strikes(w.weather.odds.is_refused) {
         fail sync.Trouble.Refused { why: "the server said no" }
     }
-    let id = id_of(mail)
-    assert !id.is_empty()
+    assert !mail.id.is_empty()
     let sent = w.box_of(.Sent)
     let count = w.mails.len()
     w.deliver(sync.Letter {
@@ -40,7 +30,7 @@ pub fn World.send(
         is_unread: false,
         is_starred: false,
         boxes: [sent],
-    }, sync.Body { html: "<p>sent</p>", text: mail.clone(), mail_id: id })
+    }, sync.Body { html: "<p>sent</p>", text: mime.write(mail), mail_id: mail.id.clone() })
     if w.weather.strikes(w.weather.odds.is_unanswered) { .Unclear } else { .Done }
 }
 

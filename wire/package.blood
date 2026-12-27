@@ -1,0 +1,10 @@
+/// What travels between Atrium and a mail service: requests, their answers, and the pass that the
+/// service wants to see. Each service has a package of its own on top of this one.
+Package {
+    name: "wire"
+    version: "0.0.1"
+    caps: [.Clock]
+    deps: [
+        Dep { name: "sync", caps: [.Clock] }
+    ]
+}

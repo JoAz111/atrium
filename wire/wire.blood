@@ -1,0 +1,77 @@
+/// Requests with a pass, and what every service means by the number of an answer.
+namespace wire
+
+@derive(Copy, Eq, Show) pub enum Method { Get, Post, Patch, Delete }
+
+/// It has no [[std.Show]], because it may hold a pass.
+@derive(Eq)
+pub struct Request {
+    pub url: str
+    pub method: Method = .Get
+    /// The access token, or empty.
+    pub pass: str = ""
+    /// JSON, or the fields of a form when there is no pass.
+    pub body: str = ""
+    pub kind: str = "application/json"
+    /// The thing must still be like this, or nothing happens. An `etag`, or empty.
+    pub only_if: str = ""
+    /// About how many bytes the answer has, when it may be many. They take time.
+    pub size: u64 = 0
+}
+
+@derive(Eq)
+pub struct Answer {
+    /// 0 when no answer came.
+    pub status: u64 = 0
+    /// Whether the server may have got the request, though no answer came.
+    pub is_lost: bool = false
+    pub body: str = ""
+    /// How long the server wants to be left alone.
+    pub wait_s: u64 = 0
+}
+
+pub fn Answer.is_good(answer: Answer) -> bool { answer.status >= 200 && answer.status < 300 }
+
+pub shareable service Web {
+    /// One answer for each request, in the same order.
+    fn ask(requests: Vec<Request>) -> Vec<Answer>
+}
+
+/// Who may read the mailbox. A pass lasts about an hour, and a new one is fetched when it is over.
+pub shareable service Keys {
+    fn pass() -> str fails { sync.Trouble }
+    /// The service did not take this one, so the next has to be new.
+    fn spoil(pass: str)
+}
+
+/// What it takes to ask a service about a mailbox.
+pub bundle Line = { Keys, Web }
+
+/// Asks with a pass. When the service does not take it, asks once more with a new one.
+pub fn ask(
+    requests: Vec<Request>,
+) -> Vec<Answer> needs { Line } fails { sync.Trouble } {
+    assert !requests.is_empty()
+    let answers = ask_once(requests)?
+    if answers.any({ a => a.status == 401 }) { answers = ask_once(requests)? }
+    assert answers.len() == requests.len()
+    answers
+}
+
+priv fn ask_once(
+    requests: Vec<Request>,
+) -> Vec<Answer> needs { Line } fails { sync.Trouble } {
+    let pass = Keys.pass()?
+    assert !pass.is_empty()
+    let answers = Web.ask([Request { pass: pass.clone(), ..r.clone() } for r in requests])
+    assert answers.len() == requests.len()
+    if answers.any({ a => a.status == 401 }) { Keys.spoil(pass) }
+    answers
+}
+
+/// Asks for one thing.
+pub fn ask_one(request: Request) -> Answer needs { Line } fails { sync.Trouble } {
+    let answers = ask([request.clone()])?
+    assert answers.len() == 1
+    answers[0].clone()
+}

@@ -20,7 +20,7 @@ priv const FULL_MOON: Slot = Slot {
     id: "moon", calendar: MOON, title: "Full moon", day: "2026-12-24",
 }
 
-priv fn first_bookings(mut g: pretend.Google) {
+priv fn first_bookings(mut g: pretend.Server) {
     for slot in SLOTS { g.book(booking(slot)) }
     g.repeat(pretend.Master {
         first: booking(STANDUP), rules: ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE;COUNT=3"],
@@ -72,7 +72,7 @@ priv fn whole_day(s: Slot, to: str) -> pretend.Booking {
 }
 
 /// The steps that change a calendar at the server. Returns whether `verb` was one.
-priv fn book_there(mut g: pretend.Google, verb: str, title: str) -> bool {
+priv fn book_there(mut g: pretend.Server, verb: str, title: str) -> bool {
     match verb {
         "book" => g.book(booking(Slot {
             id: "new", title: title.clone(), day: "2026-12-21", hour: 11,

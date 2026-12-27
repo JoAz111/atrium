@@ -188,9 +188,8 @@ pub service Endpoint {
     fn conversation(thread: str) -> Vec<FullLetter> fails { Trouble }
     /// Answers for each message, in the same order. Asking twice must do no harm.
     fn apply(remotes: [str], change: RemoteChange) -> Vec<Verdict> fails { Trouble }
-    /// Sends a mail as [[mime.write]] makes it. `thread` is the conversation, or empty. Trouble
-    /// means that it certainly did not go out.
-    fn send(mail: str, thread: str) -> Delivery fails { Trouble }
+    /// `thread` is the conversation, or empty. Trouble means that it certainly did not go out.
+    fn send(mail: mime.Outgoing, thread: str) -> Delivery fails { Trouble }
     /// Whether a mail with this `Message-ID` was sent.
     fn has_sent(mail_id: str) -> bool fails { Trouble }
     /// The bytes of a file that came with the message `remote`. `size` is what is known of it.

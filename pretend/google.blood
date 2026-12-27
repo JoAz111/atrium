@@ -22,7 +22,7 @@ pub struct Note {
 }
 
 /// `code` is what a sign-in ends with, until it was used.
-pub struct Google {
+pub struct Server {
     pub address: str
     pub notes: Vec<Note> = []
     pub bookings: Vec<Booking> = []
@@ -60,7 +60,7 @@ priv const API: str = "https://gmail.googleapis.com/gmail/v1/users/me/"
 priv const SENDING: str = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?"
 priv const LISTED_COUNT: u64 = 3
 
-pub fn Google.deliver(mut g: Google, move note: Note) {
+pub fn Server.deliver(mut g: Server, move note: Note) {
     assert !note.id.is_empty()
     g.history += 1
     g.changed.push((g.history, note.id.clone()))
@@ -69,7 +69,7 @@ pub fn Google.deliver(mut g: Google, move note: Note) {
 }
 
 /// What each mail is labelled with, for a test to read.
-pub fn Google.describe(g: Google) -> str {
+pub fn Server.describe(g: Server) -> str {
     let out = ""
     for note in g.notes { out.push("    ${note.subject}: ${std.text.join(note.labels, " ")}\n") }
     assert g.notes.is_empty() || !out.is_empty()
@@ -77,23 +77,23 @@ pub fn Google.describe(g: Google) -> str {
     out
 }
 
-pub fn Google.find(g: Google, id: str) -> Option<u64> {
+pub fn Server.find(g: Server, id: str) -> Option<u64> {
     for i in 0..g.notes.len() { if g.notes[i].id == id { return .Some(i) } }
     .None
 }
 
-priv fn failure(status: u64, reason: str) -> gmail.Answer {
+priv fn failure(status: u64, reason: str) -> wire.Answer {
     assert status >= 400
     let errors = "[{\"reason\":\"$reason\"}]"
     let fault = "{\"code\":$status,\"message\":\"$reason\",\"errors\":$errors}"
-    gmail.Answer { status, body: "{\"error\":$fault}" }
+    wire.Answer { status, body: "{\"error\":$fault}" }
 }
 
-priv fn fine(body: str) -> gmail.Answer { gmail.Answer { status: 200, body: body.clone() } }
+priv fn fine(body: str) -> wire.Answer { wire.Answer { status: 200, body: body.clone() } }
 
-pub fn Google.answer(mut g: Google, r: gmail.Request) -> gmail.Answer {
+pub fn Server.answer(mut g: Server, r: wire.Request) -> wire.Answer {
     g.requests_count += 1
-    if g.is_offline { return gmail.Answer {} }
+    if g.is_offline { return wire.Answer {} }
     if r.url == "https://oauth2.googleapis.com/token" { return g.tokens(r.body) }
     if g.is_revoked || r.pass != "pass${g.pass}" { return failure(401, "authError") }
     if r.url.starts_with(SENDING) { return g.send(r) }
@@ -132,13 +132,13 @@ priv const LABELS_JSON: str = "{\"labels\":[
 
 priv fn field(form: str, name: str) -> str { (try std.url.query_param(form, name)).ok() ?? "" }
 
-priv fn Google.tokens(mut g: Google, form: str) -> gmail.Answer {
+priv fn Server.tokens(mut g: Server, form: str) -> wire.Answer {
     let is_first = field(form, "grant_type") == "authorization_code"
     let is_good = if is_first {
         let has_code = !g.code.is_empty() && field(form, "code") == g.code
         has_code && field(form, "code_verifier").len() >= 43
     } else { field(form, "refresh_token") == "lasting" && !g.is_revoked }
-    if !is_good { return gmail.Answer { status: 400, body: "{\"error\":\"invalid_grant\"}" } }
+    if !is_good { return wire.Answer { status: 400, body: "{\"error\":\"invalid_grant\"}" } }
     g.code = ""
     g.pass += 1
     let claims = "{\"email\":\"${g.address}\",\"name\":\"Ada Example\"}"
@@ -150,7 +150,7 @@ priv fn Google.tokens(mut g: Google, form: str) -> gmail.Answer {
 }
 
 /// The newest first, a few at a time. The token of a page is where it starts.
-priv fn Google.list(g: Google, query: str) -> gmail.Answer {
+priv fn Server.list(g: Server, query: str) -> wire.Answer {
     let question = (try std.url.query_param(query, "q")).ok() ?? ""
     let token = (try std.url.query_param(query, "pageToken")).ok() ?? "0"
     if !question.is_empty() { return g.look_for(question, token) }
@@ -160,7 +160,7 @@ priv fn Google.list(g: Google, query: str) -> gmail.Answer {
 }
 
 /// `token` is where the page starts.
-pub fn Google.page(_g: Google, newest: Vec<Note>, token: str) -> gmail.Answer {
+pub fn Server.page(_g: Server, newest: Vec<Note>, token: str) -> wire.Answer {
     let from = std.num.parse_u64(token) ?? 0
     if from >= newest.len() { return fine("{\"resultSizeEstimate\":0}") }
     let to = std.num.min(from + LISTED_COUNT, newest.len())
@@ -173,7 +173,7 @@ pub fn Google.page(_g: Google, newest: Vec<Note>, token: str) -> gmail.Answer {
     fine("{\"messages\":[$list]$next,\"resultSizeEstimate\":${newest.len()}}")
 }
 
-priv fn Google.changes(g: Google, query: str) -> gmail.Answer {
+priv fn Server.changes(g: Server, query: str) -> wire.Answer {
     let start = (try std.url.query_param(query, "startHistoryId")).ok() ?? ""
     let from = std.num.parse_u64(start) ?? 0
     if from < 1_000 { return failure(404, "notFound") }
@@ -186,7 +186,7 @@ priv fn Google.changes(g: Google, query: str) -> gmail.Answer {
     fine("{$some\"historyId\":\"${g.history}\"}")
 }
 
-priv fn Google.one(mut g: Google, path: str, query: str) -> gmail.Answer {
+priv fn Server.one(mut g: Server, path: str, query: str) -> wire.Answer {
     let is_full = query.contains("format=full")
     let parts = path.split("/")
     if parts.len() == 4 && parts[2] == "attachments" { return g.file(parts[1], parts[3]) }
@@ -213,7 +213,7 @@ priv struct Wish {
     drop: Vec<str> = []
 }
 
-priv fn Google.modify(mut g: Google, body: str) -> gmail.Answer {
+priv fn Server.modify(mut g: Server, body: str) -> wire.Answer {
     let .Some(wish) = (try std.json.decode<Wish>(body)).ok() else {
         return failure(400, "invalidArgument")
     }
@@ -228,20 +228,20 @@ priv fn Google.modify(mut g: Google, body: str) -> gmail.Answer {
         g.changed.push((g.history, id.clone()))
     }
     assert g.history > 1_000
-    gmail.Answer { status: 204 }
+    wire.Answer { status: 204 }
 }
 
 /// How often to look whether an answer may arrive, and how often at most.
 priv const HOLD_MS: i64 = 5
 priv const HOLD_COUNT_MAX: u64 = 4_000
 
-pub layer gmail.Web.Pretended(google: Mutex<Google>): gmail.Web needs { std.sys.Clock } {
-    fn ask(requests: Vec<gmail.Request>) -> Vec<gmail.Answer> {
-        let answers = google.with { mut g => [g.answer(r) for r in requests] }
+pub layer wire.Web.Pretended(server: Mutex<Server>): wire.Web needs { std.sys.Clock } {
+    fn ask(requests: Vec<wire.Request>) -> Vec<wire.Answer> {
+        let answers = server.with { mut g => [g.answer(r) for r in requests] }
         let is_end = requests.any({ r => r.url.contains("timeMin") })
             && answers.any({ a => a.body.contains("nextSyncToken") })
         for _ in 0..HOLD_COUNT_MAX {
-            let waits = google.with { mut g =>
+            let waits = server.with { mut g =>
                 g.keeps_waiting = g.is_held && is_end
                 g.keeps_waiting
             }

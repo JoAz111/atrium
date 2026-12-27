@@ -1,4 +1,4 @@
-/// Series in the calendars of [[Google]]. Each time is a booking of its own, which is made anew
+/// Series in the calendars of [[Server]]. Each time is a booking of its own, which is made anew
 /// whenever its series changes.
 namespace pretend
 
@@ -65,7 +65,7 @@ priv fn times_of(m: Master) -> Vec<u64> {
 }
 
 /// Writes a series into its calendar, over the one with its id. Without rules it ends.
-pub fn Google.repeat(mut g: Google, move m: Master) {
+pub fn Server.repeat(mut g: Server, move m: Master) {
     assert !m.first.id.is_empty()
     let id = m.first.id.clone()
     for b in [b.clone() for b in g.bookings if b.series == id && !b.is_gone] {

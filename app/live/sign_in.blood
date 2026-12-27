@@ -109,10 +109,10 @@ priv struct Tokens {
 /// Who signed in, as Google wrote it into the answer.
 @derive(std.Json) priv struct Claims { email: str = "", name: str = "" }
 
-priv fn ask_tokens(form: str) -> Tokens needs { gmail.Web } fails { sync.Trouble } {
+priv fn ask_tokens(form: str) -> Tokens needs { wire.Web } fails { sync.Trouble } {
     assert !form.is_empty()
-    let sent = gmail.Request { url: TOKENS, method: .Post, body: form.clone() }
-    let answer = gmail.Web.ask([sent])[0].clone()
+    let sent = wire.Request { url: TOKENS, method: .Post, body: form.clone() }
+    let answer = wire.Web.ask([sent])[0].clone()
     if answer.status == 0 || answer.status >= 500 { fail sync.Trouble.Unreachable }
     let tokens = try { std.json.decode<Tokens>(answer.body)? } catch {
         std.json.Bad { .. } => fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
@@ -127,7 +127,7 @@ pub fn exchange(
     t: Try,
     code: str,
     now_ms: u64,
-) -> (Grant, Pass) needs { gmail.Web } fails { sync.Trouble } {
+) -> (Grant, Pass) needs { wire.Web } fails { sync.Trouble } {
     assert !code.is_empty()
     let tokens = ask_tokens(fields([
         ("client_id", t.client.clone()),
@@ -172,7 +172,7 @@ priv fn claims(id: str) -> Claims {
 /// What the threads know of the sign-in.
 @derive(Eq) pub struct Book { pub grant: Option<Grant> = .None, pub pass: Pass = Pass {} }
 
-pub layer gmail.Keys.Google(book: Mutex<Book>): gmail.Keys needs { gmail.Web, std.sys.Clock } {
+pub layer wire.Keys.Google(book: Mutex<Book>): wire.Keys needs { wire.Web, std.sys.Clock } {
     fn pass() -> str fails { sync.Trouble } {
         let now = now_ms()
         let known = book.with { mut b => b.clone() }

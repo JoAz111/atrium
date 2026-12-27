@@ -121,19 +121,19 @@ priv fn can_write(access: str) -> bool {
     ["owner", "writer", "writerWithoutPrivateAccess"].any({ a => a == access })
 }
 
-priv fn all_calendars() -> Vec<sync.RemoteCalendar> needs { Keys, Web } fails { sync.Trouble } {
+priv fn all_calendars() -> Vec<sync.RemoteCalendar> needs { wire.Line } fails { sync.Trouble } {
     let out: Vec<sync.RemoteCalendar> = []
     let token = ""
     for _ in 0..CALENDAR_PAGES_COUNT_MAX {
         let query = "maxResults=250&minAccessRole=reader&fields=$CALENDAR_FIELDS"
         let url = "$CALENDARS/users/me/calendarList?$query${page_of(token)}"
-        let page = read<RawCalendars>(ask([Request { url }])?[0])?
+        let page = read<RawCalendars>(wire.ask_one(wire.Request { url })?)?
         for c in page.items {
             if c.id.is_empty() { continue }
             out.push(sync.RemoteCalendar {
                 remote: c.id.clone(),
                 name: if c.own_name.is_empty() { c.summary.clone() } else { c.own_name.clone() },
-                color: rgb(c.color),
+                color: wire.rgb(c.color) ?? GREY,
                 is_primary: c.primary,
                 is_writable: can_write(c.access),
                 is_shown: c.selected || c.primary,
@@ -152,7 +152,7 @@ priv fn event_page(
     calendar: str,
     window: sync.Window,
     text: str,
-) -> sync.EventPage needs { Keys, Web } fails { sync.Trouble } {
+) -> sync.EventPage needs { wire.Line } fails { sync.Trouble } {
     assert !calendar.is_empty()
     assert window.from_ms < window.to_ms
     let p = if text.is_empty() { Position { kind: "list", at: "-", token: "" } } else {
@@ -164,13 +164,13 @@ priv fn event_page(
     url.push("/events?singleEvents=true&showDeleted=true&maxResults=$EVENTS_COUNT")
     url.push("&fields=$fields(${std.text.join(EVENT_FIELDS, ",")})")
     if p.kind == "list" {
-        url.push("&timeMin=${moment(window.from_ms)}&timeMax=${moment(window.to_ms)}")
+        url.push("&timeMin=${wire.moment(window.from_ms)}&timeMax=${wire.moment(window.to_ms)}")
     } else {
         url.push("&syncToken=")
         std.url.encode_component(mut url, p.at)
     }
     url.push(page_of(p.token))
-    let answer = ask([Request { url }])?[0]
+    let answer = wire.ask_one(wire.Request { url })?
     if answer.status == 410 { fail sync.Trouble.Expired }
     let page = read<RawEvents>(answer)?
     let next = if !page.next.is_empty() { Position { token: page.next.clone(), ..p } } else {
@@ -184,22 +184,10 @@ priv fn event_page(
     sync.EventPage { items, position: next.write(), has_more: !page.next.is_empty() }
 }
 
-/// As Google writes a moment, which has no character that an address could not have.
-priv fn moment(ms: u64) -> str {
-    let text = std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 })
-    assert text.ends_with("Z")
-    assert !text.contains("+")
-    text
-}
-
 /// When a stamp is. None when it makes no sense, or is from before 1970.
 priv fn ms_of(s: Stamp) -> Option<u64> {
     let text = if s.moment.is_empty() { "${s.date}T00:00:00Z" } else { s.moment.clone() }
-    let .Some(at) = (try std.time.parse_rfc3339(text)).ok() else { return .None }
-    if at.ns < 0 { return .None }
-    let ms = at.ns.to_u64() / 1_000_000
-    assert ms <= std.i64.MAX.to_u64()
-    .Some(ms)
+    wire.ms_of(text)
 }
 
 /// What Google says about one event. One without a time that makes sense is left out, as a page

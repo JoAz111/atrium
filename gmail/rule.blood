@@ -42,7 +42,7 @@ priv fn with_part(line: str, name: str, value: str) -> str {
 /// The rules of a series that has only the times before `end_ms`.
 priv fn ended(lines: [str], end_ms: u64, is_all_day: bool) -> Vec<str> fails { sync.Trouble } {
     check_lines(lines)?
-    let last = moment(if is_all_day { end_ms - sync.DAY_MS } else { end_ms - 1_000 })
+    let last = wire.moment(if is_all_day { end_ms - sync.DAY_MS } else { end_ms - 1_000 })
     let day = last[0..10].clone().replace("-", "")
     let hour = last[11..19].clone().replace(":", "")
     let until = if is_all_day { day } else { "${day}T${hour}Z" }

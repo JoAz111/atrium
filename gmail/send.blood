@@ -17,29 +17,31 @@ priv fn upload(mail: str, thread: str) -> str {
 }
 
 priv fn send_mail(
-    mail: str,
+    mail: mime.Outgoing,
     thread: str,
-) -> sync.Delivery needs { Keys, Web } fails { sync.Trouble } {
-    let answer = hand_over(mail, thread)?
+) -> sync.Delivery needs { wire.Line } fails { sync.Trouble } {
+    let text = mime.write(mail)
+    let answer = hand_over(text, thread)?
     // The conversation is gone, so the mail starts one of its own.
-    if answer.status == 404 && !thread.is_empty() { answer = hand_over(mail, "")? }
-    if answer.status >= 200 && answer.status < 300 { return .Done }
+    if answer.status == 404 && !thread.is_empty() { answer = hand_over(text, "")? }
+    if answer.is_good() { return .Done }
     if answer.is_lost || answer.status >= 500 { return .Unclear }
     fail trouble(answer)
 }
 
-priv fn hand_over(mail: str, thread: str) -> Answer needs { Keys, Web } fails { sync.Trouble } {
-    let answers = ask([Request {
+priv fn hand_over(
+    mail: str,
+    thread: str,
+) -> wire.Answer needs { wire.Line } fails { sync.Trouble } {
+    wire.ask_one(wire.Request {
         url: "$UPLOAD/messages/send?uploadType=multipart",
         method: .Post,
         kind: "multipart/related; boundary=$EDGE",
         body: upload(mail, thread),
-    }])?
-    assert answers.len() == 1
-    answers[0].clone()
+    })?
 }
 
-priv fn knows_sent(mail_id: str) -> bool needs { Keys, Web } fails { sync.Trouble } {
+priv fn knows_sent(mail_id: str) -> bool needs { wire.Line } fails { sync.Trouble } {
     assert !mail_id.is_empty()
     let query = ""
     std.url.encode_component(mut query, "rfc822msgid:$mail_id in:sent")
