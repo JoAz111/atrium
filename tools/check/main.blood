@@ -46,7 +46,12 @@ pub fn inspect_all(paths: Vec<str>, words: Vec<str>) -> Vec<Finding> needs {
         // These break the rules on purpose.
         if path.starts_with(SAMPLES) { continue }
         found.append_move(inspect_path(path))
-        let text = std.text.from_utf8_lossy(std.sys.Fs.read(path)?)
+        let data = std.sys.Fs.read(path)?
+        // As text, a picture would count for almost twice its size.
+        if data.len() > FILE_BYTES_MAX {
+            found.push(Finding { rule: .LargeFile, path: path.clone() })
+        }
+        let text = std.text.from_utf8_lossy(data)
         found.append_move(inspect(path, text, words))
         if path.ends_with(".blood") { sources.push(source(path, text)) }
     }

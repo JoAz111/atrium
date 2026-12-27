@@ -105,7 +105,6 @@ pub fn Rule.advice(rule: Rule) -> str {
 /// Everything wrong with one file. `private_words` are lowercase.
 pub fn inspect(path: str, text: str, private_words: Vec<str>) -> Vec<Finding> {
     let found: Vec<Finding> = []
-    if text.len() > FILE_BYTES_MAX { found.push(Finding { rule: .LargeFile, path: path.clone() }) }
     let lines = text.lines()
     for i in 0..lines.len() {
         let at = i + 1

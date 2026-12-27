@@ -1,4 +1,4 @@
-/// Holds the repository to the rules that `AGENTS.md` lists.
+/// Holds the repository to its rules, which `rules.blood` has one by one.
 Package {
     name: "check"
     version: "0.0.1"
