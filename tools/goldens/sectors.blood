@@ -5,7 +5,6 @@ namespace goldens
 /// Each line is `key file place text`, and all but the numbers are in hexadecimal. The text is also
 /// decrypted again.
 priv fn describe_sectors(text: str) -> str needs { seal.Chip } {
-    if seal.Chip.is_there() == 0 { return "this system does not encrypt yet\n" }
     let out = ""
     for line in text.lines() {
         let parts = line.split(" ")

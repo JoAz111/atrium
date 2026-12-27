@@ -211,8 +211,7 @@ priv fn race(mut stage: Stage) -> str needs {
 } fails { Wrong } {
     let is_there = wait(mut stage, { mut s => !s.desk.state.threads.is_empty() })
     if !is_there { fail Wrong { why: "the list never came" } }
-    let window = stage.runner.window_handle(ui.app.MAIN)
-    if hand.Hand.hold(window) == 0 { fail Wrong { why: "this system has no window for it" } }
+    if take_hold(stage) == 0 { fail Wrong { why: "this system has no window for it" } }
     // The app has some time before anybody opens something, if only that for reading the list.
     let _ = go(mut stage, "q", 1, LOOK_NS)?
     let out = report("first mail", go(mut stage, "enter", 1, OPEN_NS_MAX)?)

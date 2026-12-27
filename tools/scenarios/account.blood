@@ -208,7 +208,7 @@ priv fn perform(
     let out = ""
     settle(mut stage)
     let is_shown = !stage.desk.has_pages
-        || hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN)) != 0
+        || take_hold(stage) != 0
     if !is_shown { fail Wrong { why: "$path: no hand for this window" } }
     for line in script.lines() {
         let step = line.trim()

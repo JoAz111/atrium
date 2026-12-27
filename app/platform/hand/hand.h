@@ -4,9 +4,10 @@
 #include <stdint.h>
 
 // Takes hold of a window of Blood. Places are points from the top left of it. The keyboard, the
-// mouse and the clipboard of whoever runs this stay theirs.
+// mouse and the clipboard of whoever runs this stay theirs. The window is `w` by `h` points from then
+// on, even if the screen is smaller.
 // Returns 0 on a system where it cannot be done.
-uint32_t atrium_hand_hold(uint64_t host);
+uint32_t atrium_hand_hold(uint64_t host, float w, float h);
 // `kind` is 0 to move, 1 to press, 2 to drag and 3 to let go.
 void atrium_hand_mouse(uint32_t kind, float x, float y);
 // Two fingers on a trackpad. `by` is in points, and less than 0 goes down. `phase` is 1 for the

@@ -51,7 +51,12 @@ static void replace(Class owner, SEL name, IMP with) {
     method_setImplementation(class_getInstanceMethod(owner, name), with);
 }
 
-uint32_t atrium_hand_hold(uint64_t host) {
+static NSRect any_place(id self, SEL name, NSRect frame, NSScreen *screen) {
+    (void)self; (void)name; (void)screen;
+    return frame;
+}
+
+uint32_t atrium_hand_hold(uint64_t host, float w, float h) {
     if (!NSThread.isMainThread) return 0;
     held = (__bridge NSWindow *)blood_mac_nswindow(host);
     if (!held) return 0;
@@ -67,6 +72,8 @@ uint32_t atrium_hand_hold(uint64_t host) {
         send_before = (void (*)(id, SEL, NSEvent *))method_getImplementation(sends);
         method_setImplementation(sends, (IMP)pass_on);
         replace(NSWindow.class, @selector(isKeyWindow), (IMP)is_key);
+        // The system would make it fit the screen, and then less is on it than a scenario expects.
+        replace(NSWindow.class, @selector(constrainFrameRect:toScreen:), (IMP)any_place);
         // The first press on an app in the background would only bring it forward.
         replace(WKWebView.class, @selector(acceptsFirstMouse:), (IMP)takes_press);
     }
@@ -76,6 +83,7 @@ uint32_t atrium_hand_hold(uint64_t host) {
     held.ignoresMouseEvents = YES;
     held.collectionBehavior = NSWindowCollectionBehaviorTransient;
     [held orderBack:nil];
+    [held setContentSize:NSMakeSize(w, h)];
     // Opening it would bring it back to a screen, so this comes after.
     [held setFrameOrigin:NSMakePoint(AWAY, AWAY)];
     return 1;

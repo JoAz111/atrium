@@ -1,7 +1,10 @@
 // Systems without a hand here yet. Scenarios that need one are left out there.
 #include "hand.h"
 
-uint32_t atrium_hand_hold(uint64_t host) { (void)host; return 0; }
+uint32_t atrium_hand_hold(uint64_t host, float w, float h) {
+    (void)host; (void)w; (void)h;
+    return 0;
+}
 
 void atrium_hand_mouse(uint32_t kind, float x, float y) { (void)kind; (void)x; (void)y; }
 

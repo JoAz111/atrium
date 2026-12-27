@@ -84,6 +84,10 @@ pub fn main() -> u8 {
             let o = cli.parse<Options>(std.os.args())?
             let tally = Tally {}
             for folder in ["calendar", "check", "file", "mail", "reader", "seal"] {
+                if folder == "seal" && seal.Chip.is_there() == 0 {
+                    std.sys.Stdio.write_out("goldens/seal: left out, nothing encrypts here yet\n")?
+                    continue
+                }
                 run_folder(folder, o.update, mut tally)?
             }
             std.sys.Stdio.write_out("${tally.samples_count} samples, ${tally.wrong_count} wrong\n")?

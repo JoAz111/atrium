@@ -99,7 +99,7 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
     let out = ""
     settle(mut stage)
     if !stage.runner.is_open(ui.app.MAIN) { fail Wrong { why: "no window opened off screen" } }
-    if is_real && hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN)) == 0 {
+    if is_real && take_hold(stage) == 0 {
         fail Wrong { why: "$path: no hand for this window" }
     }
     for line in script.lines() {
@@ -141,6 +141,13 @@ priv fn size_of(script: str) -> ui.app.Size {
         (app.window.WIDTH, app.window.HEIGHT)
     }
     ui.app.Size { w, h }
+}
+
+/// Moves the window away from every screen, in the size that its script asks for. Returns 0 when
+/// this system cannot do that.
+priv fn take_hold(stage: Stage) -> u32 needs { hand.Hand, ui.WindowHost } {
+    let size = stage.desk.size
+    hand.Hand.hold(stage.runner.window_handle(ui.app.MAIN), size.w, size.h)
 }
 
 /// Types `text`, one letter after the other.

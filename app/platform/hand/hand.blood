@@ -3,7 +3,7 @@ namespace hand
 
 /// What it does goes through the queue of the system, as if a person did it. `hand.h` says more.
 pub extern service Hand {
-    fn hold(host: u64) -> u32 = "atrium_hand_hold"
+    fn hold(host: u64, w: f32, h: f32) -> u32 = "atrium_hand_hold"
     fn mouse(kind: u32, x: f32, y: f32) = "atrium_hand_mouse"
     fn wheel(x: f32, y: f32, by: i32, phase: u32) = "atrium_hand_wheel"
     fn key(letter: u32, mods: u32) = "atrium_hand_key"
