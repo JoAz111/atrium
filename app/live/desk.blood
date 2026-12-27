@@ -11,7 +11,7 @@ pub enum Order {
     }
     Thread { thread: u64, visit: u64 }
     Do { thread: u64, deed: core.replay.Deed, number: u64 }
-    /// Google led back here.
+    /// The service led back here.
     SignIn { attempt: Try, code: str }
     SignInFailed { client: str, why: str }
     SignOut
@@ -125,7 +125,6 @@ pub bundle Room = {
     std.sys.Clock,
     std.sys.Fs,
     std.sys.Random,
-    sync.Endpoint,
 }
 
 priv fn tell(ways: Ways, move news: core.state.News) needs { app.platform.Rope } {
@@ -144,6 +143,7 @@ pub fn attend(ways: Ways, client: str) needs { Room } {
     }
     // Ends: when the window closes the channel.
     loop {
+        keep_key(ways)
         let since_ms = now_ms().saturating_sub(desk.listed_ms)
         let rest_ms = if desk.is_stale { LIST_EVERY_MS.saturating_sub(since_ms) } else { IDLE_MS }
         let heard = ways.orders.recv_timeout(rest_ms * 1_000_000)
@@ -271,21 +271,24 @@ priv fn hear(
         .Unsent { .. } => if desk.engine is .Some(e) { tell_unsent(ways, e.account)? }
         .Undone { why, .. } => {
             desk.is_stale = true
-            admit(mut desk, ways, "Google did not do that: $why")
+            admit(mut desk, ways, "${service_name(ways)} did not do that: $why")
         }
         .Unkept { why, .. } => {
-            admit(mut desk, ways, "Google did not change the calendar: $why")
+            admit(mut desk, ways, "${service_name(ways)} did not change the calendar: $why")
         }
         .Failed { trouble } => match trouble {
             .SignIn => {
                 let known = ways.book.with { mut b => b.grant.clone() }
                 let client = if known is .Some(g) { g.client.clone() } else { "" }
                 app.platform.Vault.clear()
-                leave(mut desk, ways, client, "Google ended the sign-in. Please sign in again.")
+                let why = "${service_name(ways)} ended the sign-in. Please sign in again."
+                leave(mut desk, ways, client, why)
             }
-            .Unreachable => complain(mut desk, ways, app.UNREACHABLE)
-            .SlowDown { .. } => complain(mut desk, ways, "Google asked to slow down. Waiting…")
-            .Refused { why } => complain(mut desk, ways, "Google said no: $why")
+            .Unreachable => complain(mut desk, ways, app.unreachable(service_of(ways)))
+            .SlowDown { .. } => {
+                complain(mut desk, ways, "${service_name(ways)} asked to slow down. Waiting…")
+            }
+            .Refused { why } => complain(mut desk, ways, "${service_name(ways)} said no: $why")
             // The engine reads the mailbox again by itself.
             .Expired => {}
         }

@@ -1,7 +1,7 @@
 /// Requests with a pass, and what every service means by the number of an answer.
 namespace wire
 
-@derive(Copy, Eq, Show) pub enum Method { Get, Post, Patch, Delete }
+@derive(Copy, Eq, Show) pub enum Method { Get, Post, Patch, Put, Delete }
 
 /// It has no [[std.Show]], because it may hold a pass.
 @derive(Eq)
@@ -10,11 +10,16 @@ pub struct Request {
     pub method: Method = .Get
     /// The access token, or empty.
     pub pass: str = ""
-    /// JSON, or the fields of a form when there is no pass.
+    /// JSON, unless `kind` says something else.
     pub body: str = ""
     pub kind: str = "application/json"
     /// The thing must still be like this, or nothing happens. An `etag`, or empty.
     pub only_if: str = ""
+    /// How the service should answer: the header `Prefer`, or empty.
+    pub prefer: str = ""
+    /// A part of a file, for `Put`, and which part of how many bytes that is.
+    pub data: Vec<u8> = []
+    pub range: str = ""
     /// About how many bytes the answer has, when it may be many. They take time.
     pub size: u64 = 0
 }

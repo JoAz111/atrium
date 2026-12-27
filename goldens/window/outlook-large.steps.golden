@@ -1,0 +1,27 @@
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+press c
+wait New message
+click Name or address
+type maya@example.com
+press enter
+choose drawings.zip 7000000 bytes
+click Attach files
+wait drawings.zip
+choose notes.txt my own notes
+click Attach files
+wait notes.txt
+click Subject
+type Drawings
+click Send
+server Drawings: SENT
+sent
+    subject: Drawings
+    to: "maya@example.com" <maya@example.com>
+    file: drawings.zip: 7000000 bytes, yxmbYpbhLT0v-zSQ
+    file: notes.txt: my own notes
+    in: sent5
+    

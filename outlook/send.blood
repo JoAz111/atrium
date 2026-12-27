@@ -1,0 +1,221 @@
+/// Sends mail through Outlook. A mail is a draft first, then it gets its files, and only the last
+/// request sends it. So whatever goes wrong before that, nothing went out.
+/// See https://learn.microsoft.com/graph/outlook-send-mail-from-other-user.
+namespace outlook
+
+/// Outlook may give a mail another `Message-ID`, so ours is kept in a field of our own.
+priv const MARK: str = "String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium"
+/// A longer file does not fit into one request, which takes 4 MB of base64.
+priv const FILE_BYTES_MAX: u64 = 2_500_000
+/// The parts of a longer one. Each has to be a multiple of 320 KiB, and below 4 MB.
+priv const PART_BYTES: u64 = 10 * 320 * 1_024
+priv const OLD_COUNT_MAX: u64 = 10
+
+@derive(std.Json) priv struct Listing { value: Vec<Named> = [] }
+@derive(std.Json)
+priv struct Session {
+    @std.Json(rename: "uploadUrl")
+    url: str = ""
+}
+
+/// Finds what was marked with `name`.
+priv fn marked_with(name: str) -> str {
+    assert !name.is_empty()
+    let is_it = "ep/id eq ${literal(MARK)} and ep/value eq ${literal(name)}"
+    encoded("singleValueExtendedProperties/Any(ep: $is_it)")
+}
+
+priv fn mark(name: str) -> str {
+    let (id, value) = (std.json.encode(MARK), std.json.encode(name))
+    assert !name.is_empty()
+    "\"singleValueExtendedProperties\":[{\"id\":$id,\"value\":$value}]"
+}
+
+priv fn written(people: [mime.Person]) -> str {
+    let all = [
+        "{\"emailAddress\":{\"address\":${std.json.encode(p.address)},
+            \"name\":${std.json.encode(if p.name.is_empty() { p.address } else { p.name })}}}"
+        for p in people
+    ]
+    assert all.len() == people.len()
+    "[${std.text.join(all, ",")}]"
+}
+
+priv fn draft_of(mail: mime.Outgoing) -> str {
+    assert !mail.id.is_empty()
+    assert !mail.id.contains("<")
+    let fields: Vec<str> = [
+        "\"subject\":${std.json.encode(mail.subject)}",
+        "\"body\":{\"contentType\":\"html\",\"content\":${std.json.encode(mail.html)}}",
+        "\"toRecipients\":${written(mail.to)}",
+        "\"ccRecipients\":${written(mail.cc)}",
+        "\"bccRecipients\":${written(mail.bcc)}",
+        "\"internetMessageId\":${std.json.encode("<${mail.id}>")}",
+        mark(mail.id),
+    ]
+    "{${std.text.join(fields, ",")}}"
+}
+
+priv fn send_mail(
+    mail: mime.Outgoing,
+    thread: str,
+) -> sync.Delivery needs { wire.Line } fails { sync.Trouble } {
+    assert mail.to.len() + mail.cc.len() + mail.bcc.len() > 0
+    clear_drafts(mail.id)?
+    let draft = make_draft(mail, thread)?
+    try { for f in mail.files { add_file(draft, f)? } } catch {
+        t => {
+            discard(draft)?
+            fail t
+        }
+    }
+    let answer = wire.ask_one(wire.Request {
+        method: .Post, ..asked("${message_path(draft)}/send")
+    })?
+    if answer.is_good() { return .Done }
+    if answer.is_lost || answer.status >= 500 { return .Unclear }
+    discard(draft)?
+    fail trouble(answer)
+}
+
+/// Takes a draft away again. If it stays, the next try finds it by its mark.
+priv fn discard(draft: str) needs { wire.Line } fails { sync.Trouble } {
+    assert !draft.is_empty()
+    let _ = wire.ask_one(wire.Request { method: .Delete, ..asked(message_path(draft)) })?
+}
+
+/// Throws away what an earlier try left behind, or the drafts would have it twice.
+priv fn clear_drafts(name: str) needs { wire.Line } fails { sync.Trouble } {
+    let query = "$$filter=${marked_with(name)}&$$select=id&$$top=$OLD_COUNT_MAX"
+    let old = get<Listing>("/me/mailFolders/drafts/messages?$query")?.value
+    assert old.len() <= OLD_COUNT_MAX
+    for d in old { discard(d.id)? }
+}
+
+/// Only what Outlook itself takes for an answer joins the conversation. Then there is a draft with
+/// text of the other mail and maybe its pictures, which are all replaced by ours.
+priv fn make_draft(
+    mail: mime.Outgoing,
+    thread: str,
+) -> str needs { wire.Line } fails { sync.Trouble } {
+    let whole = draft_of(mail)
+    let post = wire.Request { method: .Post, body: whole.clone(), ..asked("/me/messages") }
+    let .Some(original) = find_original(mail.answers, thread)? else {
+        return read<Named>(wire.ask_one(post)?)?.id
+    }
+    let made = wire.ask_one(wire.Request {
+        method: .Post,
+        body: "{\"message\":{${mark(mail.id)}}}",
+        ..asked("${message_path(original)}/createReply")
+    })?
+    // It was deleted just now.
+    if made.status == 404 { return read<Named>(wire.ask_one(post)?)?.id }
+    let draft = read<Named>(made)?.id
+    try {
+        for f in get<Listing>("${message_path(draft)}/attachments?$$select=id")?.value {
+            let path = "${message_path(draft)}/attachments/${encoded(f.id)}"
+            let gone = wire.ask_one(wire.Request { method: .Delete, ..asked(path) })?
+            if !gone.is_good() && gone.status != 404 { fail trouble(gone) }
+        }
+        let _ = read<Named>(wire.ask_one(wire.Request {
+            method: .Patch, body: whole, ..asked(message_path(draft))
+        })?)?
+    } catch {
+        t => {
+            discard(draft)?
+            fail t
+        }
+    }
+    assert !draft.is_empty()
+    draft
+}
+
+/// The mail that this one answers, best in the same conversation. None when it is no answer.
+priv fn find_original(
+    answers: str,
+    thread: str,
+) -> Option<str> needs { wire.Line } fails { sync.Trouble } {
+    if answers.is_empty() { return .None }
+    let filter = encoded("internetMessageId eq ${literal("<${bare(answers)}>")}")
+    let found = get<Mails>("/me/messages?$$filter=$filter&$$select=id,conversationId")?.value
+    for m in found { if (m.thread ?? "") == thread { return .Some(m.id.clone()) } }
+    if found.is_empty() { .None } else { .Some(found[0].id.clone()) }
+}
+
+priv fn add_file(draft: str, file: mime.File) needs { wire.Line } fails { sync.Trouble } {
+    let is_inside = !file.content_id.is_empty()
+    let named = if is_inside { ",\"contentId\":${std.json.encode(file.content_id)}" } else { "" }
+    let kind = "\"contentType\":${std.json.encode(file.kind)},\"isInline\":$is_inside$named"
+    let about = "\"name\":${std.json.encode(file.name)},$kind"
+    if file.data.len() > FILE_BYTES_MAX { return upload(draft, about, file.data)? }
+    let data = std.enc.base64_str(file.data, .Standard)
+    let type_name = "\"@odata.type\":\"#microsoft.graph.fileAttachment\""
+    let answer = wire.ask_one(wire.Request {
+        method: .Post,
+        body: "{$type_name,$about,\"contentBytes\":\"$data\"}",
+        ..asked("${message_path(draft)}/attachments")
+    })?
+    if !answer.is_good() { fail trouble(answer) }
+}
+
+/// A long file goes in parts, one after the other, to an address that Graph makes for it. Whoever
+/// knows that address may write there, so it gets no pass.
+priv fn upload(
+    draft: str,
+    about: str,
+    data: [u8],
+) needs { wire.Line } fails { sync.Trouble } {
+    assert !data.is_empty()
+    let item = "{\"attachmentType\":\"file\",\"size\":${data.len()},$about}"
+    let session = read<Session>(wire.ask_one(wire.Request {
+        method: .Post,
+        body: "{\"AttachmentItem\":$item}",
+        ..asked("${message_path(draft)}/attachments/createUploadSession")
+    })?)?
+    if !session.url.starts_with("https://") { fail nonsense() }
+    let from: u64 = 0
+    // Ends: each round sends at least one byte, and there are only so many.
+    while from < data.len() {
+        let to = std.num.min(from + PART_BYTES, data.len())
+        let answers = wire.Web.ask([wire.Request {
+            url: session.url.clone(),
+            method: .Put,
+            kind: "application/octet-stream",
+            data: data[from..to].to_vec(),
+            range: "bytes $from-${to - 1}/${data.len()}",
+        }])
+        assert answers.len() == 1
+        if !answers[0].is_good() { fail trouble(answers[0]) }
+        from = to
+    }
+}
+
+priv fn knows_sent(mail_id: str) -> bool needs { wire.Line } fails { sync.Trouble } {
+    let query = "$$filter=${marked_with(mail_id)}&$$select=id&$$top=1"
+    !get<Listing>("/me/mailFolders/sentitems/messages?$query")?.value.is_empty()
+}
+
+/// The bytes of a file that came with a mail. A mail inside a mail has only its text.
+priv fn read_file(
+    mail: str,
+    file: str,
+    size: u64,
+) -> Vec<u8> needs { wire.Line } fails { sync.Trouble } {
+    assert !file.is_empty()
+    let path = "${message_path(mail)}/attachments/${encoded(file)}"
+    // It comes as letters, which are a third more.
+    let answer = wire.ask_one(wire.Request { size: size / 3 * 4, ..asked(path) })?
+    if answer.status == 404 {
+        fail sync.Trouble.Refused { why: "it is no longer in its mail" }
+    }
+    let raw = read<RawFile>(answer)?
+    if (raw.type_name ?? "").ends_with("itemAttachment") {
+        let whole = wire.ask_one(wire.Request { size, ..asked("$path/$$value") })?
+        if !whole.is_good() { fail trouble(whole) }
+        return std.bytes.of_str(whole.body)
+    }
+    let data = (raw.data ?? "").replace("=", "")
+    try { std.enc.base64_decode_vec(std.bytes.of_str(data), .StandardNoPad)? } catch {
+        std.Malformed { .. } => fail nonsense()
+    }
+}

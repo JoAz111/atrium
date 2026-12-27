@@ -1,18 +1,7 @@
-/// The sign-in at Google: OAuth 2.0 with PKCE, so the app has no secret of its own. See
-/// https://developers.google.com/identity/protocols/oauth2/native-app.
+/// The sign-in, from the page of the service to a pass, and how a pass is renewed after that.
 namespace app.live
 
-priv const AUTHORIZE: str = "https://accounts.google.com/o/oauth2/v2/auth"
-priv const TOKENS: str = "https://oauth2.googleapis.com/token"
-/// To read, sort and send mail, and to know whose it is.
-/// The mail, the calendars with their events, and who it is.
-priv const SCOPES: Vec<str> = [
-    "https://www.googleapis.com/auth/gmail.modify",
-    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-    "https://www.googleapis.com/auth/calendar.events",
-    "openid", "email", "profile",
-]
-priv const CLIENT_END: str = ".apps.googleusercontent.com"
+priv const FORM: str = "application/x-www-form-urlencoded"
 /// A pass is not used in its last minute, as it could end on the way.
 priv const MARGIN_MS: u64 = 60_000
 
@@ -25,20 +14,40 @@ pub struct Grant {
     pub refresh: str
 }
 
+/// The number of the app tells whose it is. Nothing else was ever let in.
+pub fn Grant.service(g: Grant) -> core.state.Service {
+    core.state.service_of(g.client) ?? .Google
+}
+
+/// What the database calls the account. The same address can have a mailbox at both services.
+pub fn Grant.account(g: Grant) -> str {
+    assert !g.address.is_empty()
+    match g.service() { .Google => g.address.clone(), .Microsoft => "microsoft:${g.address}" }
+}
+
 /// One try. `verifier` proves later that whoever asked is the one who came back.
 @derive(Eq)
-pub struct Try { pub client: str, pub verifier: str, priv state: str }
+pub struct Try {
+    pub client: str
+    pub verifier: str
+    pub service: core.state.Service
+    priv state: str
+}
 
-pub fn Try.start(client: str) -> Try needs { std.sys.Random } fails { std.os.Errno } {
-    assert core.state.is_client(client)
+/// None when `client` belongs to no service that we know.
+pub fn Try.start(
+    client: str,
+) -> Option<Try> needs { std.sys.Random } fails { std.os.Errno } {
+    let .Some(service) = core.state.service_of(client) else { return .None }
     let t = Try {
         client: client.clone(),
         verifier: std.enc.base64_str(std.sys.Random.bytes(48)?, .UrlNoPad),
+        service,
         state: std.enc.base64_str(std.sys.Random.bytes(24)?, .UrlNoPad),
     }
     assert t.verifier.len() >= 43
     assert t.verifier != t.state
-    t
+    .Some(t)
 }
 
 /// `a=1&b=2`, for an address or a form.
@@ -55,36 +64,29 @@ priv fn fields(all: [(str, str)]) -> str {
     out
 }
 
-/// Google leads back to an address with this in front, which only this app listens to.
-pub fn Try.scheme(t: Try) -> str {
-    assert t.client.ends_with(CLIENT_END)
-    "com.googleusercontent.apps.${t.client[0..t.client.len() - CLIENT_END.len()]}"
-}
-
-priv fn Try.way_back(t: Try) -> str { "${t.scheme()}:/oauth2redirect" }
+pub fn Try.scheme(t: Try) -> str { scheme_of(t.service, t.client) }
 
 /// The page where the owner of the mail says yes.
 pub fn Try.page(t: Try) -> str {
-    let query = fields([
+    let door = door(t.service)
+    let all = [
         ("client_id", t.client.clone()),
         ("response_type", "code"),
-        ("redirect_uri", t.way_back()),
-        ("scope", std.text.join(SCOPES, " ")),
+        ("redirect_uri", way_back(t.service, t.client)),
+        ("scope", std.text.join(door.scopes, " ")),
         ("state", t.state.clone()),
         ("code_challenge_method", "S256"),
         ("code_challenge", std.enc.base64_str(std.crypto.sha256(t.verifier), .UrlNoPad)),
-        ("access_type", "offline"),
-        // Without it, Google gives no lasting key to someone who said yes before.
-        ("prompt", "consent"),
-    ])
+    ]
+    let query = "${fields(all)}&${fields(door.more)}"
     assert !query.contains(t.verifier)
-    "$AUTHORIZE?$query"
+    "${door.page}?$query"
 }
 
-/// The code in the address that Google led back to. Nothing when it said no, or is not ours.
+/// The code in the address that we were led back to. None when it says no, or is not ours.
 pub fn Try.code(t: Try, address: str) -> Option<str> {
     let halves = std.text.splitn(address, "?", 2)
-    if halves.len() != 2 || halves[0] != t.way_back() { return .None }
+    if halves.len() != 2 || halves[0] != way_back(t.service, t.client) { return .None }
     let query = halves[1].split("#")[0].clone()
     let state = (try std.url.query_param(query, "state")).ok() ?? ""
     if !std.crypto.ct_eq(state, t.state) { return .None }
@@ -106,20 +108,25 @@ priv struct Tokens {
     error: str = ""
 }
 
-/// Who signed in, as Google wrote it into the answer.
-@derive(std.Json) priv struct Claims { email: str = "", name: str = "" }
-
-priv fn ask_tokens(form: str) -> Tokens needs { wire.Web } fails { sync.Trouble } {
+priv fn ask_tokens(
+    service: core.state.Service,
+    form: str,
+) -> Tokens needs { wire.Web } fails { sync.Trouble } {
     assert !form.is_empty()
-    let sent = wire.Request { url: TOKENS, method: .Post, body: form.clone() }
+    let url = door(service).tokens
+    let sent = wire.Request { url, method: .Post, body: form.clone(), kind: FORM }
     let answer = wire.Web.ask([sent])[0].clone()
     if answer.status == 0 || answer.status >= 500 { fail sync.Trouble.Unreachable }
+    let name = service.shown()
     let tokens = try { std.json.decode<Tokens>(answer.body)? } catch {
-        std.json.Bad { .. } => fail sync.Trouble.Refused { why: "Google's answer makes no sense" }
+        std.json.Bad { .. } => {
+            fail sync.Trouble.Refused { why: "The answer of $name makes no sense" }
+        }
     }
     if answer.status == 200 && !tokens.pass.is_empty() { return tokens }
-    if tokens.error == "invalid_grant" { fail sync.Trouble.SignIn }
-    fail sync.Trouble.Refused { why: "Google said ${tokens.error}" }
+    let is_over = tokens.error == "invalid_grant" || tokens.error == "interaction_required"
+    if is_over { fail sync.Trouble.SignIn }
+    fail sync.Trouble.Refused { why: "$name said ${tokens.error}" }
 }
 
 /// Turns the code into a key that lasts.
@@ -129,50 +136,44 @@ pub fn exchange(
     now_ms: u64,
 ) -> (Grant, Pass) needs { wire.Web } fails { sync.Trouble } {
     assert !code.is_empty()
-    let tokens = ask_tokens(fields([
+    let name = t.service.shown()
+    let tokens = ask_tokens(t.service, fields([
         ("client_id", t.client.clone()),
         ("code", code.clone()),
         ("code_verifier", t.verifier.clone()),
         ("grant_type", "authorization_code"),
-        ("redirect_uri", t.way_back()),
+        ("redirect_uri", way_back(t.service, t.client)),
     ]))?
-    if !tokens.scope.contains("gmail.modify") {
-        fail sync.Trouble.Refused { why: "Google was not allowed to hand over the mail" }
+    if !std.text.ascii_lower_str(tokens.scope).contains(door(t.service).needed) {
+        fail sync.Trouble.Refused { why: "$name was not allowed to hand over the mail" }
     }
-    let who = claims(tokens.id)
-    if tokens.refresh.is_empty() || !who.email.contains("@") {
-        fail sync.Trouble.Refused { why: "Google left out who signed in" }
+    if tokens.refresh.is_empty() {
+        fail sync.Trouble.Refused { why: "$name gave no key that lasts" }
     }
+    let who = person_of(t.service, tokens)?
     let grant = Grant {
         client: t.client.clone(),
-        name: if who.name.is_empty() { who.email.clone() } else { who.name.clone() },
-        address: std.text.ascii_lower_str(who.email),
+        name: who.name.clone(),
+        address: who.address.clone(),
         refresh: tokens.refresh.clone(),
     }
-    assert !grant.address.is_empty()
+    assert grant.service() == t.service
     (grant, Pass { text: tokens.pass.clone(), until_ms: now_ms + tokens.seconds * 1_000 })
 }
 
-/// It came straight from Google over an encrypted line, so its signature has nothing to add.
-priv fn claims(id: str) -> Claims {
-    let parts = id.split(".")
-    if parts.len() != 3 { return Claims {} }
-    try {
-        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(parts[1]), .UrlNoPad)?
-        std.json.decode<Claims>(std.text.from_utf8_lossy(bytes))?
-    } catch {
-        std.Malformed { .. } => Claims {}
-        std.json.Bad { .. } => Claims {}
-    }
-}
-
-/// What Google wants to see with each request, and until when. Never printed, never stored.
+/// What the service wants to see with each request, and until when. Never printed, never stored.
 @derive(Eq) pub struct Pass { pub text: str = "", pub until_ms: u64 = 0 }
 
 /// What the threads know of the sign-in.
-@derive(Eq) pub struct Book { pub grant: Option<Grant> = .None, pub pass: Pass = Pass {} }
+@derive(Eq)
+pub struct Book {
+    pub grant: Option<Grant> = .None
+    pub pass: Pass = Pass {}
+    /// Whether the vault still has an older key. Microsoft gives another one with every pass.
+    pub is_newer: bool = false
+}
 
-pub layer wire.Keys.Google(book: Mutex<Book>): wire.Keys needs { wire.Web, std.sys.Clock } {
+pub layer wire.Keys.Signed(book: Mutex<Book>): wire.Keys needs { wire.Web, std.sys.Clock } {
     fn pass() -> str fails { sync.Trouble } {
         let now = now_ms()
         let known = book.with { mut b => b.clone() }
@@ -180,21 +181,39 @@ pub layer wire.Keys.Google(book: Mutex<Book>): wire.Keys needs { wire.Web, std.s
         if !known.pass.text.is_empty() && now + MARGIN_MS < known.pass.until_ms {
             return known.pass.text.clone()
         }
-        let tokens = ask_tokens(fields([
+        let tokens = ask_tokens(grant.service(), fields([
             ("client_id", grant.client.clone()),
             ("grant_type", "refresh_token"),
             ("refresh_token", grant.refresh.clone()),
         ]))?
         let next = Pass { text: tokens.pass.clone(), until_ms: now + tokens.seconds * 1_000 }
+        let is_new_key = !tokens.refresh.is_empty() && tokens.refresh != grant.refresh
         book.with { mut b =>
             // Somebody else may have signed in meanwhile.
-            if b.grant == .Some(grant) { b.pass = next.clone() }
+            if b.grant == .Some(grant.clone()) {
+                b.pass = next.clone()
+                if is_new_key {
+                    b.grant = .Some(Grant { refresh: tokens.refresh.clone(), ..grant.clone() })
+                    b.is_newer = true
+                }
+            }
         }
         tokens.pass.clone()
     }
     fn spoil(pass: str) {
         book.with { mut b => if b.pass.text == pass { b.pass = Pass {} } }
     }
+}
+
+/// Keeps the latest key, as an old one stops working some day.
+priv fn keep_key(ways: Ways) needs { app.platform.Vault } {
+    let newer = ways.book.with { mut b =>
+        if std.mem.replace(mut b.is_newer, false) { b.grant.clone() } else { Option<Grant>.None }
+    }
+    let .Some(grant) = newer else { return }
+    let is_kept = app.platform.Vault.save(std.json.encode(grant))
+    // The next one gets another chance, and until then the old key still works.
+    assert is_kept || !grant.refresh.is_empty()
 }
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }

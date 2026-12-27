@@ -1,0 +1,48 @@
+/// A mail within another one. Many mails are whole pages, and a page cannot stand in a quote.
+namespace reader
+
+/// What stands in the body of a page, with its styles. The body itself becomes a `div`, since its
+/// colors and fonts count for all that is in it.
+pub fn inner(html: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    let open_count: u64 = 0
+    let is_title = false
+    // Ends: `scan` always moves ahead, up to the end of the mail.
+    while at < html.len() {
+        let step = scan(html, at)
+        let piece = html[at..step.next].clone()
+        at = step.next
+        if is_title {
+            // Whatever looks like a tag in there is none.
+            is_title = !(step.token is .Close { name } && name == "title")
+            continue
+        }
+        match step.token {
+            .Open { name, from, to } => match name {
+                "html" | "head" | "meta" | "base" => {}
+                "title" => is_title = true
+                "body" => {
+                    open_count += 1
+                    out.push("<div${html[from..to]}>")
+                }
+                _ => out.push(piece)
+            }
+            .Close { name } => match name {
+                "html" | "head" | "title" => {}
+                "body" => if open_count > 0 {
+                    open_count -= 1
+                    out.push("</div>")
+                }
+                _ => out.push(piece)
+            }
+            .Text { .. } => out.push(piece)
+            // A comment can hold what only one program shows. The kind of the page is no comment.
+            .Nothing => if piece.starts_with("<!--") { out.push(piece) }
+        }
+    }
+    for _ in 0..open_count { out.push("</div>") }
+    assert open_count == 0 || out.ends_with("</div>")
+    assert out.len() <= html.len() + 6 * (open_count + 1)
+    out.trim().clone()
+}

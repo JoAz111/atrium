@@ -1,0 +1,74 @@
+account
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+press cmd+2
+wait Standup
+click New event
+type Lunch with Maya
+click Add guests by email
+type maya@example
+press cmd+enter
+look
+type .com
+click Add video meeting
+lose
+press cmd+enter
+wait Lunch with Maya
+click Lunch with Maya
+wait Join meeting
+asked
+click Edit event
+click 30m
+press cmd+enter
+wait Lunch with…
+click Lunch with…
+wait Sun, 20 Dec · 13:00 – 13:30
+press escape
+asked
+click Kickoff
+wait Going?
+click Yes
+wait Yes
+press escape
+asked
+click 2 Standup
+wait Edit event
+click Edit event
+click 10:00
+click 11
+press cmd+enter
+click This and following
+wait 9:00 – 11:00
+rest
+look
+asked
+click 3 Standup
+wait Delete
+click Delete
+click This event
+rest
+offline
+press cmd+r
+wait Microsoft cannot be reached. Trying again…
+click 1 Standup
+wait Edit event
+click Edit event
+click Standup
+type s
+press cmd+enter
+click All events
+wait Standups
+look
+online
+rest
+asked
+restart
+wait Lunch on Friday
+press cmd+2
+wait Standups
+rest
+look
+asked

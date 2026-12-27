@@ -35,6 +35,8 @@ priv struct TargetRow {
     zone: str
 }
 
+@derive(sql.Row) priv struct AboutRow { id: u64, target: str }
+
 /// Returns false when the event is gone, or when too much is waiting.
 pub fn add_wish(
     event: u64,
@@ -177,6 +179,33 @@ pub fn settle_event(
         AND remote = ${e.remote}".query_opt<HeldEvent>()?
     if held is .Some(h) && h.version > e.version { return }
     let _ = write_event(calendar, e)?
+}
+
+/// The server has another name for an event than we do. Whatever else waits for it is meant for the
+/// same one.
+pub fn rename_event(
+    calendar: u64,
+    from: str,
+    to: str,
+) needs { sql.Db } fails { sql.Error } {
+    assert calendar > 0
+    assert !to.is_empty()
+    if from == to { return }
+    // A calendar that was read meanwhile has it already.
+    let renamed = sql"UPDATE OR IGNORE events SET remote = $to
+        WHERE calendar = $calendar AND remote = $from".exec()?
+    assert renamed <= 1
+    forget_event(calendar, from)?
+    let rows = sql"SELECT id, target FROM wishes WHERE calendar = $calendar"
+        .query_as<AboutRow>()?
+    for row in rows {
+        let .Some(old) = (try std.json.decode<sync.EventTarget>(row.target)).ok() else {
+            fail sql.Error.Decode
+        }
+        if old.remote != from { continue }
+        let about = std.json.encode(sync.EventTarget { remote: to.clone(), ..old })
+        let _ = sql"UPDATE wishes SET target = $about WHERE id = ${row.id}".exec()?
+    }
 }
 
 pub fn forget_event(calendar: u64, remote: str) needs { sql.Db } fails { sql.Error } {

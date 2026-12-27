@@ -1,0 +1,58 @@
+account
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+parcel The plan
+wait The plan
+click The plan
+wait plan.pdf
+look
+pictures
+click Open plan.pdf
+files
+click Save plan.pdf
+files
+click Save plan.pdf
+files
+click Save _.._fdp.exe
+files
+offline
+press escape
+press enter
+click Open plan.pdf
+files
+restart
+wait The plan
+press enter
+wait plan.pdf
+pictures
+online
+press f
+wait Write your message…
+look
+choose notes.txt my own notes
+click Attach files
+wait notes.txt
+click Remove _.._fdp.exe
+look
+click Name or address
+type maya@example.com
+press enter
+click Send
+wait Undo
+server Fwd: The plan: SENT
+sent
+press r
+wait Show quoted message
+type On it
+click Send
+server Re: The plan: SENT
+sent
+files
+click Ada Example
+wait Sign out
+click Sign out
+wait Add an account
+files

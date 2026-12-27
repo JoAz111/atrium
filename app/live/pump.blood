@@ -5,7 +5,7 @@ namespace app.live
 /// Something that cannot wait for the next step.
 pub enum Nudge {
     /// Somebody signed in, or still is after a start.
-    Start { address: str }
+    Start { grant: Grant }
     Stop
     /// The text of this conversation is not here yet.
     Open { thread: u64 }
@@ -20,7 +20,7 @@ pub enum Nudge {
 }
 
 /// What comes after serving one account.
-priv enum After { Idle, Start { address: str }, Quit }
+priv enum After { Idle, Start { grant: Grant }, Quit }
 
 priv const REST_MS_MAX: u64 = 30_000
 /// After the database failed, such as on a full disk.
@@ -31,15 +31,20 @@ priv const NUDGES_COUNT_MAX: u64 = 1_024
 pub fn pump(
     nudges: std.sync.Channel<Nudge>,
     orders: std.sync.Channel<Order>,
-) needs { sync.Endpoint, sql.Db, std.sys.Clock } {
+) needs { wire.Line, sql.Db, std.sys.Clock } {
     let after = After.Idle
     // Ends: when the window closes the channel.
     loop {
         after = match after {
             .Quit => return
-            .Start { address } => serve(address, nudges, orders)
+            .Start { grant } => match grant.service() {
+                .Google => provide { sync.Endpoint.Google } { serve(grant, nudges, orders) }
+                .Microsoft => provide { sync.Endpoint.Microsoft } {
+                    serve(grant, nudges, orders)
+                }
+            }
             .Idle => match (try nudges.recv()).ok() {
-                .Some(.Start { address }) => After.Start { address }
+                .Some(.Start { grant }) => After.Start { grant }
                 .Some(_) => After.Idle
                 .None => return
             }
@@ -47,13 +52,13 @@ pub fn pump(
     }
 }
 
-/// Keeps the mail of `address` up to date until something else is to be done.
+/// Keeps the mail of an account up to date until something else is to be done.
 priv fn serve(
-    address: str,
+    grant: Grant,
     nudges: std.sync.Channel<Nudge>,
     orders: std.sync.Channel<Order>,
 ) -> After needs { sync.Endpoint, sql.Db, std.sys.Clock } {
-    let engine = try { sync.Engine.start(address, now_ms())? } catch {
+    let engine = try { sync.Engine.start(grant.account(), now_ms())? } catch {
         e => {
             let _ = orders.send(.Broken { why: "$e" })
             return .Idle
@@ -64,7 +69,7 @@ priv fn serve(
     loop {
         for _ in 0..NUDGES_COUNT_MAX {
             match nudges.recv_timeout(rest_ms * 1_000_000) {
-                .Ok(.Start { address: next }) => return .Start { address: next }
+                .Ok(.Start { grant: next }) => return .Start { grant: next }
                 .Ok(.Stop) => return .Idle
                 .Ok(.Open { thread }) => engine.open(thread)
                 .Ok(.File { file }) => engine.fetch(file)

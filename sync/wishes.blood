@@ -29,8 +29,9 @@ pub enum Wish {
 pub enum Kept {
     /// How the server has the event now.
     Event(RemoteEvent)
-    /// It was about a series. Each time is an event of its own, which the calendar names.
-    Series
+    /// It was about a series, which the server calls so. Each time is an event of its own, and
+    /// the calendar names those.
+    Series { remote: str }
     /// It is no longer there, or never was.
     Gone
 }
@@ -136,9 +137,17 @@ priv fn keep(
     let kept = Endpoint.keep(w.calendar_remote, w.name, w.target, w.wish)?
     sql.tx_write { tx => provide { sql.InTx(tx.id()) } {
         match kept {
-            .Event(event) => sync.store.settle_event(w.calendar, event)?
+            .Event(event) => {
+                sync.store.rename_event(w.calendar, w.target.remote, event.remote)?
+                sync.store.settle_event(w.calendar, event)?
+            }
             .Gone => sync.store.forget_event(w.calendar, w.target.remote)?
-            .Series => sync.store.settle_series(w)?
+            .Series { remote } => {
+                if w.wish is .Create { .. } {
+                    sync.store.rename_event(w.calendar, w.name, remote)?
+                }
+                sync.store.settle_series(w)?
+            }
         }
         sync.store.end_wish(w.id)?
     } }?

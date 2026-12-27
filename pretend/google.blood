@@ -1,4 +1,5 @@
-/// Google as a server: it takes the requests that Atrium sends, and answers in the JSON of its
+/// A mail service as a server. Here it speaks as Google does, and in `microsoft.blood` as Graph: it
+/// takes the requests that Atrium sends, and answers in the JSON of its
 /// documentation. [[World]] knows more about bad days, and this one about what is on the wire.
 namespace pretend
 
@@ -19,6 +20,11 @@ pub struct Note {
     pub answers: str = ""
     pub files: Vec<mime.File> = []
     history: u64 = 0
+    /// What Atrium wrote into a draft to know it again.
+    mark: str = ""
+    /// When it came, and when it was moved last.
+    first: u64 = 0
+    moved: u64 = 0
 }
 
 /// `code` is what a sign-in ends with, until it was used.
@@ -31,6 +37,8 @@ pub struct Server {
     asked: Vec<str> = []
     /// The names of new events, in order.
     named: Vec<str> = []
+    /// The names of new events, and what Microsoft calls them.
+    given: Vec<(str, str)> = []
     pub is_offline: bool = false
     /// Whether the sign-in ended on the side of Google.
     pub is_revoked: bool = false
@@ -64,7 +72,7 @@ pub fn Server.deliver(mut g: Server, move note: Note) {
     assert !note.id.is_empty()
     g.history += 1
     g.changed.push((g.history, note.id.clone()))
-    g.notes.push(Note { history: g.history, ..note })
+    g.notes.push(Note { history: g.history, first: g.history, ..note })
     assert g.history > 1_000
 }
 
@@ -94,8 +102,11 @@ priv fn fine(body: str) -> wire.Answer { wire.Answer { status: 200, body: body.c
 pub fn Server.answer(mut g: Server, r: wire.Request) -> wire.Answer {
     g.requests_count += 1
     if g.is_offline { return wire.Answer {} }
-    if r.url == "https://oauth2.googleapis.com/token" { return g.tokens(r.body) }
+    let is_sign_in = r.url == "https://oauth2.googleapis.com/token" || r.url == MICROSOFT_TOKENS
+    if is_sign_in { return g.tokens(r.body) }
+    if r.url.starts_with(UPLOADS) { return g.take_part(r) }
     if g.is_revoked || r.pass != "pass${g.pass}" { return failure(401, "authError") }
+    if r.url.starts_with("$GRAPH/") { return g.graph(r) }
     if r.url.starts_with(SENDING) { return g.send(r) }
     if r.url.starts_with(CALENDAR_API) { return calendar_answer(mut g, r) }
     if !r.url.starts_with(API) { return failure(404, "notFound") }
@@ -145,8 +156,9 @@ priv fn Server.tokens(mut g: Server, form: str) -> wire.Answer {
     let id = "e30.${std.enc.base64_str(claims, .UrlNoPad)}.c2ln"
     let rest = if is_first { ",\"refresh_token\":\"lasting\",\"id_token\":\"$id\"" } else { "" }
     assert g.pass > 0
+    let scope = "openid https://www.googleapis.com/auth/gmail.modify Mail.ReadWrite Mail.Send"
     fine("{\"access_token\":\"pass${g.pass}\",\"expires_in\":3599,\"token_type\":\"Bearer\",
-        \"scope\":\"openid https://www.googleapis.com/auth/gmail.modify\"$rest}")
+        \"scope\":\"$scope\"$rest}")
 }
 
 /// The newest first, a few at a time. The token of a page is where it starts.
@@ -231,6 +243,9 @@ priv fn Server.modify(mut g: Server, body: str) -> wire.Answer {
     wire.Answer { status: 204 }
 }
 
+/// Whether a calendar is being read from its start.
+priv fn is_first(url: str) -> bool { url.contains("timeMin") || url.contains("startDateTime") }
+
 /// How often to look whether an answer may arrive, and how often at most.
 priv const HOLD_MS: i64 = 5
 priv const HOLD_COUNT_MAX: u64 = 4_000
@@ -238,8 +253,9 @@ priv const HOLD_COUNT_MAX: u64 = 4_000
 pub layer wire.Web.Pretended(server: Mutex<Server>): wire.Web needs { std.sys.Clock } {
     fn ask(requests: Vec<wire.Request>) -> Vec<wire.Answer> {
         let answers = server.with { mut g => [g.answer(r) for r in requests] }
-        let is_end = requests.any({ r => r.url.contains("timeMin") })
-            && answers.any({ a => a.body.contains("nextSyncToken") })
+        let is_end = requests.any({ r => is_first(r.url) }) && answers.any({ a =>
+            a.body.contains("nextSyncToken") || a.body.contains("@odata.deltaLink")
+        })
         for _ in 0..HOLD_COUNT_MAX {
             let waits = server.with { mut g =>
                 g.keeps_waiting = g.is_held && is_end

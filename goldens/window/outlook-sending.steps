@@ -1,0 +1,61 @@
+account
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Rent
+press c
+wait New message
+type maya
+wait maya@example.com
+look
+press enter
+type nobody
+press cmd+enter
+look
+click Discard draft
+press c
+wait New message
+type maya
+wait maya@example.com
+press enter
+press tab
+press tab
+type Shall we say noon?
+press cmd+enter
+look
+press escape
+press shift+tab
+type Lunch
+press escape
+press c
+wait New message
+look
+press cmd+enter
+wait Message queued
+server Lunch: SENT
+sent
+click Rent
+wait Please pay by the first.
+press r
+wait Show quoted message
+type Done.
+offline
+press cmd+enter
+restart
+wait Rent
+online
+server Re: Rent: SENT
+sent
+wait Jonah, me
+click Rent
+wait Done.
+look
+lose
+press enter
+wait Show quoted message
+type Twice?
+press cmd+enter
+restart
+wait Jonah, me
+sent

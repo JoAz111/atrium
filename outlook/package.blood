@@ -1,0 +1,15 @@
+/// Outlook as a `sync.Endpoint`, through Microsoft Graph: turns its questions into requests, and
+/// the answers into mail and events. It holds no state, and reaches the network only through
+/// `wire`.
+Package {
+    name: "outlook"
+    version: "0.0.1"
+    caps: [.Clock]
+    deps: [
+        Dep { name: "core", caps: [] }
+        Dep { name: "mime", caps: [] }
+        Dep { name: "reader", caps: [] }
+        Dep { name: "sync", caps: [.Clock] }
+        Dep { name: "wire", caps: [.Clock] }
+    ]
+}

@@ -1,0 +1,14 @@
+/// What the next paste gives, as a service, so that no scenario writes over what somebody copied.
+namespace app.platform
+
+pub service Clipboard {
+    /// Returns whether `text` is there now.
+    fn copy(window: u64, text: str) -> bool
+}
+
+pub layer Clipboard.System: Clipboard needs { ui.WindowHost } {
+    fn copy(window: u64, text: str) -> bool {
+        assert !text.is_empty()
+        window != 0 && ui.WindowHost.clipboard_write(window, std.bytes.of_str(text)) == 1
+    }
+}

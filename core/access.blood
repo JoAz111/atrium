@@ -1,12 +1,40 @@
 /// Coming in and going out.
 namespace core.state
 
+/// Who has the mail. Everyone brings an app of their own there, and its number tells who it is.
+@derive(Copy, Eq, Show)
+pub enum Service { Google, Microsoft }
+
 /// The end of every number that Google gives to an app.
 priv const CLIENT_END: str = ".apps.googleusercontent.com"
 priv const CLIENT_BYTES_MAX: u64 = 255
+/// Microsoft's are like `1b4e28ba-2fa1-11d2-883f-0016d3cca427`.
+priv const PARTS_BYTES: [u64; 5] = [8, 4, 4, 4, 12]
 
-/// Whether this can be the number of an app at Google.
-pub fn is_client(text: str) -> bool {
+/// As people call it.
+pub fn Service.shown(service: Service) -> str {
+    match service { .Google => "Google", .Microsoft => "Microsoft" }
+}
+
+/// Whose number of an app this can be, if anybody's.
+pub fn service_of(client: str) -> Option<Service> {
+    if is_google(client) { return .Some(.Google) }
+    let parts = client.split("-")
+    if parts.len() != PARTS_BYTES.len() { return .None }
+    for i in 0..parts.len() {
+        if parts[i].len() != PARTS_BYTES[i] { return .None }
+        for at in 0..parts[i].len() {
+            let b = parts[i].byte(at)
+            let is_letter = (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+            if !is_letter && !(b >= '0' && b <= '9') { return .None }
+        }
+    }
+    // What was checked piece by piece is as long as every such number.
+    assert client.len() == 36
+    .Some(.Microsoft)
+}
+
+priv fn is_google(text: str) -> bool {
     if text.len() <= CLIENT_END.len() || text.len() > CLIENT_BYTES_MAX { return false }
     if !text.ends_with(CLIENT_END) { return false }
     for i in 0..text.len() {
@@ -21,21 +49,42 @@ pub fn is_client(text: str) -> bool {
 
 priv fn sign_in(mut s: State) {
     if !(s.access is .SignedOut) { return }
-    if !is_client(s.client) {
-        s.status = "That is no client ID. It ends in $CLIENT_END"
+    if service_of(s.client) != .Some(s.service) {
+        s.status = match s.service {
+            .Google => "That is no client ID. It ends in $CLIENT_END"
+            .Microsoft => "That is no application ID. It has 32 letters and digits, and 4 dashes"
+        }
         return
     }
     s.status = ""
     s.access = .SigningIn
+    assert !s.client.is_empty()
     send(mut s, .SignIn { client: s.client.clone() })
     assert s.access is .SigningIn
+}
+
+/// Another service, with the number that was typed for it before.
+priv fn choose_service(mut s: State, service: Service) {
+    if !(s.access is .SignedOut) || s.service == service { return }
+    let client = s.other_client.clone()
+    s.other_client = s.client.clone()
+    s.client = client
+    s.service = service
+    s.has_copied = false
+    s.status = ""
+    assert s.service == service
+    assert s.status.is_empty()
+    assert !s.has_copied
 }
 
 /// Nothing of the last account stays.
 priv fn sign_out(mut s: State, client: str, why: str) {
     s.access = .SignedOut
     s.is_opening = false
-    if !client.is_empty() { s.client = client.clone() }
+    if service_of(client) is .Some(service) {
+        choose_service(mut s, service)
+        s.client = client.clone()
+    }
     s.status = why.clone()
     s.owner = Owner {}
     s.is_leaving = false

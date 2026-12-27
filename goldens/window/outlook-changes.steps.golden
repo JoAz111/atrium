@@ -1,0 +1,169 @@
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+press cmd+2
+wait Standup
+click New event
+type Lunch with Maya
+click Add guests by email
+type maya@example
+press cmd+enter
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Full moon | Office closed
+    7:00
+    8:00
+    Lunch with Maya | close
+    clock | Sun, 20 Dec | 13:00 | – | 14:00 | Sun, 20 Dec
+    9:00
+    Standup | repeat | Standup | repeat | Standup | repeat
+    9:00 – 10:00 | All day | 9:00 – 10:00 | 15m | 9:00 – 10:00 | 30m | 1h | 2h
+    repeat | Never | Daily | Weekly | Monthly | Yearly
+    10:00
+    people | maya@example
+    11:00 | video_camera | Add video meeting
+    map_pin | Location
+    notes | Notes
+    12:00
+    calendar | Ada Example · ada@example.com
+    13:00
+    “maya@example” is not an email… | Kickoff | Cancel | video_camera | Create and invite
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+type .com
+click Add video meeting
+lose
+press cmd+enter
+wait Lunch with Maya
+click Lunch with Maya
+wait Join meeting
+asked
+    Method.Post {"subject":"Lunch with Maya","location":{"displayName":""},"body":{"contentType":"html","content":""},"isAllDay":false,"start":{"dateTime":"2026-12-20T13:00:00","timeZone":"Europe/London"},"end":{"dateTime":"2026-12-20T14:00:00","timeZone":"Europe/London"},"attendees":[{"type":"required","emailAddress":{"address":"maya@example.com"}}],"isOnlineMeeting":true,"transactionId":"name1","singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name1"}]}
+    Method.Post {"subject":"Lunch with Maya","location":{"displayName":""},"body":{"contentType":"html","content":""},"isAllDay":false,"start":{"dateTime":"2026-12-20T13:00:00","timeZone":"Europe/London"},"end":{"dateTime":"2026-12-20T14:00:00","timeZone":"Europe/London"},"attendees":[{"type":"required","emailAddress":{"address":"maya@example.com"}}],"isOnlineMeeting":true,"transactionId":"name1","singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name1"}]}
+click Edit event
+click 30m
+press cmd+enter
+wait Lunch with…
+click Lunch with…
+wait Sun, 20 Dec · 13:00 – 13:30
+press escape
+asked
+    Method.Patch event1 {"isAllDay":false,"start":{"dateTime":"2026-12-20T13:00:00","timeZone":"Europe/London"},"end":{"dateTime":"2026-12-20T13:30:00","timeZone":"Europe/London"}}
+click Kickoff
+wait Going?
+click Yes
+wait Yes
+press escape
+asked
+    Method.Post kickoff accept {"sendResponse":true}
+click 2 Standup
+wait Edit event
+click Edit event
+click 10:00
+click 11
+press cmd+enter
+click This and following
+wait 9:00 – 11:00
+rest
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Full moon | Office closed
+    7:00
+    8:00
+    9:00
+    Standup | repeat | Standup | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 11:00 | 9:00 – 11:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Lunch with… | Kickoff | video_camera
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+asked
+    Method.Post {"isAllDay":false,"start":{"dateTime":"2026-12-22T09:00:00","timeZone":"Europe/London"},"end":{"dateTime":"2026-12-22T11:00:00","timeZone":"Europe/London"},"recurrence":{"pattern":{"type":"weekly","interval":1,"month":0,"dayOfMonth":0,"daysOfWeek":["monday","tuesday","wednesday"],"firstDayOfWeek":"sunday","index":"first"},"range":{"type":"numbered","startDate":"2026-12-22","recurrenceTimeZone":"Europe/London","numberOfOccurrences":2}},"subject":"Standup","location":{"displayName":""},"body":{"contentType":"html","content":"<html><body></body></html>"},"isReminderOn":true,"reminderMinutesBeforeStart":10,"transactionId":"name2","singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name2"}]}
+    Method.Patch standup if W/"1012" {"recurrence":{"pattern":{"type":"weekly","interval":1,"month":0,"dayOfMonth":0,"daysOfWeek":["monday","tuesday","wednesday"],"firstDayOfWeek":"sunday","index":"first"},"range":{"type":"endDate","startDate":"2026-12-21","endDate":"2026-12-21","recurrenceTimeZone":"Europe/London","numberOfOccurrences":0}},"singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name2"}]}
+click 3 Standup
+wait Delete
+click Delete
+click This event
+rest
+offline
+press cmd+r
+wait Microsoft cannot be reached. Trying again…
+click 1 Standup
+wait Edit event
+click Edit event
+click Standup
+type s
+press cmd+enter
+click All events
+wait Standups
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Microsoft cannot be reached. Trying again…
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Full moon | Office closed
+    7:00
+    8:00
+    9:00
+    Standups | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 11:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Lunch with… | Kickoff | video_camera
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+online
+rest
+asked
+    Method.Delete event2_20261223T090000Z 
+restart
+wait Lunch on Friday
+press cmd+2
+wait Standups
+rest
+look
+    selected: Lunch on Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Full moon | Office closed
+    7:00
+    8:00
+    9:00
+    Standups | repeat | Standup | repeat
+    9:00 – 10:00 | 9:00 – 11:00
+    10:00
+    11:00
+    12:00
+    13:00
+    Lunch with… | Kickoff | video_camera
+    13:00 – 14:00
+    14:00
+    15:00
+    Team review
+    15:00 – 16:00
+    16:00
+asked
+    Method.Patch standup if W/"1026" {"subject":"Standups","singleValueExtendedProperties":[{"id":"String {6c1f3b52-9a0e-4c7d-b1a4-2d5e8f7a9034} Name Atrium","value":"name3"}]}

@@ -1,0 +1,88 @@
+/// Which service somebody signs in to, before there is an account.
+namespace app.view
+
+/// The four squares of Microsoft, from the left to the right and then the next row.
+priv const SQUARES: [[u32; 2]; 2] = [[0xf25022, 0x7fba00], [0x00a4ef, 0xffb900]]
+
+priv fn services(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    v.row("services", ui.Box { gap: 12.0 }) { mut v =>
+        service(mut v, desk, .Google)
+        service(mut v, desk, .Microsoft)
+    }
+}
+
+priv fn service(mut v: ui.View<core.state.Msg>, desk: Desk, which: core.state.Service) {
+    let look = desk.look
+    let is_chosen = desk.state.service == which
+    let violet = app.look.Ink { rgb: if look.is_dark { 0xb9a5ff } else { 0x6241ce } }
+    let edge = if is_chosen { violet } else { look.line }
+    let over = if is_chosen { look.ground } else { look.ground.under(look.hover) }
+    let name = which.shown()
+    let style = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        radius: 13.0,
+        bg: .Some(look.ground.color()),
+        hover_bg: .Some(over.color()),
+        border_w: if is_chosen { 1.5 } else { 1.0 },
+        border: .Some(edge.color()),
+    })
+    v.stack(name, ui.Box { h: .Fixed(56.0) }) { mut v =>
+        v.button_box("hit", name, .Fill, .Fill, style, .ChooseService { service: which })
+        v.describe(0, if is_chosen { "Selected" } else { "" })
+        let pad = spread(14.0, 0.0, 14.0, 0.0)
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 10.0, pad }) { mut v =>
+            v.decorative()
+            service_mark(mut v, desk, which)
+            let words = ink(mut v, font(14.0, app.look.SEMIBOLD), look.text)
+            v.text("text", name, words)
+            v.spacer("space", .Fill, .Fill)
+            chosen_mark(mut v, look, violet, is_chosen)
+        }
+    }
+}
+
+/// Their marks belong on white, on a dark window too.
+priv fn service_mark(mut v: ui.View<core.state.Msg>, desk: Desk, which: core.state.Service) {
+    let white = v.style(ui.Style { bg: .Some(WHITE.color()), radius: 7.0 })
+    v.row("mark", ui.Box {
+        w: .Fixed(29.0), h: .Fixed(29.0), align: .Center, justify: .Center, style: white,
+    }) { mut v =>
+        match which {
+            .Google => if desk.google is .Some(id) {
+                v.image("google", ui.Size { w: 20.0, h: 20.0 }, id)
+            }
+            .Microsoft => v.col("squares", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                for row in 0..SQUARES.len() {
+                    v.row("row$row", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                        for at in 0..SQUARES[row].len() { square(mut v, at, SQUARES[row][at]) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn square(mut v: ui.View<core.state.Msg>, at: u64, rgb: u32) {
+    let style = v.style(ui.Style { bg: .Some(app.look.Ink { rgb }.color()) })
+    v.row("square$at", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style }) { mut _v => }
+}
+
+/// A ring, which is filled and ticked for the one that is chosen.
+priv fn chosen_mark(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    violet: app.look.Ink,
+    is_chosen: bool,
+) {
+    let style = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(if is_chosen { violet.color() } else { ui.Color.clear() }),
+        border_w: 1.5,
+        border: .Some((if is_chosen { violet } else { look.line }).color()),
+    })
+    v.row("ring", ui.Box {
+        w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style,
+    }) { mut v =>
+        if is_chosen { symbol(mut v, "tick", .Check, 12.0, 9.0, look.ground) }
+    }
+}

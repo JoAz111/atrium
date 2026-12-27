@@ -1,0 +1,129 @@
+/// How each service lets somebody in: OAuth 2.0 with PKCE, so the app has no secret of its own. See
+/// https://developers.google.com/identity/protocols/oauth2/native-app and
+/// https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow.
+namespace app.live
+
+/// Where to ask one service, and for what.
+priv struct Door {
+    /// The page where somebody says yes.
+    page: str
+    /// Where codes and lasting keys turn into passes.
+    tokens: str
+    scopes: Vec<str>
+    /// What must be allowed, or there is no mail to show.
+    needed: str
+    /// What this service alone wants to know.
+    more: Vec<(str, str)>
+}
+
+priv const GOOGLE_END: str = ".apps.googleusercontent.com"
+/// The bundle identifier, as Microsoft wants it. It is `bundle.identifier` with this in front.
+priv const MICROSOFT_SCHEME: str = "msauth.app.atrium.mac"
+/// What the owner of the app has to write down at Microsoft Entra.
+pub const MICROSOFT_BACK: str = "msauth.app.atrium.mac://auth"
+priv const WHO: str =
+    "https://graph.microsoft.com/v1.0/me?$$select=displayName,mail,userPrincipalName"
+
+/// The mail, the calendars with their events, and who it is.
+priv fn door(service: core.state.Service) -> Door {
+    match service {
+        .Google => Door {
+            page: "https://accounts.google.com/o/oauth2/v2/auth",
+            tokens: "https://oauth2.googleapis.com/token",
+            scopes: [
+                "https://www.googleapis.com/auth/gmail.modify",
+                "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+                "https://www.googleapis.com/auth/calendar.events",
+                "openid", "email", "profile",
+            ],
+            needed: "gmail.modify",
+            // Without the second, Google gives no lasting key to someone who said yes before.
+            more: [("access_type", "offline"), ("prompt", "consent")],
+        }
+        .Microsoft => Door {
+            page: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            tokens: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+            scopes: [
+                "offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send",
+                "Calendars.ReadWrite",
+            ],
+            needed: "mail.readwrite",
+            more: [("response_mode", "query"), ("prompt", "select_account")],
+        }
+    }
+}
+
+/// The service leads back to an address with this in front, which only this app listens to.
+priv fn scheme_of(service: core.state.Service, client: str) -> str {
+    match service {
+        .Google => {
+            assert client.ends_with(GOOGLE_END)
+            "com.googleusercontent.apps.${client[0..client.len() - GOOGLE_END.len()]}"
+        }
+        .Microsoft => MICROSOFT_SCHEME.clone()
+    }
+}
+
+priv fn way_back(service: core.state.Service, client: str) -> str {
+    let scheme = scheme_of(service, client)
+    assert !scheme.contains(":")
+    match service { .Google => "$scheme:/oauth2redirect", .Microsoft => MICROSOFT_BACK.clone() }
+}
+
+/// Who signed in.
+@derive(Eq) priv struct Person { name: str, address: str }
+
+/// As Google writes it into the answer.
+@derive(std.Json) priv struct Claims { email: str = "", name: str = "" }
+
+/// As Microsoft tells whoever asks.
+@derive(std.Json)
+priv struct Profile {
+    @std.Json(rename: "displayName")
+    name: Option<str>
+    mail: Option<str>
+    @std.Json(rename: "userPrincipalName")
+    login: Option<str>
+}
+
+priv fn person_of(
+    service: core.state.Service,
+    tokens: Tokens,
+) -> Person needs { wire.Web } fails { sync.Trouble } {
+    assert !tokens.pass.is_empty()
+    let who = match service {
+        .Google => claims(tokens.id)
+        .Microsoft => {
+            let answer = wire.Web.ask([wire.Request { url: WHO, pass: tokens.pass.clone() }])[0]
+                .clone()
+            if !answer.is_good() { fail outlook.trouble(answer) }
+            let read = (try std.json.decode<Profile>(answer.body)).ok()
+            // A mailbox can have another address than its owner signs in with.
+            if read is .Some(p) {
+                Person { name: (p.name ?? "").clone(), address: (p.mail ?? p.login ?? "").clone() }
+            } else { Person { name: "", address: "" } }
+        }
+    }
+    if !who.address.contains("@") {
+        fail sync.Trouble.Refused { why: "${service.shown()} left out who signed in" }
+    }
+    Person {
+        name: if who.name.is_empty() { who.address.clone() } else { who.name.clone() },
+        address: std.text.ascii_lower_str(who.address),
+    }
+}
+
+/// It came straight from Google over an encrypted line, so its signature has nothing to add.
+priv fn claims(id: str) -> Person {
+    let nobody = Person { name: "", address: "" }
+    let parts = id.split(".")
+    if parts.len() != 3 { return nobody }
+    try {
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(parts[1]), .UrlNoPad)?
+        let c = std.json.decode<Claims>(std.text.from_utf8_lossy(bytes))?
+        Person { name: c.name.clone(), address: c.email.clone() }
+    } catch {
+        std.Malformed { .. } => nobody
+        std.json.Bad { .. } => nobody
+    }
+}

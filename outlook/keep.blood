@@ -1,0 +1,219 @@
+/// Changes in a Microsoft calendar. Each can be asked for again: Graph knows a new event by the
+/// name it had here, and a series remembers the last wish that changed it.
+/// See https://learn.microsoft.com/graph/api/resources/event.
+namespace outlook
+
+priv fn event_path(event: str) -> str {
+    assert !event.is_empty()
+    "/me/events/${encoded(event)}"
+}
+
+priv fn keep_wish(
+    calendar: str,
+    name: str,
+    target: sync.EventTarget,
+    wish: sync.Wish,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    assert !name.is_empty()
+    match wish {
+        .Create { change, plan } => create(calendar, name, change, plan)?
+        .Change { change, reach } => {
+            let turn = if reach is .One { Option<sync.Turn>.None } else { target.turn.clone() }
+            if change.reply is .Some(reply) {
+                let .Some(t) = turn else { return answer_event(target.remote, reply)? }
+                let kept = answer_event(t.series, reply)?
+                return if kept is .Gone { kept } else { .Series { remote: t.series.clone() } }
+            }
+            let .Some(t) = turn else {
+                return patch(target.remote, Revision { fields: fields_of(change) })?
+            }
+            change_series(calendar, name, change, reach, t)?
+        }
+        .Delete { reach } => {
+            let turn = if reach is .One { Option<sync.Turn>.None } else { target.turn.clone() }
+            let .Some(t) = turn else { return drop(target.remote)? }
+            if reach is .All {
+                let _ = drop(t.series)?
+                return .Series { remote: t.series.clone() }
+            }
+            end_series(name, t)?
+        }
+    }
+}
+
+/// What is different, as Graph names it. What did not change is left out.
+priv fn fields_of(change: sync.EventChange) -> Vec<str> {
+    let out: Vec<str> = []
+    if change.title is .Some(text) { out.push("\"subject\":${std.json.encode(text)}") }
+    if change.place is .Some(text) {
+        out.push("\"location\":{\"displayName\":${std.json.encode(text)}}")
+    }
+    if change.notes is .Some(text) {
+        let content = std.json.encode(wire.marked(text))
+        out.push("\"body\":{\"contentType\":\"html\",\"content\":$content}")
+    }
+    if change.time is .Some(time) { out.append_move(time_fields(placed_in(time))) }
+    assert out.len() <= 6
+    out
+}
+
+/// A time as Graph takes it: on the clock of a zone.
+priv struct Clock { wall: sync.Placed, zone: str, is_all_day: bool }
+
+/// The clock here is as good as that of the event, and we know how it goes. Without it the moment
+/// is what counts.
+priv fn placed_in(time: sync.Time) -> Clock {
+    assert time.start_ms < time.end_ms
+    let moments = sync.Placed { start_ms: time.start_ms, end_ms: time.end_ms }
+    if time.wall is .Some(w) && w.start_ms < w.end_ms && !time.is_all_day {
+        let wall = sync.Placed { start_ms: w.start_ms, end_ms: w.end_ms }
+        return Clock { wall, zone: w.zone.clone(), is_all_day: false }
+    }
+    Clock { wall: moments, zone: "UTC", is_all_day: time.is_all_day }
+}
+
+priv fn time_fields(at: Clock) -> Vec<str> {
+    assert at.wall.start_ms < at.wall.end_ms
+    assert !at.zone.is_empty()
+    let zone = std.json.encode(at.zone)
+    let out: Vec<str> = ["\"isAllDay\":${at.is_all_day}"]
+    for (name, ms) in [("start", at.wall.start_ms), ("end", at.wall.end_ms)] {
+        let text = wire.moment(ms)[0..19].clone()
+        out.push("\"$name\":{\"dateTime\":\"$text\",\"timeZone\":$zone}")
+    }
+    out
+}
+
+priv fn create(
+    calendar: str,
+    name: str,
+    change: sync.EventChange,
+    plan: sync.EventPlan,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    let fields = fields_of(change)
+    let guests = [mime.Person { name: "", address: address.clone() } for address in plan.guests]
+    if !guests.is_empty() { fields.push("\"attendees\":${invited(guests)}") }
+    if change.time is .Some(time) {
+        let at = placed_in(time)
+        if first_rule(plan.repeats, at.wall.start_ms) is .Some(rule) {
+            fields.push("\"recurrence\":${std.json.encode(rule)}")
+        }
+    }
+    if plan.wants_meeting { fields.push("\"isOnlineMeeting\":true") }
+    insert(calendar, name, fields)?
+}
+
+priv fn invited(people: [mime.Person]) -> str {
+    let all = [
+        "{\"type\":\"required\",\"emailAddress\":{\"address\":${std.json.encode(p.address)}}}"
+        for p in people
+    ]
+    assert all.len() == people.len()
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Adds an event. Graph makes no second one with the same `transactionId`, and either answers with
+/// the first or says that there is one.
+priv fn insert(
+    calendar: str,
+    name: str,
+    fields: Vec<str>,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    let all = fields.clone()
+    all.push("\"transactionId\":${std.json.encode(name)}")
+    all.push(mark(name))
+    let answer = wire.ask_one(wire.Request {
+        method: .Post,
+        body: "{${std.text.join(all, ",")}}",
+        prefer: "$LASTING, $IN_UTC",
+        ..asked("/me/calendars/${encoded(calendar)}/events")
+    })?
+    if answer.status == 409 {
+        let found = get<Listing>("/me/events?$$filter=${marked_with(name)}&$$select=id")?.value
+        if found.is_empty() { fail trouble(answer) }
+        return read_event(found[0].id)?
+    }
+    kept_of(answer)?
+}
+
+/// Other words for an event, as Graph names them.
+priv struct Revision {
+    fields: Vec<str>
+    /// What the event has to be like still, or empty.
+    etag: str = ""
+}
+
+priv fn patch(
+    event: str,
+    revision: Revision,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    assert !revision.fields.is_empty()
+    kept_of(wire.ask_one(wire.Request {
+        method: .Patch,
+        body: "{${std.text.join(revision.fields, ",")}}",
+        prefer: "$LASTING, $IN_UTC",
+        only_if: revision.etag.clone(),
+        ..asked(event_path(event))
+    })?)?
+}
+
+/// Whoever was invited hears of it from Outlook.
+priv fn drop(event: str) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    let answer = wire.ask_one(wire.Request { method: .Delete, ..asked(event_path(event)) })?
+    if answer.is_good() || answer.status == 404 { return .Gone }
+    fail trouble(answer)
+}
+
+priv fn read_event(event: str) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    kept_of(wire.ask_one(wire.Request {
+        prefer: "$LASTING, $IN_UTC", ..asked(event_path(event))
+    })?)?
+}
+
+priv fn kept_of(answer: wire.Answer) -> sync.Kept fails { sync.Trouble } {
+    if answer.status == 404 { return .Gone }
+    let raw = read<RawEvent>(answer)?
+    if raw.kind == .Some("seriesMaster") { return .Series { remote: raw.id.clone() } }
+    match event_item(raw) {
+        .Some(.Event(event)) => .Event(event)
+        .Some(.Gone { .. }) => .Gone
+        .None => fail nonsense()
+    }
+}
+
+@derive(std.Json)
+priv struct Asked {
+    @std.Json(rename: "responseStatus")
+    said: Option<Said>
+    @std.Json(rename: "responseRequested")
+    wants_answer: Option<bool>
+}
+
+/// Answers an invitation, unless that is the answer already, as whoever invites gets a mail each
+/// time. Outlook takes an event out of the calendar when somebody says no.
+priv fn answer_event(
+    event: str,
+    reply: core.calendar.Reply,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    let verb = match reply {
+        .Yes => "accept"
+        .Maybe => "tentativelyAccept"
+        .No => "decline"
+        .Waiting => return read_event(event)?
+    }
+    let path = event_path(event)
+    let before = wire.ask_one(asked("$path?$$select=responseStatus,responseRequested"))?
+    if before.status == 404 { return .Gone }
+    let now = read<Asked>(before)?
+    let said = if now.said is .Some(s) { (s.response ?? "").clone() } else { "" }
+    if reply_named(said) != reply {
+        let answer = wire.ask_one(wire.Request {
+            method: .Post,
+            // Graph refuses to send an answer that nobody asked for.
+            body: "{\"sendResponse\":${now.wants_answer ?? true}}",
+            ..asked("$path/$verb")
+        })?
+        if !answer.is_good() && answer.status != 404 { fail trouble(answer) }
+    }
+    read_event(event)?
+}

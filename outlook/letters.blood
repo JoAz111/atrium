@@ -1,0 +1,211 @@
+/// Outlook's messages as the engine knows them. See the `message` resource of Microsoft Graph. It
+/// writes `null` for what it does not know, so nearly everything may be missing.
+namespace outlook
+
+/// What a list needs to know about a message.
+priv const SHORT: Vec<str> = [
+    "id", "conversationId", "parentFolderId", "lastModifiedDateTime", "receivedDateTime", "subject",
+    "bodyPreview", "from", "toRecipients", "ccRecipients", "inferenceClassification",
+    "hasAttachments", "isRead", "flag",
+]
+/// What only an open one needs.
+priv const FULL: Vec<str> = ["internetMessageId", "internetMessageHeaders", "replyTo", "body"]
+priv const FILE_FIELDS: str =
+    "id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId"
+
+@derive(std.Json)
+pub struct Address { name: Option<str>, address: Option<str> }
+@derive(std.Json)
+pub struct Recipient {
+    @std.Json(rename: "emailAddress")
+    email: Option<Address>
+}
+@derive(std.Json)
+priv struct Flag {
+    @std.Json(rename: "flagStatus")
+    status: Option<str>
+}
+@derive(std.Json) priv struct Reason { reason: Option<str> }
+@derive(std.Json) priv struct Header { name: Option<str>, value: Option<str> }
+@derive(std.Json)
+priv struct Content {
+    @std.Json(rename: "contentType")
+    kind: Option<str> = .None
+    content: Option<str> = .None
+}
+@derive(std.Json)
+priv struct RawFile {
+    @std.Json(rename: "@odata.type")
+    type_name: Option<str>
+    id: str
+    name: Option<str>
+    @std.Json(rename: "contentType")
+    kind: Option<str>
+    size: Option<i64>
+    @std.Json(rename: "isInline")
+    is_inside: Option<bool>
+    @std.Json(rename: "contentId")
+    content_id: Option<str>
+    @std.Json(rename: "contentBytes")
+    data: Option<str>
+}
+
+@derive(std.Json)
+priv struct Raw {
+    id: str
+    /// Only when it left the folder that was asked about.
+    @std.Json(rename: "@removed")
+    removed: Option<Reason>
+    @std.Json(rename: "conversationId")
+    thread: Option<str>
+    @std.Json(rename: "parentFolderId")
+    folder: Option<str>
+    @std.Json(rename: "lastModifiedDateTime")
+    changed: Option<str>
+    @std.Json(rename: "receivedDateTime")
+    received: Option<str>
+    subject: Option<str>
+    @std.Json(rename: "bodyPreview")
+    preview: Option<str>
+    from: Option<Recipient>
+    @std.Json(rename: "toRecipients")
+    to: Option<Vec<Recipient>>
+    @std.Json(rename: "ccRecipients")
+    cc: Option<Vec<Recipient>>
+    @std.Json(rename: "replyTo")
+    reply_to: Option<Vec<Recipient>>
+    /// Whether Outlook has it among the important ones.
+    @std.Json(rename: "inferenceClassification")
+    inference: Option<str>
+    @std.Json(rename: "hasAttachments")
+    has_files: Option<bool>
+    @std.Json(rename: "isRead")
+    is_read: Option<bool>
+    flag: Option<Flag>
+    @std.Json(rename: "internetMessageId")
+    mail_id: Option<str>
+    @std.Json(rename: "internetMessageHeaders")
+    headers: Option<Vec<Header>>
+    body: Option<Content>
+    attachments: Option<Vec<RawFile>>
+}
+
+@derive(std.Json)
+priv struct Mails {
+    value: Vec<Raw> = []
+    @std.Json(rename: "@odata.nextLink")
+    next: str = ""
+    @std.Json(rename: "@odata.deltaLink")
+    since: str = ""
+}
+
+priv fn short_fields() -> str { std.text.join(SHORT, ",") }
+
+pub fn Recipient.person(r: Recipient) -> Option<mime.Person> {
+    let .Some(email) = r.email else { return .None }
+    let address = (email.address ?? "").trim().clone()
+    if address.is_empty() { return .None }
+    let name = (email.name ?? "").trim().clone()
+    // Outlook repeats the address of somebody without a name.
+    .Some(mime.Person { name: if name == address { "" } else { name }, address })
+}
+
+priv fn people(all: Option<Vec<Recipient>>) -> Vec<mime.Person> {
+    let out: Vec<mime.Person> = []
+    for r in all ?? [] { if r.person() is .Some(p) { out.push(p) } }
+    assert out.all({ p => !p.address.is_empty() })
+    out
+}
+
+/// As a header has them, since that is what the engine keeps.
+priv fn header_of(all: Option<Vec<Recipient>>) -> str {
+    std.text.join([p.written() for p in people(all)], ", ")
+}
+
+/// None when Graph only named what changed. Then the message has to be asked for.
+priv fn letter(raw: Raw) -> Option<sync.Letter> {
+    let .Some(thread) = raw.thread else { return .None }
+    let .Some(folder) = raw.folder else { return .None }
+    let .Some(is_read) = raw.is_read else { return .None }
+    let .Some(sent_ms) = wire.ms_of(raw.received ?? "") else { return .None }
+    let sender = if raw.from is .Some(r) { r.person() } else { Option<mime.Person>.None }
+    let to = people(raw.to)
+    to.append_move(people(raw.cc))
+    let status = if raw.flag is .Some(flag) { flag.status ?? "" } else { "" }
+    let preview = std.text.join(std.text.split_whitespace(raw.preview ?? ""), " ")
+    assert !raw.id.is_empty()
+    .Some(sync.Letter {
+        remote: raw.id.clone(),
+        thread: thread.clone(),
+        version: version_of(raw),
+        sent_ms,
+        sender: if sender is .Some(p) { p.shown() } else { "Unknown" },
+        address: if sender is .Some(p) { p.address.clone() } else { "" },
+        recipients: std.text.join([p.shown() for p in to], ", "),
+        subject: (raw.subject ?? "").clone(),
+        preview,
+        category: if raw.inference == .Some("other") { .Other } else { .Priority },
+        has_files: raw.has_files ?? false,
+        is_unread: !is_read,
+        is_starred: status == "flagged",
+        boxes: [folder.clone()],
+    })
+}
+
+/// When it changed last. Outlook does not count moves. 0 would mean that nobody knows.
+priv fn version_of(raw: Raw) -> u64 {
+    std.num.max(wire.ms_of(raw.changed ?? "") ?? 1, 1)
+}
+
+/// What is between the angle brackets of a name like `<a@b>`.
+priv fn bare(text: str) -> str {
+    let out = text.trim().replace("<", "").replace(">", "")
+    assert out.len() <= text.len()
+    out
+}
+
+priv fn body(raw: Raw) -> sync.Body {
+    let content = (raw.body ?? Content {}).clone()
+    let text = (content.content ?? "").clone()
+    let is_html = std.text.ascii_lower_str(content.kind ?? "html") == "html"
+    let references = ""
+    for h in raw.headers ?? [] {
+        if std.text.ascii_lower_str(h.name ?? "") == "references" {
+            references = (h.value ?? "").clone()
+        }
+    }
+    let files: Vec<sync.RemoteFile> = []
+    for f in raw.attachments ?? [] {
+        if files.len() < core.mail.FILES_COUNT_MAX && file(f) is .Some(one) { files.push(one) }
+    }
+    assert files.len() <= core.mail.FILES_COUNT_MAX
+    sync.Body {
+        html: if is_html { text.clone() } else { "" },
+        text: if is_html { "" } else { text },
+        mail_id: bare(raw.mail_id ?? ""),
+        references,
+        reply_to: header_of(raw.reply_to),
+        to: header_of(raw.to),
+        cc: header_of(raw.cc),
+        files,
+    }
+}
+
+/// None for a link to a file somewhere else, which has nothing to fetch.
+priv fn file(raw: RawFile) -> Option<sync.RemoteFile> {
+    let type_name = raw.type_name ?? ""
+    if raw.id.is_empty() || type_name.ends_with("referenceAttachment") { return .None }
+    let name = (raw.name ?? "").clone()
+    let is_mail = type_name.ends_with("itemAttachment")
+    let size = std.num.max(raw.size ?? 0, 0).to_u64()
+    assert !type_name.contains(" ")
+    .Some(sync.RemoteFile {
+        remote: raw.id.clone(),
+        name: if is_mail && !name.ends_with(".eml") { "$name.eml" } else { name },
+        kind: if is_mail { "message/rfc822" } else {
+            std.text.ascii_lower_str(raw.kind ?? "application/octet-stream")
+        },
+        size,
+        content_id: if raw.is_inside ?? false { bare(raw.content_id ?? "") } else { "" },
+    })
+}

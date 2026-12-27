@@ -1,0 +1,298 @@
+/// The questions of the engine about mail, asked of Outlook. Each folder is a stream of its own.
+/// See https://learn.microsoft.com/graph/delta-query-messages.
+namespace outlook
+
+/// The folders that every mailbox has, by the names that Graph knows them under in any language.
+priv const KNOWN: [(str, core.replay.Role); 6] = [
+    ("inbox", .Inbox), ("archive", .Archive), ("sentitems", .Sent), ("drafts", .Drafts),
+    ("junkemail", .Spam), ("deleteditems", .Trash),
+]
+priv const PAGE_COUNT: u64 = 200
+priv const FOLDER_PAGES_COUNT_MAX: u64 = 20
+priv const CONVERSATION_COUNT: u64 = 20
+priv const CONVERSATION_PAGES_COUNT_MAX: u64 = 20
+/// About what a page of whole messages weighs, which takes its time.
+priv const CONVERSATION_BYTES: u64 = 2_000_000
+priv const FOUND_COUNT: u64 = 50
+/// Outlook has no colors for folders.
+priv const GREY: u32 = 0xc2c2c2
+
+@derive(std.Json) priv struct Named { id: str }
+@derive(std.Json)
+priv struct Folder {
+    id: str
+    @std.Json(rename: "displayName")
+    name: Option<str>
+    @std.Json(rename: "parentFolderId")
+    above: Option<str>
+    @std.Json(rename: "@removed")
+    removed: Option<Reason>
+}
+@derive(std.Json)
+priv struct Folders {
+    value: Vec<Folder> = []
+    @std.Json(rename: "@odata.nextLink")
+    next: str = ""
+}
+
+priv fn known_folders() -> Vec<(str, core.replay.Role)> needs { wire.Line } fails {
+    sync.Trouble
+} {
+    let answers = batch([asked("/me/mailFolders/${known.0}?$$select=id") for known in KNOWN])?
+    let out: Vec<(str, core.replay.Role)> = []
+    for i in 0..KNOWN.len() {
+        // Some mailboxes have no archive before something was archived.
+        if answers[i].status == 404 { continue }
+        out.push((read<Named>(answers[i])?.id, KNOWN[i].1))
+    }
+    assert out.len() <= KNOWN.len()
+    out
+}
+
+/// Every folder, those inside others among them. A folder that was thrown away still is one, inside
+/// the trash, and is left out together with the mail in it.
+priv fn all_boxes() -> Vec<sync.RemoteBox> needs { wire.Line } fails { sync.Trouble } {
+    let known = known_folders()?
+    let found: Vec<Folder> = []
+    let next = asked("/me/mailFolders/delta?$$select=displayName,parentFolderId")
+    for _ in 0..FOLDER_PAGES_COUNT_MAX {
+        let page = read<Folders>(wire.ask_one(next)?)?
+        for f in page.value { if f.removed.is_none() && !f.id.is_empty() { found.push(f.clone()) } }
+        if page.next.is_empty() { break }
+        next = asked_link(page.next)?
+    }
+    let trash = [name.clone() for (name, role) in known if role is .Trash]
+    // Ends: each round adds at least one folder to those in the trash, or is the last.
+    while true {
+        let more = [
+            f.id.clone() for f in found
+            if trash.contains(f.above ?? "") && !trash.contains(f.id)
+        ]
+        if more.is_empty() { break }
+        trash.append_move(more)
+    }
+    let out: Vec<sync.RemoteBox> = []
+    for f in found {
+        let at = known.find_index { k => k.0 == f.id }
+        let role = if at is .Some(i) { known[i].1 } else { core.replay.Role.Custom }
+        if role is .Custom && trash.contains(f.id) { continue }
+        let name = (f.name ?? "").clone()
+        out.push(sync.RemoteBox { remote: f.id.clone(), role, name, color: GREY })
+    }
+    assert out.len() <= found.len()
+    out
+}
+
+/// Graph says where to go on: to the next page, or later to what changed since.
+priv fn pull_page(
+    box: str,
+    position: str,
+) -> sync.Page needs { wire.Line } fails { sync.Trouble } {
+    assert !box.is_empty()
+    let first = "/me/mailFolders/${encoded(box)}/messages/delta?$$select=${short_fields()}"
+    let request = if position.is_empty() {
+        asked("$first&$$orderby=receivedDateTime%20desc")
+    } else { asked_link(position)? }
+    let sent = wire.Request { prefer: "$LASTING, odata.maxpagesize=$PAGE_COUNT", ..request }
+    let answer = wire.ask_one(sent)?
+    // The folder was deleted, so it has nothing more to say.
+    if answer.status == 404 && !position.is_empty() {
+        return sync.Page { items: [], position: position.clone(), has_more: false }
+    }
+    let found = read<Mails>(answer)?
+    let has_more = !found.next.is_empty()
+    let next = if has_more { found.next.clone() } else { found.since.clone() }
+    let _ = asked_link(next)?
+    let items: Vec<sync.Item> = []
+    for raw in found.value {
+        if raw.id.is_empty() || items.len() == sync.PAGE_ITEMS_COUNT_MAX { continue }
+        items.push(if raw.removed.is_some() { .Left { remote: raw.id.clone() } } else {
+            match letter(raw) {
+                .Some(l) => .Letter(l)
+                .None => .Changed { remote: raw.id.clone(), version: version_of(raw) }
+            }
+        })
+    }
+    assert items.len() <= sync.PAGE_ITEMS_COUNT_MAX
+    sync.Page { items, position: next, has_more }
+}
+
+priv fn message_path(remote: str) -> str {
+    assert !remote.is_empty()
+    "/me/messages/${encoded(remote)}"
+}
+
+priv fn fetch_all(
+    remotes: [str],
+) -> Vec<sync.Answer> needs { wire.Line } fails { sync.Trouble } {
+    assert !remotes.is_empty()
+    let answers = batch([
+        asked("${message_path(name)}?$$select=${short_fields()}") for name in remotes
+    ])?
+    let out: Vec<sync.Answer> = []
+    for i in 0..answers.len() {
+        if answers[i].status == 404 {
+            out.push(.Missing { remote: remotes[i].clone() })
+            continue
+        }
+        // Those that came are kept, and the rest is asked for again.
+        let raw = try { read<Raw>(answers[i])? } catch {
+            t => if out.is_empty() { fail t } else { continue }
+        }
+        if raw.id == remotes[i] && letter(raw) is .Some(l) { out.push(.Letter(l)) }
+    }
+    assert out.len() <= remotes.len()
+    out
+}
+
+/// Sorting is up to us: Graph refuses to do it together with this filter.
+priv fn read_thread(
+    thread: str,
+) -> Vec<sync.FullLetter> needs { wire.Line } fails { sync.Trouble } {
+    assert !thread.is_empty()
+    let filter = encoded("conversationId eq ${literal(thread)}")
+    let fields = "${short_fields()},${std.text.join(FULL, ",")}"
+    let files = "$$expand=attachments($$select=$FILE_FIELDS)"
+    let next = asked(
+        "/me/messages?$$filter=$filter&$$select=$fields&$files&$$top=$CONVERSATION_COUNT",
+    )
+    let out: Vec<sync.FullLetter> = []
+    for _ in 0..CONVERSATION_PAGES_COUNT_MAX {
+        let sent = wire.Request { size: CONVERSATION_BYTES, ..next.clone() }
+        let page = read<Mails>(wire.ask_one(sent)?)?
+        for raw in page.value {
+            if letter(raw) is .Some(l) { out.push(sync.FullLetter { letter: l, body: body(raw) }) }
+        }
+        if page.next.is_empty() { break }
+        next = asked_link(page.next)?
+    }
+    out.sort_by { a, b => a.letter.sent_ms.cmp(b.letter.sent_ms) }
+    assert out.all({ f => f.letter.boxes.len() == 1 })
+    out
+}
+
+/// Marks first and moves then, as a message that moved is still called the same.
+priv fn change_all(
+    remotes: [str],
+    change: sync.RemoteChange,
+) -> Vec<sync.Verdict> needs { wire.Line } fails { sync.Trouble } {
+    assert !remotes.is_empty()
+    let marks: Vec<str> = []
+    if change.is_unread is .Some(yes) { marks.push("\"isRead\":${!yes}") }
+    if change.is_starred is .Some(yes) {
+        marks.push("\"flag\":{\"flagStatus\":\"${if yes { "flagged" } else { "notFlagged" }}\"}")
+    }
+    let verdicts: Vec<sync.Verdict> = [.Done for _ in remotes]
+    if !marks.is_empty() {
+        let body = "{${std.text.join(marks, ",")}}"
+        let answers = batch([
+            wire.Request { method: .Patch, body: body.clone(), ..asked(message_path(name)) }
+            for name in remotes
+        ])?
+        for i in 0..answers.len() { verdicts[i] = verdict(answers[i]) }
+    }
+    let .Some(box) = change.add else { return verdicts }
+    let body = "{\"destinationId\":${std.json.encode(box)}}"
+    let left = [i for i in 0..remotes.len() if verdicts[i] is .Done]
+    let answers = batch([
+        wire.Request {
+            method: .Post, body: body.clone(), ..asked("${message_path(remotes[i])}/move")
+        }
+        for i in left
+    ])?
+    for i in 0..left.len() { verdicts[left[i]] = verdict(answers[i]) }
+    assert verdicts.len() == remotes.len()
+    verdicts
+}
+
+/// A refusal is final. Everything else can be tried again.
+priv fn verdict(answer: wire.Answer) -> sync.Verdict {
+    if answer.is_good() || answer.status == 404 { return .Done }
+    match trouble(answer) {
+        .Refused { why } => .Refused { why }
+        .Unreachable | .SlowDown { .. } | .SignIn | .Expired => .Later
+    }
+}
+
+@derive(std.Json)
+priv struct Found {
+    value: Vec<Folder> = []
+    @std.Json(rename: "@odata.nextLink")
+    next: str = ""
+}
+
+/// Looks with Outlook's own search, which knows every word and `from:maya` too. It also looks into
+/// the trash and the spam, so what it finds there is left out here.
+priv fn search_mail(
+    text: str,
+    position: str,
+) -> sync.Finds needs { wire.Line } fails { sync.Trouble } {
+    assert !text.is_empty()
+    let words = encoded("\"${text.replace("\\", " ").replace("\"", "\\\"")}\"")
+    let first = "/me/messages?$$search=$words&$$select=id,parentFolderId&$$top=$FOUND_COUNT"
+    let request = if position.is_empty() { asked(first) } else { asked_link(position)? }
+    let page = read<Found>(wire.ask_one(request)?)?
+    let hidden = [name.clone() for (name, role) in known_folders()? if role is .Trash | .Spam]
+    let remotes = [m.id.clone() for m in page.value if !hidden.contains(m.above ?? "")]
+    remotes.truncate(sync.PAGE_ITEMS_COUNT_MAX)
+    sync.Finds { remotes, position: page.next.clone() }
+}
+
+pub layer sync.Endpoint.Microsoft: sync.Endpoint needs { wire.Line } {
+    fn traits() -> sync.Traits {
+        // 10,000 requests in 10 minutes for each mailbox, and each part of a batch is one. See
+        // "Outlook service limits" in the documentation of Graph.
+        sync.Traits {
+            layout: .Folders,
+            units_per_minute: 1_000,
+            boxes_cost: 8,
+            pull_cost: 1,
+            fetch_cost: 1,
+            conversation_cost: 2,
+            apply_cost: 2,
+            // Looks for an old draft, makes a new one, and adds each file.
+            send_cost: 12,
+            find_cost: 1,
+            file_cost: 2,
+            search_cost: 7,
+            calendar_cost: 4,
+            keep_cost: 6,
+            fetch_count_max: BATCH_COUNT_MAX,
+            apply_count_max: BATCH_COUNT_MAX,
+        }
+    }
+    fn boxes() -> Vec<sync.RemoteBox> fails { sync.Trouble } { all_boxes()? }
+    fn pull(box: str, position: str) -> sync.Page fails { sync.Trouble } {
+        pull_page(box, position)?
+    }
+    fn fetch(remotes: [str]) -> Vec<sync.Answer> fails { sync.Trouble } { fetch_all(remotes)? }
+    fn conversation(thread: str) -> Vec<sync.FullLetter> fails { sync.Trouble } {
+        read_thread(thread)?
+    }
+    fn apply(
+        remotes: [str],
+        change: sync.RemoteChange,
+    ) -> Vec<sync.Verdict> fails { sync.Trouble } { change_all(remotes, change)? }
+    fn send(mail: mime.Outgoing, thread: str) -> sync.Delivery fails { sync.Trouble } {
+        send_mail(mail, thread)?
+    }
+    fn has_sent(mail_id: str) -> bool fails { sync.Trouble } { knows_sent(mail_id)? }
+    fn file(remote: str, file: str, size: u64) -> Vec<u8> fails { sync.Trouble } {
+        read_file(remote, file, size)?
+    }
+    fn search(text: str, position: str) -> sync.Finds fails { sync.Trouble } {
+        search_mail(text, position)?
+    }
+    fn calendars() -> Vec<sync.RemoteCalendar> fails { sync.Trouble } { all_calendars()? }
+    fn events(
+        calendar: str,
+        window: sync.Window,
+        position: str,
+    ) -> sync.EventPage fails { sync.Trouble } { event_page(calendar, window, position)? }
+    fn keep(
+        calendar: str,
+        name: str,
+        target: sync.EventTarget,
+        wish: sync.Wish,
+    ) -> sync.Kept fails { sync.Trouble } { keep_wish(calendar, name, target, wish)? }
+}

@@ -31,6 +31,10 @@ priv fn parcel(subject: str) -> pretend.Note {
     }
 }
 
+/// A prime, so that a part that is missing or in the wrong place cannot look right.
+priv const PATTERN: u64 = 251
+priv const CHOSEN_BYTES_MAX: u64 = 30_000_000
+
 /// `line` is a name and a text. The next dialog for files answers with it.
 priv fn choose(kept: Kept, line: str) needs {
     std.sys.Fs, ui.desktop.MemoryDesktopCtrl
@@ -38,7 +42,14 @@ priv fn choose(kept: Kept, line: str) needs {
     let halves = std.text.splitn(line, " ", 2)
     if halves.len() < 2 { fail Wrong { why: "choose needs a name and a text: $line" } }
     let path = std.path.join(kept.folder, halves[0])
-    if (try std.sys.write_text(path, halves[1])).is_err() {
+    // A text such as `7000000 bytes` is so much of something that is no text.
+    let count = if halves[1].ends_with(" bytes") {
+        std.num.parse_u64(halves[1].split(" ")[0]) ?? 0
+    } else { 0 }
+    let data = if count == 0 { [b for b in std.bytes.of_str(halves[1])] } else {
+        [(i % PATTERN).to_u8() for i in 0..std.num.min(count, CHOSEN_BYTES_MAX)]
+    }
+    if (try std.sys.Fs.write(path, data)).is_err() {
         fail Wrong { why: "cannot write $path" }
     }
     ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some([path]))
@@ -48,7 +59,10 @@ priv fn choose(kept: Kept, line: str) needs {
 priv fn shown_files(kept: Kept) -> str needs { std.sys.Fs } {
     let out = ""
     for path in kept.notes.with({ mut n => std.mem.replace(mut n, []) }) {
-        out.push("    shows ${describe_file(path)}\n")
+        // An address was copied, and never is a file.
+        let is_address = path.contains("://")
+        let what = if is_address { "copied $path" } else { "shows ${describe_file(path)}" }
+        out.push("    $what\n")
     }
     let folder = std.path.join(kept.folder, "downloads")
     let entries = (try std.sys.Fs.list(folder)).ok() ?? []

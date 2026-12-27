@@ -11,7 +11,7 @@ pub service Asking {
     fn answer() -> Consent
 }
 
-/// Longer than any address that Google leads back to.
+/// Longer than any address that a service leads back to.
 priv const ADDRESS_BYTES_MAX: u64 = 8_192
 
 pub layer Asking.System: Asking needs { consent.Browser } {

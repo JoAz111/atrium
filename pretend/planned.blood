@@ -1,0 +1,160 @@
+/// What [[Server]] does when Microsoft Graph is asked to change a calendar.
+namespace pretend
+
+@derive(std.Json)
+priv struct Clocked {
+    @std.Json(rename: "dateTime")
+    moment: str
+    @std.Json(rename: "timeZone")
+    zone: str
+}
+@derive(std.Json)
+priv struct PlaceSaid {
+    @std.Json(rename: "displayName")
+    name: str
+}
+@derive(std.Json)
+priv struct PatternSaid {
+    @std.Json(rename: "type")
+    kind: str
+    interval: u64
+    @std.Json(rename: "daysOfWeek")
+    days: Vec<str> = []
+}
+@derive(std.Json)
+priv struct RangeSaid {
+    @std.Json(rename: "type")
+    kind: str
+    @std.Json(rename: "startDate")
+    start: str
+    @std.Json(rename: "endDate")
+    end: str = ""
+    @std.Json(rename: "numberOfOccurrences")
+    count: u64 = 0
+}
+@derive(std.Json) priv struct RuleSaid { pattern: PatternSaid, range: RangeSaid }
+@derive(std.Json)
+priv struct EventSaid {
+    subject: Option<str>
+    location: Option<PlaceSaid>
+    body: Option<TextSaid>
+    start: Option<Clocked>
+    end: Option<Clocked>
+    @std.Json(rename: "isAllDay")
+    is_all_day: Option<bool>
+    attendees: Vec<Party> = []
+    recurrence: Option<RuleSaid>
+    @std.Json(rename: "isOnlineMeeting")
+    has_meeting: bool = false
+    @std.Json(rename: "transactionId")
+    name: str = ""
+    @std.Json(rename: "singleValueExtendedProperties")
+    extras: Vec<Extra> = []
+}
+
+/// The rule that Graph is given, as Google would write it.
+priv fn google_rule(rule: RuleSaid) -> Vec<str> {
+    let days = [d.1.clone() for d in LONG_DAYS if rule.pattern.days.contains(d.0)]
+    let out = "RRULE:FREQ=${rule.pattern.kind.upper()}"
+    if !days.is_empty() { out.push(";BYDAY=${std.text.join(days, ",")}") }
+    if rule.range.kind == "numbered" { out.push(";COUNT=${rule.range.count}") }
+    if rule.range.kind == "endDate" {
+        out.push(";UNTIL=${rule.range.end.replace("-", "")}T235959Z")
+    }
+    assert rule.pattern.interval == 1
+    [out]
+}
+
+/// The booking as it is with what is asked for.
+priv fn replanned(b: Booking, e: EventSaid, me: str) -> Booking {
+    let guests = b.guests.clone()
+    if !e.attendees.is_empty() {
+        guests = [("Ada Example", me.clone(), "accepted")]
+        for p in e.attendees { guests.push(("", p.email.address.clone(), "needsAction")) }
+    }
+    let is_all_day = e.is_all_day ?? b.start.len() == 10
+    let start = if e.start is .Some(at) { said_at(at, is_all_day) } else { b.start.clone() }
+    let end = if e.end is .Some(at) { said_at(at, is_all_day) } else { b.end.clone() }
+    Booking {
+        title: (e.subject ?? b.title.clone()).clone(),
+        place: if e.location is .Some(place) { place.name.clone() } else { b.place.clone() },
+        notes: if e.body is .Some(text) { text.content.clone() } else { b.notes.clone() },
+        origin: if b.origin.is_empty() { b.start.clone() } else { b.origin.clone() },
+        start,
+        end,
+        guests,
+        meet: if e.has_meeting { "https://meet.example.com/new" } else { b.meet.clone() },
+        ..b.clone()
+    }
+}
+
+/// London has the time of London in winter, when all scripts play.
+priv fn said_at(at: Clocked, is_all_day: bool) -> str {
+    assert at.zone == "UTC" || at.zone == "Europe/London"
+    assert at.moment.len() == 19
+    if is_all_day { at.moment[0..10].clone() } else { "${at.moment}Z" }
+}
+
+/// Adds an event, which gets a name from here. One with a `transactionId` is only added once.
+pub fn Server.plan(mut g: Server, body: str, calendar: str) -> wire.Answer {
+    let .Some(e) = (try std.json.decode<EventSaid>(body)).ok() else {
+        return graph_failure(400, "ErrorInvalidRequest")
+    }
+    if g.given.any({ known => known.0 == e.name }) {
+        return graph_failure(409, "ErrorDuplicateTransactionId")
+    }
+    g.named.push(e.name.clone())
+    let id = "event${g.given.len() + 1}"
+    g.given.push((e.name.clone(), id.clone()))
+    let empty = Booking {
+        id: id.clone(), calendar: calendar.clone(), title: "", start: "", end: "",
+    }
+    let b = Booking { origin: "", ..replanned(empty, e, g.address) }
+    if e.recurrence is .Some(rule) {
+        g.repeat(Master { first: b, rules: google_rule(rule), mark: e.name.clone() })
+    } else { g.book(b) }
+    made(g.graph_one(id).body)
+}
+
+pub fn Server.replan(mut g: Server, r: wire.Request, id: str) -> wire.Answer {
+    let .Some(e) = (try std.json.decode<EventSaid>(r.body)).ok() else {
+        return graph_failure(400, "ErrorInvalidRequest")
+    }
+    let mark = if e.extras.is_empty() { "" } else { e.extras[0].value.clone() }
+    if !mark.is_empty() && !g.named.contains(mark) { g.named.push(mark.clone()) }
+    for m in [m.clone() for m in g.masters if m.first.id == id] {
+        if !r.only_if.is_empty() && r.only_if != "W/\"${m.changed}\"" {
+            return graph_failure(412, "ErrorIrresolvableConflict")
+        }
+        g.repeat(Master {
+            first: Booking { origin: "", ..replanned(m.first, e, g.address) },
+            rules: if e.recurrence is .Some(rule) { google_rule(rule) } else { m.rules.clone() },
+            mark: mark.clone(),
+        })
+        return g.graph_one(id)
+    }
+    for b in [b.clone() for b in g.bookings if b.id == id && !b.is_gone] {
+        g.book(replanned(b, e, g.address))
+        return g.graph_one(id)
+    }
+    missing()
+}
+
+/// Whoever says no does not have the event any more.
+pub fn Server.reply_to(mut g: Server, id: str, verb: str) -> wire.Answer {
+    let word = match verb {
+        "accept" => "accepted"
+        "tentativelyAccept" => "tentative"
+        "decline" => return deleted(delete_booking(mut g, id))
+        _ => return missing()
+    }
+    for b in [b.clone() for b in g.bookings if b.id == id && !b.is_gone] {
+        let me = g.address.clone()
+        let guests = [(p.0.clone(), p.1.clone(), if p.1 == me { word.clone() } else {
+            p.2.clone()
+        }) for p in b.guests]
+        g.book(Booking { guests, ..b })
+        return wire.Answer { status: 202 }
+    }
+    missing()
+}

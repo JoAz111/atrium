@@ -1,0 +1,276 @@
+/// [[Server]] as Microsoft Graph has it: the same mail, in one folder each, and answers in the JSON
+/// of its documentation. Like the real one it answers a batch in any order, says only what changed
+/// about a message, and leaves out nothing but the name of where a message went.
+namespace pretend
+
+priv const GRAPH: str = "https://graph.microsoft.com/v1.0"
+priv const MICROSOFT_TOKENS: str = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+priv const UPLOADS: str = "https://outlook.office.com/upload/"
+priv const LASTING: str = "IdType=\"ImmutableId\""
+/// The folders: its name in an address, its id, what people read, and the label that Gmail has.
+priv const FOLDERS: [(str, str, str, str); 7] = [
+    ("inbox", "F-inbox=", "Inbox", "INBOX"),
+    ("sentitems", "F-sent=", "Sent Items", "SENT"),
+    ("drafts", "F-drafts=", "Drafts", "DRAFT"),
+    ("junkemail", "F-junk=", "Junk Email", "SPAM"),
+    ("deleteditems", "F-deleted=", "Deleted Items", "TRASH"),
+    ("archive", "F-archive=", "Archive", "ARCHIVE"),
+    ("", "F-receipts=", "Receipts", "Label_1"),
+]
+/// A folder that somebody threw away, which is one inside the trash.
+priv const THROWN_AWAY: str = "{\"id\":\"F-old=\",\"displayName\":\"Old\",
+    \"parentFolderId\":\"F-deleted=\"}"
+
+/// What a request to Graph is about.
+priv struct Call { r: wire.Request, path: Vec<str>, query: str }
+
+priv fn graph_failure(status: u64, code: str) -> wire.Answer {
+    assert status >= 400
+    wire.Answer { status, body: "{\"error\":{\"code\":\"$code\",\"message\":\"$code\"}}" }
+}
+
+priv fn missing() -> wire.Answer { graph_failure(404, "ErrorItemNotFound") }
+priv fn made(body: str) -> wire.Answer { wire.Answer { status: 201, body: body.clone() } }
+
+/// The folder that a message is in. In Outlook it is only in one.
+priv fn folder_of(note: Note) -> u64 {
+    for i in 0..FOLDERS.len() { if note.labels.contains(FOLDERS[i].3) { return i } }
+    5
+}
+
+pub fn Server.graph(mut g: Server, r: wire.Request) -> wire.Answer {
+    assert r.url.starts_with("$GRAPH/")
+    let halves = std.text.splitn(r.url[GRAPH.len() + 1..r.url.len()].clone(), "?", 2)
+    let query = if halves.len() == 2 { halves[1].clone() } else { "" }
+    if halves[0] == "$$batch" { return g.batch(r) }
+    let path = [field("p=$part", "p") for part in halves[0].split("/")]
+    if path[0] != "me" { return missing() }
+    let call = Call { r: r.clone(), path: [path[i].clone() for i in 1..path.len()], query }
+    if call.path.is_empty() {
+        return fine("{\"id\":\"ada\",\"displayName\":\"Ada Example\",
+            \"mail\":\"${g.address}\",\"userPrincipalName\":\"${g.address}\"}")
+    }
+    let is_mail = call.path[0] == "mailFolders" || call.path[0] == "messages"
+    // Without it, every message would get another name when it moves.
+    if is_mail && !r.prefer.contains(LASTING) { return graph_failure(400, "NamesWouldNotLast") }
+    match call.path[0] {
+        "mailFolders" => g.folders(call)
+        "messages" => if call.path.len() == 1 { g.messages(call) } else { g.message(call) }
+        "calendars" | "events" => graph_calendar(mut g, call)
+        _ => missing()
+    }
+}
+
+@derive(std.Json) priv struct StepHead {
+    @std.Json(rename: "Prefer")
+    prefer: str = ""
+}
+@derive(std.Json)
+priv struct Step {
+    id: str
+    method: str
+    url: str
+    headers: StepHead = StepHead {}
+    @std.Json(raw)
+    body: str = "null"
+}
+@derive(std.Json) priv struct Steps { requests: Vec<Step> }
+
+/// The last one is answered first.
+priv fn Server.batch(mut g: Server, r: wire.Request) -> wire.Answer {
+    let .Some(asked) = (try std.json.decode<Steps>(r.body)).ok() else {
+        return graph_failure(400, "BadRequest")
+    }
+    if asked.requests.len() > 20 { return graph_failure(400, "MaxRequestsExceeded") }
+    let out: Vec<str> = []
+    for step in asked.requests {
+        let method: wire.Method = match step.method {
+            "GET" => .Get
+            "POST" => .Post
+            "PATCH" => .Patch
+            "DELETE" => .Delete
+            _ => return graph_failure(400, "BadRequest")
+        }
+        let answer = g.graph(wire.Request {
+            url: "$GRAPH${step.url}",
+            method,
+            prefer: step.headers.prefer.clone(),
+            body: if step.body == "null" { "" } else { step.body.clone() },
+        })
+        let body = if answer.body.is_empty() { "" } else { ",\"body\":${answer.body}" }
+        out.push("{\"id\":\"${step.id}\",\"status\":${answer.status},\"headers\":{}$body}")
+    }
+    out.reverse()
+    fine("{\"responses\":[${std.text.join(out, ",")}]}")
+}
+
+priv fn Server.folders(mut g: Server, call: Call) -> wire.Answer {
+    let path = call.path
+    if path.len() == 2 && path[1] == "delta" {
+        let all = [
+            "{\"id\":\"${f.1}\",\"displayName\":\"${f.2}\",\"parentFolderId\":\"F-root=\"}"
+            for f in FOLDERS
+        ]
+        all.push(THROWN_AWAY.clone())
+        let next = "\"@odata.deltaLink\":\"$GRAPH/me/mailFolders/delta?$$deltatoken=1\""
+        return fine("{\"value\":[${std.text.join(all, ",")}],$next}")
+    }
+    let at = FOLDERS.find_index { f => path.len() > 1 && (f.0 == path[1] || f.1 == path[1]) }
+    let .Some(folder) = at else { return missing() }
+    if path.len() == 2 { return fine("{\"id\":\"${FOLDERS[folder].1}\"}") }
+    if path.len() == 4 && path[3] == "delta" { return g.changes_in(folder, call.query) }
+    let found = [
+        n.clone() for n in g.notes
+        if folder_of(n) == folder && n.is_marked(call.query)
+    ]
+    g.listed(found, call)
+}
+
+/// Whether a message has the mark that a filter asks for.
+priv fn Note.is_marked(note: Note, query: str) -> bool {
+    let filter = field(query, "$$filter")
+    assert filter.contains("singleValueExtendedProperties/Any(")
+    !note.mark.is_empty() && filter.contains("ep/value eq '${note.mark}'")
+}
+
+/// A folder from its start, the newest first, or what happened since a token.
+priv fn Server.changes_in(mut g: Server, folder: u64, query: str) -> wire.Answer {
+    let id = FOLDERS[folder].1
+    let here = "$GRAPH/me/mailFolders/$id/messages/delta?"
+    let since = std.num.parse_u64(field(query, "$$deltatoken")) ?? 0
+    if since > 0 {
+        if since < g.forgotten { return graph_failure(410, "syncStateNotFound") }
+        let told: Vec<str> = []
+        let names: Vec<str> = []
+        for (at, name) in g.changed {
+            if at <= since || names.contains(name) { continue }
+            names.push(name.clone())
+            let .Some(i) = g.find(name) else { continue }
+            let note = g.notes[i]
+            told.push(if folder_of(note) != folder {
+                "{\"id\":\"$name\",\"@removed\":{\"reason\":\"deleted\"}}"
+            } else if note.first > since || note.moved > since { note.graph_json(false, 0) } else {
+                "{\"id\":\"$name\",\"isRead\":${!note.labels.contains("UNREAD")}}"
+            })
+        }
+        let next = "\"@odata.deltaLink\":\"$here$$deltatoken=${g.history}\""
+        return fine("{\"value\":[${std.text.join(told, ",")}],$next}")
+    }
+    let newest = [n.clone() for n in g.notes if folder_of(n) == folder]
+    newest.sort_by { a, b => b.sent_ms.cmp(a.sent_ms) }
+    // The first page remembers where everything stood, and later ones take that along.
+    let skip = field(query, "$$skiptoken").split("-")
+    let from = std.num.parse_u64(skip[0]) ?? 0
+    let stood = if skip.len() == 2 { skip[1].clone() } else { "${g.history}" }
+    let to = std.num.min(from + LISTED_COUNT, newest.len())
+    let told = [newest[i].graph_json(false, 0) for i in std.num.min(from, to)..to]
+    let next = if to < newest.len() {
+        "\"@odata.nextLink\":\"$here$$skiptoken=$to-$stood\""
+    } else { "\"@odata.deltaLink\":\"$here$$deltatoken=$stood\"" }
+    fine("{\"value\":[${std.text.join(told, ",")}],$next}")
+}
+
+/// Everything in the mailbox that a filter or a search finds.
+priv fn Server.messages(mut g: Server, call: Call) -> wire.Answer {
+    if call.r.method is .Post { return g.draft(call.r.body, "") }
+    let filter = field(call.query, "$$filter")
+    let words = field(call.query, "$$search").replace("\"", "")
+    let sorts = call.query.contains("orderby")
+    if sorts && !filter.is_empty() { return graph_failure(400, "InefficientFilter") }
+    let found = [
+        n.clone() for n in g.notes
+        if (!words.is_empty() && n.says(words))
+            || filter == "conversationId eq '${n.thread}'"
+            || filter == "internetMessageId eq '${n.mail_id}'"
+    ]
+    if !words.is_empty() { found.sort_by { a, b => b.sent_ms.cmp(a.sent_ms) } }
+    g.listed(found, call)
+}
+
+/// A few at a time, as every list has them.
+priv fn Server.listed(mut g: Server, found: Vec<Note>, call: Call) -> wire.Answer {
+    let is_full = call.query.contains("internetMessageHeaders")
+    if is_full { g.files_number += 1 }
+    let from = std.num.parse_u64(field(call.query, "$$skip")) ?? 0
+    let to = std.num.min(from + LISTED_COUNT, found.len())
+    let told = [
+        found[i].graph_json(is_full, g.files_number) for i in std.num.min(from, to)..to
+    ]
+    // The next address is the last one with another number.
+    let base = std.text.splitn(call.r.url, "&$$skip=", 2)[0].clone()
+    let next = if to < found.len() { ",\"@odata.nextLink\":\"$base&$$skip=$to\"" } else { "" }
+    fine("{\"value\":[${std.text.join(told, ",")}]$next}")
+}
+
+@derive(std.Json)
+priv struct Marks {
+    @std.Json(rename: "isRead")
+    is_read: Option<bool>
+    flag: Option<FlagSaid>
+    @std.Json(rename: "destinationId")
+    folder: str = ""
+}
+@derive(std.Json)
+priv struct FlagSaid {
+    @std.Json(rename: "flagStatus")
+    status: str
+}
+
+priv fn Server.message(mut g: Server, call: Call) -> wire.Answer {
+    let .Some(at) = g.find(call.path[1]) else { return missing() }
+    let is_draft = g.notes[at].labels.contains("DRAFT")
+    if call.path.len() > 2 {
+        return match call.path[2] {
+            "attachments" => g.files_of_message(at, call)
+            "send" => g.send_draft(at)
+            "createReply" => g.draft(call.r.body, call.path[1])
+            "move" => g.move_to(at, call.r.body)
+            _ => missing()
+        }
+    }
+    match call.r.method {
+        .Get => fine(g.notes[at].graph_json(false, 0))
+        .Delete => {
+            let id = g.notes[at].id.clone()
+            g.notes.retain { n => n.id != id }
+            wire.Answer { status: 204 }
+        }
+        .Patch => {
+            if is_draft { return g.fill_draft(at, call.r.body) }
+            let .Some(m) = (try std.json.decode<Marks>(call.r.body)).ok() else {
+                return graph_failure(400, "BadRequest")
+            }
+            if m.is_read is .Some(yes) { g.label(at, "UNREAD", !yes) }
+            if m.flag is .Some(flag) { g.label(at, "STARRED", flag.status == "flagged") }
+            fine(g.notes[at].graph_json(false, 0))
+        }
+        .Post | .Put => graph_failure(405, "BadRequest")
+    }
+}
+
+/// Gives a message a label, or takes it away.
+priv fn Server.label(mut g: Server, at: u64, label: str, is_on: bool) {
+    assert at < g.notes.len()
+    g.notes[at].labels.retain { l => l != label }
+    if is_on { g.notes[at].labels.push(label.clone()) }
+    g.touch(at)
+}
+
+pub fn Server.touch(mut g: Server, at: u64) {
+    g.history += 1
+    g.notes[at].history = g.history
+    g.changed.push((g.history, g.notes[at].id.clone()))
+    assert g.history > 1_000
+}
+
+priv fn Server.move_to(mut g: Server, at: u64, body: str) -> wire.Answer {
+    let folder = ((try std.json.decode<Marks>(body)).ok() ?? Marks { is_read: .None, flag: .None })
+        .folder
+    let .Some(to) = FOLDERS.find_index({ f => f.1 == folder }) else { return missing() }
+    let from = FOLDERS[folder_of(g.notes[at])].3
+    g.notes[at].labels.retain { l => l != from }
+    g.notes[at].labels.push(FOLDERS[to].3.clone())
+    g.touch(at)
+    g.notes[at].moved = g.history
+    made(g.notes[at].graph_json(false, 0))
+}

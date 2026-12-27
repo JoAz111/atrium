@@ -60,6 +60,21 @@ pub struct Time {
     pub end_ms: u64
     pub is_all_day: bool = false
     pub zone: str = ""
+    /// Only for a time that somebody chose here, and when the system knows where it is.
+    pub wall: Option<Wall> = .None
+}
+
+/// A time on the clock of whoever chose it, each moment as if that clock was in London without
+/// summer. A series keeps its time on the clock when the summer ends, so moments cannot say how
+/// far it moves.
+@derive(Eq, Show, std.Json)
+pub struct Wall {
+    /// The name of the zone, which may be another one than that of the event.
+    pub zone: str
+    pub start_ms: u64
+    pub end_ms: u64
+    /// When it started before. The same as `start_ms` for something new.
+    pub old_ms: u64
 }
 
 /// One thing that a calendar says.

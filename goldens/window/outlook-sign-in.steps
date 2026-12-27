@@ -1,0 +1,17 @@
+account
+wait Add an account
+picture sign-in
+click Microsoft
+look
+picture sign-in-microsoft
+click Copy
+wait Copied
+files
+click Continue with Microsoft
+look
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Google
+look
+click Microsoft
+picture sign-in-ready

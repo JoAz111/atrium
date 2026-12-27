@@ -8,7 +8,7 @@ priv fn enter(mut desk: Desk, ways: Ways, grant: Grant, pass: Pass) needs { Room
         b.grant = .Some(grant.clone())
         b.pass = pass.clone()
     }
-    let engine = try { sync.Engine.start(grant.address, now_ms())? } catch {
+    let engine = try { start_engine(grant)? } catch {
         e => return leave(mut desk, ways, grant.client, "The mail cannot be stored: $e")
     }
     let account = engine.account
@@ -17,24 +17,38 @@ priv fn enter(mut desk: Desk, ways: Ways, grant: Grant, pass: Pass) needs { Room
     desk.listed_ms = 0
     desk.shown = .None
     desk.planned = .None
-    let owner = core.state.Owner { name: grant.name.clone(), address: grant.address.clone() }
+    let owner = core.state.Owner {
+        name: grant.name.clone(), address: grant.address.clone(), service: grant.service(),
+    }
     tell(ways, .Account { owner })
     try { tell_unsent(ways, account)? } catch {
         e => complain(mut desk, ways, "The mail on this computer cannot be read: $e")
     }
-    let _ = ways.nudges.send(.Start { address: grant.address.clone() })
+    let _ = ways.nudges.send(.Start { grant: grant.clone() })
     // Somebody may have looked at the calendar before.
     if desk.days is .Some(days) { let _ = ways.nudges.send(.Look { window: window_of(days) }) }
 }
 
+/// Opens the mail of an account in the database.
+priv fn start_engine(
+    grant: Grant,
+) -> sync.Engine needs { wire.Line, sql.Db, std.sys.Clock } fails { sql.Error } {
+    let (name, now) = (grant.account(), now_ms())
+    match grant.service() {
+        .Google => provide { sync.Endpoint.Google } { sync.Engine.start(name, now)? }
+        .Microsoft => provide { sync.Endpoint.Microsoft } { sync.Engine.start(name, now)? }
+    }
+}
+
 priv fn sign_in(mut desk: Desk, ways: Ways, attempt: Try, code: str) needs { Room } {
+    let name = attempt.service.shown()
     let made = try { exchange(attempt, code, now_ms())? } catch {
         sync.Trouble.Refused { why } => return leave(mut desk, ways, attempt.client, why)
         sync.Trouble.Unreachable => {
-            return leave(mut desk, ways, attempt.client, "Google cannot be reached")
+            return leave(mut desk, ways, attempt.client, "$name cannot be reached")
         }
         sync.Trouble.SlowDown { .. } | sync.Trouble.SignIn | sync.Trouble.Expired => {
-            return leave(mut desk, ways, attempt.client, "Google did not accept the sign-in")
+            return leave(mut desk, ways, attempt.client, "$name did not accept the sign-in")
         }
     }
     let is_kept = app.platform.Vault.save(std.json.encode(made.0))
@@ -50,6 +64,7 @@ priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.pla
     ways.book.with { mut b =>
         b.grant = .None
         b.pass = Pass {}
+        b.is_newer = false
     }
     let _ = ways.nudges.send(.Stop)
     desk.engine = .None
@@ -77,5 +92,5 @@ priv fn sign_out(mut desk: Desk, ways: Ways) needs { Room } fails { sql.Error } 
     let folder = ways.folders.cache
     let why = if forget_all(folder) { "" } else { "Files of your mail are still in $folder" }
     leave(mut desk, ways, grant.client, why)
-    sync.store.close_account(grant.address)?
+    sync.store.close_account(grant.account())?
 }

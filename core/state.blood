@@ -40,7 +40,10 @@ pub enum Msg {
     /// `message` is [[NOTES]] for a link in the notes of an event.
     FollowLink { message: u64, link: u64 }
     ShowOlder
-    /// The number of the app at Google, as it is being typed.
+    ChooseService { service: Service }
+    /// The address that the service has to know.
+    CopyAddress { address: str }
+    /// The number of the app at the service, as it is being typed.
     EditClient { text: str }
     SignIn
     /// Asks whether to sign out, or stops asking.
@@ -78,6 +81,8 @@ pub enum Effect {
     Scroll { is_down: bool }
     /// In the browser.
     OpenAddress { address: str }
+    /// Brings [[News.Copied]].
+    Copy { text: str }
     /// Brings [[News.Draft]]: the one that was left last, or a new one.
     StartDraft { kind: core.draft.Kind, thread: Option<u64> }
     SaveDraft { draft: core.draft.Draft }
@@ -130,7 +135,11 @@ pub enum Effect {
 
 /// Whose mail it is.
 @derive(Eq, Show)
-pub struct Owner { pub name: str = "", pub address: str = "" }
+pub struct Owner {
+    pub name: str = ""
+    pub address: str = ""
+    pub service: Service = .Google
+}
 
 /// An answer to [[Effect.LoadMail]], which also comes by itself when something changed.
 @derive(Eq, Show)
@@ -167,6 +176,7 @@ pub enum News {
     SignedOut { client: str, why: str }
     /// Something is wrong that the reader of the mail should know, or no longer when it is empty.
     Status { text: str }
+    Copied
     Thread { visit: u64, messages: Vec<core.mail.Message> }
     ThreadFailed { visit: u64 }
     Draft { draft: core.draft.Draft }
@@ -225,7 +235,12 @@ pub struct State {
     pub visit: u64 = 0
     pub access: Access = .Unknown
     pub owner: Owner = Owner {}
+    /// Where somebody signs in, with the number of their app there, and that for the other one.
+    pub service: Service = .Google
     pub client: str = ""
+    pub other_client: str = ""
+    /// Whether the address for the service was copied.
+    pub has_copied: bool = false
     /// Whether it is being asked if the reader of the mail wants to sign out.
     pub is_leaving: bool = false
     /// What is wrong, in words, or nothing.

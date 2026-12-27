@@ -1,5 +1,5 @@
-/// Lets someone sign in at Google, in the browser of the system, and brings back the answer. The
-/// app never sees a password.
+/// Lets someone sign in at a mail service, in the browser of the system, and brings back the
+/// answer. The app never sees a password.
 Package {
     name: "consent"
     version: "0.0.1"

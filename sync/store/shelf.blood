@@ -1,7 +1,7 @@
 /// Accounts and their boxes. Every function here works inside the transaction of its caller.
 namespace sync.store
 
-/// More labels or folders than this are left out. Gmail itself stops at 10,000.
+/// More labels or folders than this are left out. Gmail itself stops at 10,000 labels.
 pub const BOXES_COUNT_MAX: u64 = 10_000
 
 @derive(sql.Row)

@@ -10,6 +10,7 @@ Package {
         Dep { name: "core", caps: [] }
         Dep { name: "gmail", caps: [.Clock] }
         Dep { name: "mime", caps: [] }
+        Dep { name: "outlook", caps: [.Clock] }
         Dep { name: "page", caps: [], allow_ffi: true }
         Dep { name: "preview", caps: [], allow_ffi: true }
         Dep { name: "reader", caps: [] }

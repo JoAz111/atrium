@@ -1,0 +1,199 @@
+/// Series in a Microsoft calendar: changing all of one, or what is left of it from one time on.
+namespace outlook
+
+/// What the later part of a series has from the whole. Whoever comes has to be told again.
+priv const INHERITED: [str; 11] = [
+    "subject", "body", "location", "isAllDay", "isReminderOn", "reminderMinutesBeforeStart",
+    "categories", "showAs", "sensitivity", "importance", "isOnlineMeeting",
+]
+priv const TIMES_PAGES_COUNT_MAX: u64 = 20
+
+@derive(std.Json) priv struct Marked { value: str = "" }
+@derive(std.Json)
+priv struct RawSeries {
+    @std.Json(rename: "@odata.etag")
+    etag: str = ""
+    start: Option<Stamp>
+    end: Option<Stamp>
+    @std.Json(rename: "originalStartTimeZone")
+    zone: Option<str>
+    @std.Json(rename: "isAllDay")
+    is_all_day: Option<bool>
+    recurrence: Option<Recurrence>
+    @std.Json(rename: "cancelledOccurrences")
+    cancelled: Option<Vec<str>>
+    attendees: Option<Vec<Attendee>>
+    @std.Json(rename: "singleValueExtendedProperties")
+    marks: Option<Vec<Marked>>
+}
+
+/// A series, with its first time on the clock of its own zone.
+priv struct Series { raw: RawSeries, body: str, zone: str, wall: sync.Placed, origin_ms: u64 }
+
+/// None when the series is gone, or when this wish was done before.
+priv fn find_series(
+    name: str,
+    turn: sync.Turn,
+) -> Option<Series> needs { wire.Line } fails { sync.Trouble } {
+    let path = event_path(turn.series)
+    let marks = encoded("singleValueExtendedProperties($$filter=id eq ${literal(MARK)})")
+    let answer = wire.ask_one(wire.Request {
+        prefer: "$LASTING, $IN_UTC", ..asked("$path?$$expand=$marks")
+    })?
+    if answer.status == 404 { return .None }
+    let raw = read<RawSeries>(answer)?
+    if (raw.marks ?? []).any({ m => m.value == name }) { return .None }
+    let .Some(first_ms) = ms_of(raw.start) else { return .None }
+    if first_ms > turn.origin_ms { return .None }
+    let zone = if raw.is_all_day ?? false { "UTC" } else { (raw.zone ?? "UTC").clone() }
+    // The same series once more, now on its own clock: only Graph knows every zone by its name.
+    let fields = "start,end,cancelledOccurrences"
+    let seen = read<RawSeries>(wire.ask_one(wire.Request {
+        prefer: "$LASTING, outlook.timezone=${std.json.encode(zone)}",
+        ..asked("$path?$$select=$fields")
+    })?)?
+    let .Some(start_ms) = ms_of(seen.start) else { fail nonsense() }
+    let .Some(end_ms) = ms_of(seen.end) else { fail nonsense() }
+    if end_ms <= start_ms { fail nonsense() }
+    // Each time is a number of whole days after the first one, on a clock that may be an hour off.
+    let days = (turn.origin_ms - first_ms + sync.DAY_MS / 2) / sync.DAY_MS
+    .Some(Series {
+        raw: RawSeries { cancelled: seen.cancelled.clone(), ..raw },
+        body: answer.body.clone(),
+        zone,
+        wall: sync.Placed { start_ms, end_ms },
+        origin_ms: start_ms + days * sync.DAY_MS,
+    })
+}
+
+/// Leaves only the times before this one.
+priv fn end_series(
+    name: str,
+    turn: sync.Turn,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    let whole = sync.Kept.Series { remote: turn.series.clone() }
+    let .Some(s) = find_series(name, turn)? else { return whole }
+    if s.origin_ms == s.wall.start_ms {
+        let _ = drop(turn.series)?
+        return whole
+    }
+    let .Some(rule) = s.raw.recurrence else { fail nonsense() }
+    let ended = std.json.encode(rule.ended(s.origin_ms))
+    let fields: Vec<str> = ["\"recurrence\":$ended", mark(name)]
+    let _ = patch(turn.series, Revision { fields, etag: s.raw.etag.clone() })?
+    whole
+}
+
+/// Changes a whole series, or what is left of it from one time on. For that a new series starts
+/// there, and only then the old one ends, so that a stop between the two loses nothing.
+priv fn change_series(
+    calendar: str,
+    name: str,
+    change: sync.EventChange,
+    reach: core.calendar.Reach,
+    turn: sync.Turn,
+) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
+    let whole = sync.Kept.Series { remote: turn.series.clone() }
+    let .Some(s) = find_series(name, turn)? else { return whole }
+    let .Some(rule) = s.raw.recurrence else { fail nonsense() }
+    let is_whole = reach is .All || s.origin_ms == s.wall.start_ms
+    let next = if is_whole { rule } else { rule.left_over(times_before(turn, s)?)? }
+    let old_ms = if is_whole { s.wall.start_ms } else { s.origin_ms }
+    let at = moved(s, old_ms, change)
+    let fields = fields_of(sync.EventChange { time: .None, ..change.clone() })
+    let is_moved = change.time.is_some()
+    if is_whole {
+        if is_moved {
+            let shifted = next.shifted(old_ms, at.wall.start_ms)?
+            fields.append_move(time_fields(at))
+            fields.push("\"recurrence\":${std.json.encode(shifted)}")
+        }
+        fields.push(mark(name))
+        let _ = patch(turn.series, Revision { fields, etag: s.raw.etag.clone() })?
+        return whole
+    }
+    let shifted = next.shifted(old_ms, at.wall.start_ms)?
+    fields.append_move(time_fields(at))
+    fields.push("\"recurrence\":${std.json.encode(shifted)}")
+    fields.append_move(inherited(s, fields)?)
+    let made = insert(calendar, name, fields)?
+    try { end_series(name, turn)? } catch {
+        sync.Trouble.Refused { why } => {
+            // Otherwise both series would have these times.
+            if made is .Series { remote } { let _ = drop(remote)? }
+            fail sync.Trouble.Refused { why }
+        }
+        t => fail t
+    }
+}
+
+/// Where a series starts that started at `old_ms`, on its own clock. It moves as far as the one
+/// time did that somebody moved, on the clock of whoever did.
+priv fn moved(s: Series, old_ms: u64, change: sync.EventChange) -> Clock {
+    let length_ms = s.wall.end_ms - s.wall.start_ms
+    let .Some(time) = change.time else {
+        let wall = sync.Placed { start_ms: old_ms, end_ms: old_ms + length_ms }
+        return Clock { wall, zone: s.zone.clone(), is_all_day: s.raw.is_all_day ?? false }
+    }
+    let .Some(w) = time.wall else { return placed_in(time) }
+    let start_ms = (old_ms + w.start_ms).saturating_sub(w.old_ms)
+    let wall = sync.Placed { start_ms, end_ms: start_ms + w.end_ms - w.start_ms }
+    assert wall.start_ms < wall.end_ms
+    Clock { wall, zone: s.zone.clone(), is_all_day: time.is_all_day }
+}
+
+/// What the new series has from the old one, apart from what is in `fields` already.
+priv fn inherited(s: Series, fields: [str]) -> Vec<str> fails { sync.Trouble } {
+    let whole = (try std.json.decode<std.json.Value>(s.body)).ok()
+    let .Some(.Object { keys, values }) = whole else { fail nonsense() }
+    let out: Vec<str> = []
+    for i in 0..keys.len() {
+        let key = keys[i]
+        if !INHERITED.any({ name => name == key }) { continue }
+        if fields.any({ f => f.starts_with("\"$key\":") }) { continue }
+        out.push("\"$key\":${std.json.encode(values[i])}")
+    }
+    let guests: Vec<mime.Person> = []
+    for a in s.raw.attendees ?? [] {
+        if (Recipient { email: a.email.clone() }).person() is .Some(p) { guests.push(p) }
+    }
+    if !guests.is_empty() { out.push("\"attendees\":${invited(guests)}") }
+    assert out.len() <= INHERITED.len() + 1
+    out
+}
+
+/// How many times of a series come before the one that is changed, those left out among them. Only
+/// a series with a number of times needs it.
+priv fn times_before(
+    turn: sync.Turn,
+    s: Series,
+) -> u64 needs { wire.Line } fails { sync.Trouble } {
+    let .Some(rule) = s.raw.recurrence else { return 0 }
+    if !rule.is_counted() { return 0 }
+    let day = wire.moment(s.origin_ms)[0..10].clone()
+    // The name of one that was left out ends with its day.
+    let count = [1u64 for name in s.raw.cancelled ?? [] if last_day(name) < day].len()
+    let from = wire.moment(turn.origin_ms.saturating_sub(rule.longest_ms()))
+    let to = wire.moment(turn.origin_ms + 366 * sync.DAY_MS)
+    let days = "startDateTime=$from&endDateTime=$to"
+    let next = asked("${event_path(turn.series)}/instances?$days&$$select=originalStart,start,id")
+    for _ in 0..TIMES_PAGES_COUNT_MAX {
+        let page = read<RawEvents>(wire.ask_one(wire.Request {
+            prefer: "$LASTING, $IN_UTC, odata.maxpagesize=200", ..next.clone()
+        })?)?
+        for raw in page.value {
+            let origin_ms = wire.ms_of(raw.origin ?? "") ?? ms_of(raw.start) ?? std.u64.MAX
+            if origin_ms < turn.origin_ms { count += 1 }
+        }
+        if page.next.is_empty() { return count }
+        next = asked_link(page.next)?
+    }
+    fail sync.Trouble.Refused { why: BY_HAND }
+}
+
+/// The day at the end of `OID.AAMk….2026-12-20`.
+priv fn last_day(name: str) -> str {
+    let parts = name.split(".")
+    assert !parts.is_empty()
+    parts[parts.len() - 1].clone()
+}

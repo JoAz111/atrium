@@ -47,7 +47,7 @@ priv fn keep_deed(
         }
         .Move { event, start, end, reach } => {
             let .Some(row) = sync.store.event(event)? else { return false }
-            let time = time_of(start, end, row.is_all_day, row.zone)
+            let time = time_of(start, end, row.is_all_day, .Some(row))
             sync.wish(event, name, .Change { change: sync.EventChange { time }, reach })?
         }
     }
@@ -57,7 +57,7 @@ priv fn time_of(
     start: core.day.Minute,
     end: core.day.Minute,
     is_all_day: bool,
-    zone: str,
+    old: Option<sync.store.EventFacts>,
 ) -> Option<sync.Time> needs { app.platform.Zone, std.sys.Clock } {
     assert start < end
     let (start_ms, end_ms) = if is_all_day { (start * MINUTE_MS, end * MINUTE_MS) } else {
@@ -65,9 +65,21 @@ priv fn time_of(
     }
     // The clock may skip the whole of it in spring.
     let after_ms = std.num.max(end_ms, start_ms + MINUTE_MS)
-    let name = if zone.is_empty() { app.platform.Zone.name() } else { zone.clone() }
+    let here = app.platform.Zone.name()
+    let from = if old is .Some(e) { placed(e.from_ms(), e.from_ms() + 1, e.is_all_day).0 } else {
+        start
+    }
+    let wall = if here.is_empty() { Option<sync.Wall>.None } else {
+        Option.Some(sync.Wall {
+            zone: here.clone(),
+            start_ms: start * MINUTE_MS,
+            end_ms: end * MINUTE_MS,
+            old_ms: from * MINUTE_MS,
+        })
+    }
+    let zone = if old is .Some(e) && !e.zone.is_empty() { e.zone.clone() } else { here }
     assert after_ms > start_ms
-    .Some(sync.Time { start_ms, end_ms: after_ms, is_all_day, zone: name })
+    .Some(sync.Time { start_ms, end_ms: after_ms, is_all_day, zone, wall })
 }
 
 priv fn plan_new(
@@ -79,7 +91,7 @@ priv fn plan_new(
         title: .Some(f.title.trim().clone()),
         place: .Some(f.place.trim().clone()),
         notes: .Some(f.notes.trim().clone()),
-        time: time_of(f.start, f.end, f.is_all_day, ""),
+        time: time_of(f.start, f.end, f.is_all_day, .None),
     }
     sync.plan_event(f.source, name, change, sync.EventPlan {
         guests: [person.address.clone() for person in mime.people(f.guests)],
@@ -104,7 +116,7 @@ priv fn change_of(
         title: differing(f.title, row.title),
         place: differing(f.place, row.place),
         notes: if is_same_text { .None } else { .Some(f.notes.trim().clone()) },
-        time: if is_same_time { .None } else { time_of(f.start, f.end, f.is_all_day, row.zone) },
+        time: if is_same_time { .None } else { time_of(f.start, f.end, f.is_all_day, .Some(row)) },
     }
     assert out.reply.is_none()
     .Some(out)

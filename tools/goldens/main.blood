@@ -20,6 +20,7 @@ priv fn answer(folder: str, name: str, text: str) -> str {
     if folder == "file" && name.ends_with(".kinds") { return describe_kinds(text) }
     if folder == "file" { return describe_files(text) }
     if name.ends_with(".names") { return describe_names(text) }
+    if name.ends_with(".quoted") { return "${reader.inner(text)}\n" }
     if name.ends_with(".html") { return describe(reader.from_html(text)) }
     describe(reader.from_text(text))
 }

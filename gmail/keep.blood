@@ -76,13 +76,16 @@ priv fn keep_wish(
         .Delete { reach } => {
             let turn = if reach is .One { Option<sync.Turn>.None } else { target.turn.clone() }
             let .Some(t) = turn else { return drop(calendar, target.remote)? }
-            if reach is .All { return as_series(drop(calendar, t.series)?) }
+            if reach is .All { return as_series(drop(calendar, t.series)?, t.series) }
             end_series(calendar, name, t)?
         }
     }
 }
 
-priv fn as_series(kept: sync.Kept) -> sync.Kept { if kept is .Gone { .Series } else { kept } }
+priv fn as_series(kept: sync.Kept, series: str) -> sync.Kept {
+    assert !series.is_empty()
+    if kept is .Gone { .Series { remote: series.clone() } } else { kept }
+}
 
 /// What is different, as Google names it. What did not change is left out.
 priv fn fields_of(change: sync.EventChange, me: str) -> Vec<str> {
@@ -143,7 +146,7 @@ priv fn create(
         fields.push("\"conferenceData\":$asked")
     }
     let kept = insert(calendar, name, "{${std.text.join(fields, ",")}}")?
-    if plan.repeats is .Never { kept } else { as_series(kept) }
+    if plan.repeats is .Never { kept } else { as_series(kept, name) }
 }
 
 /// Adds an event. When its name is taken, it was added before and the answer got lost.
@@ -160,7 +163,7 @@ priv fn insert(
         answer = wire.ask_one(wire.Request { url: event_url(calendar, name) })?
     }
     let kept = kept_of(answer)?
-    if answer.body.contains("\"recurrence\"") { .Series } else { kept }
+    if answer.body.contains("\"recurrence\"") { .Series { remote: name.clone() } } else { kept }
 }
 
 /// Other words for an event, as Google names them.
@@ -243,12 +246,14 @@ priv fn end_series(
     name: str,
     turn: sync.Turn,
 ) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
-    let .Some(s) = find_series(calendar, name, turn)? else { return .Series }
-    if s.start_ms == turn.origin_ms { return as_series(drop(calendar, turn.series)?) }
+    let .Some(s) = find_series(calendar, name, turn)? else {
+        return .Series { remote: turn.series.clone() }
+    }
+    if s.start_ms == turn.origin_ms { return as_series(drop(calendar, turn.series)?, turn.series) }
     let lines = ended(s.raw.recurrence, turn.origin_ms, s.raw.start.moment.is_empty())?
     let fields: Vec<str> = [listed(lines), mark(name)]
     let _ = patch(calendar, turn.series, Revision { fields, etag: s.raw.etag.clone() })?
-    .Series
+    .Series { remote: turn.series.clone() }
 }
 
 /// By how many days on the wall a series moves when each of its times moves by `delta_ms`. They all
@@ -272,7 +277,9 @@ priv fn change_series(
     reach: core.calendar.Reach,
     turn: sync.Turn,
 ) -> sync.Kept needs { wire.Line } fails { sync.Trouble } {
-    let .Some(s) = find_series(calendar, name, turn)? else { return .Series }
+    let .Some(s) = find_series(calendar, name, turn)? else {
+        return .Series { remote: turn.series.clone() }
+    }
     let is_whole = reach is .All || s.start_ms == turn.origin_ms
     let lines = s.raw.recurrence.clone()
     if !is_whole { lines = left_over(lines, times_before(calendar, s)?)? }
@@ -298,7 +305,7 @@ priv fn change_series(
         if change.time.is_some() { fields.push(listed(lines)) }
         fields.push(mark(name))
         let _ = patch(calendar, turn.series, Revision { fields, etag: s.raw.etag.clone() })?
-        return .Series
+        return .Series { remote: turn.series.clone() }
     }
     fields.append_move(inherited(s.body, fields)?)
     fields.push(listed(lines))

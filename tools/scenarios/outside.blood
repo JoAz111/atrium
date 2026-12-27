@@ -1,0 +1,63 @@
+/// What this computer does for an account in a scenario: its clock, passwords, pages and files.
+namespace scenarios
+
+pub layer std.sys.Clock.FromNoon(start: std.time.Timestamp): std.sys.Clock needs {
+    std.sys.Clock
+} {
+    fn now() -> u64 { std.sys.Clock.now() }
+    fn wall() -> std.time.Timestamp {
+        let passed_ns = std.sys.Clock.wall().ns - start.ns
+        std.time.Timestamp { ns: NOON_MS.to_i64() * 1_000_000 + passed_ns }
+    }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) { std.sys.Clock.sleep(d) }
+}
+
+/// What a password store and a browser do, without either.
+pub layer app.platform.Vault.Pocket(kept: Mutex<Option<str>>): app.platform.Vault {
+    fn load() -> Option<str> { kept.with { mut k => k.clone() } }
+    fn save(secret: str) -> bool {
+        kept.with { mut k => k = .Some(secret.clone()) }
+        true
+    }
+    fn clear() { kept.with { mut k => k = .None } }
+}
+
+pub layer app.platform.Zone.London: app.platform.Zone { fn name() -> str { "Europe/London" } }
+
+/// Someone who says yes at once. `answer` is the address that the service leads back to.
+pub layer app.platform.Asking.Willing(
+    server: Mutex<pretend.Server>,
+    answer: Mutex<str>,
+): app.platform.Asking {
+    fn open(_window: u64, page: str, scheme: str) -> bool {
+        let query = std.text.splitn(page, "?", 2)[1].clone()
+        let state = (try std.url.query_param(query, "state")).ok() ?? ""
+        let back = (try std.url.query_param(query, "redirect_uri")).ok() ?? ""
+        assert back.starts_with("$scheme:")
+        server.with { mut g => g.code = "code1" }
+        answer.with { mut a => a = "$back?state=$state&code=code1&scope=email" }
+        true
+    }
+    fn answer() -> app.platform.Consent {
+        let text = answer.with { mut a => std.mem.replace(mut a, "") }
+        if text.is_empty() { .NotYet } else { .Address { text } }
+    }
+}
+
+/// What the next paste would give, written down.
+pub layer app.platform.Clipboard.Noted(notes: Mutex<Vec<str>>): app.platform.Clipboard {
+    fn copy(_window: u64, text: str) -> bool {
+        notes.with { mut n => n.push(text.clone()) }
+        true
+    }
+}
+
+/// What the system would show, written down.
+pub layer app.platform.Files.Noted(notes: Mutex<Vec<str>>): app.platform.Files {
+    fn show(_window: u64, path: str) -> bool {
+        notes.with { mut n => n.push(path.clone()) }
+        true
+    }
+    fn mark(_path: str) -> bool { true }
+}

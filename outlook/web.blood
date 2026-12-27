@@ -1,0 +1,136 @@
+/// Asks Microsoft Graph, one thing at a time or many at once, and reads what it says when something
+/// is wrong. See https://learn.microsoft.com/graph/api/overview.
+namespace outlook
+
+priv const SERVER: str = "https://graph.microsoft.com/v1.0"
+/// Without it, a message gets another name whenever it moves to another folder.
+priv const LASTING: str = "IdType=\"ImmutableId\""
+/// Graph takes no more in one batch.
+priv const BATCH_COUNT_MAX: u64 = 20
+priv const WHY_BYTES_MAX: u64 = 300
+
+@derive(std.Json) priv struct Fault { code: str = "", message: str = "" }
+@derive(std.Json) priv struct Failure { error: Fault }
+
+priv const SLOW: [str; 4] = [
+    "ApplicationThrottled", "MailboxConcurrency", "TooManyRequests", "ErrorServerBusy",
+]
+priv const OLD: [str; 3] = ["syncStateNotFound", "SyncStateNotFound", "resyncRequired"]
+
+priv fn fault_of(answer: wire.Answer) -> Fault {
+    try { std.json.decode<Failure>(answer.body)?.error } catch { std.json.Bad { .. } => Fault {} }
+}
+
+/// What an answer without anything useful in it means. See "Microsoft Graph error responses".
+pub fn trouble(answer: wire.Answer) -> sync.Trouble {
+    assert !answer.is_good()
+    let fault = fault_of(answer)
+    let is_slow = SLOW.any({ code => code == fault.code }) || answer.status == 429
+    if is_slow || (answer.status >= 500 && answer.wait_s > 0) {
+        return .SlowDown { wait_ms: answer.wait_s * 1_000 }
+    }
+    if answer.status == 401 { return .SignIn }
+    if answer.status == 410 || OLD.any({ code => code == fault.code }) { return .Expired }
+    // 412: somebody else was faster. It is read once more, and then tried again.
+    if answer.status == 0 || answer.status == 412 || answer.status >= 500 { return .Unreachable }
+    let why = if fault.message.is_empty() { "Outlook said ${answer.status}" } else { fault.message }
+    let end = why.floor_char_boundary(std.num.min(why.len(), WHY_BYTES_MAX))
+    assert end <= WHY_BYTES_MAX
+    .Refused { why: why[0..end].clone() }
+}
+
+/// `path` starts with a slash, and what is in it is encoded already.
+priv fn asked(path: str) -> wire.Request {
+    assert path.starts_with("/")
+    assert !path.contains(" ")
+    wire.Request { url: "$SERVER$path", prefer: LASTING }
+}
+
+/// Goes on where Graph said. It is a whole address, and must not lead the pass anywhere else.
+priv fn asked_link(link: str) -> wire.Request fails { sync.Trouble } {
+    if !link.starts_with("$SERVER/") || link.contains(" ") { fail sync.Trouble.Expired }
+    wire.Request { url: link.clone(), prefer: LASTING }
+}
+
+priv fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    assert !out.contains("/")
+    assert !out.contains(" ")
+    out
+}
+
+/// `text` between the quotes of a filter.
+priv fn literal(text: str) -> str { "'${text.replace("'", "''")}'" }
+
+priv fn get<T: std.Json>(
+    path: str,
+) -> T needs { wire.Line } fails { sync.Trouble } { read<T>(wire.ask_one(asked(path))?)? }
+
+priv fn read<T: std.Json>(answer: wire.Answer) -> T fails { sync.Trouble } {
+    if !answer.is_good() { fail trouble(answer) }
+    try { std.json.decode<T>(answer.body)? } catch {
+        std.json.Bad { .. } => fail nonsense()
+    }
+}
+
+priv fn nonsense() -> sync.Trouble { .Refused { why: "Outlook's answer makes no sense" } }
+
+@derive(std.Json)
+priv struct StepHead {
+    @std.Json(rename: "Retry-After")
+    wait: str = ""
+}
+@derive(std.Json)
+priv struct Step {
+    id: str
+    status: u64
+    headers: StepHead = StepHead {}
+    @std.Json(raw)
+    body: str = "null"
+}
+@derive(std.Json) priv struct Steps { responses: Vec<Step> = [] }
+
+/// Asks for many things at once, and returns an answer for each in the same order. One that Graph
+/// left out has status 0.
+priv fn batch(
+    requests: Vec<wire.Request>,
+) -> Vec<wire.Answer> needs { wire.Line } fails { sync.Trouble } {
+    let out = [wire.Answer {} for _ in requests]
+    let from: u64 = 0
+    // Ends: each round takes at least one request, and there are only so many.
+    while from < requests.len() {
+        let to = std.num.min(from + BATCH_COUNT_MAX, requests.len())
+        let steps = [step(i, requests[i]) for i in from..to]
+        let sent = wire.Request {
+            url: "$SERVER/$$batch",
+            method: .Post,
+            body: "{\"requests\":[${std.text.join(steps, ",")}]}",
+        }
+        for s in read<Steps>(wire.ask_one(sent)?)?.responses {
+            let .Some(at) = (try std.num.parse_u64(s.id)).ok() else { continue }
+            if at < from || at >= to { continue }
+            let wait_s = std.num.parse_u64(s.headers.wait) ?? 0
+            out[at] = wire.Answer { status: s.status, body: s.body.clone(), wait_s }
+        }
+        from = to
+    }
+    assert out.len() == requests.len()
+    out
+}
+
+priv fn step(at: u64, r: wire.Request) -> str {
+    assert r.url.starts_with("$SERVER/")
+    let path = std.json.encode(r.url[SERVER.len()..r.url.len()].clone())
+    let method = match r.method {
+        .Get => "GET"
+        .Post => "POST"
+        .Patch => "PATCH"
+        .Put => "PUT"
+        .Delete => "DELETE"
+    }
+    let kind = if r.body.is_empty() { "" } else { ",\"Content-Type\":\"application/json\"" }
+    let head = "{\"Prefer\":${std.json.encode(r.prefer)}$kind}"
+    let body = if r.body.is_empty() { "" } else { ",\"body\":${r.body}" }
+    "{\"id\":\"$at\",\"method\":\"$method\",\"url\":$path,\"headers\":$head$body}"
+}

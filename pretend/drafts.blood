@@ -1,0 +1,255 @@
+/// Mail in the JSON of Microsoft Graph, and how a draft becomes a mail that was sent.
+namespace pretend
+
+@derive(std.Json) priv struct Mailbox { address: str, name: str = "" }
+@derive(std.Json)
+pub struct Party {
+    @std.Json(rename: "emailAddress")
+    email: Mailbox
+}
+@derive(std.Json)
+pub struct TextSaid {
+    @std.Json(rename: "contentType")
+    kind: str
+    content: str
+}
+@derive(std.Json) priv struct Extra { id: str, value: str }
+@derive(std.Json)
+priv struct DraftSaid {
+    subject: Option<str>
+    body: Option<TextSaid>
+    @std.Json(rename: "toRecipients")
+    to: Vec<Party> = []
+    @std.Json(rename: "ccRecipients")
+    cc: Vec<Party> = []
+    @std.Json(rename: "bccRecipients")
+    bcc: Vec<Party> = []
+    @std.Json(rename: "singleValueExtendedProperties")
+    extras: Vec<Extra> = []
+}
+@derive(std.Json) priv struct ReplySaid { message: DraftSaid }
+@derive(std.Json)
+priv struct FileSaid {
+    name: str
+    @std.Json(rename: "contentType")
+    kind: str
+    @std.Json(rename: "contentId")
+    content_id: str = ""
+    @std.Json(rename: "contentBytes")
+    data: str = ""
+    size: u64 = 0
+}
+@derive(std.Json)
+priv struct SessionSaid {
+    @std.Json(rename: "AttachmentItem")
+    item: FileSaid
+}
+
+priv fn party(p: mime.Person) -> str {
+    let name = if p.name.is_empty() { p.address.clone() } else { p.name.clone() }
+    assert !p.address.is_empty()
+    "{\"emailAddress\":{\"name\":${std.json.encode(name)},\"address\":\"${p.address}\"}}"
+}
+
+priv fn parties(header: str) -> str {
+    let all = [party(p) for p in mime.people(header)]
+    assert all.len() <= mime.PEOPLE_COUNT_MAX
+    "[${std.text.join(all, ",")}]"
+}
+
+/// `2026-12-20T12:00:00Z`: Graph has no milliseconds for mail.
+priv fn second_of(ms: u64) -> str {
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 })
+    assert text.len() >= 19
+    "${text[0..19]}Z"
+}
+
+/// Moves do not count as changes. Later changes have later times, a second for each.
+pub fn Note.graph_json(note: Note, is_full: bool, number: u64) -> str {
+    assert !note.id.is_empty()
+    let changed_ms = note.sent_ms + (note.history - 1_000) * 1_000
+    let is_other = note.labels.any { l => l.starts_with("CATEGORY_") }
+    let flag = if note.labels.contains("STARRED") { "flagged" } else { "notFlagged" }
+    let sender = mime.people(note.from)
+    let fields: Vec<str> = [
+        "\"@odata.etag\":\"W/\\\"${note.history}\\\"\"",
+        "\"id\":\"${note.id}\"",
+        "\"conversationId\":\"${note.thread}\"",
+        "\"parentFolderId\":\"${FOLDERS[folder_of(note)].1}\"",
+        "\"lastModifiedDateTime\":\"${second_of(changed_ms)}\"",
+        "\"receivedDateTime\":\"${second_of(note.sent_ms)}\"",
+        "\"subject\":${if note.subject.is_empty() { "null" } else {
+            std.json.encode(note.subject)
+        }}",
+        "\"bodyPreview\":${std.json.encode("It's about\r\n${note.subject}")}",
+        "\"from\":${if sender.is_empty() { "null" } else { party(sender[0]) }}",
+        "\"toRecipients\":${parties(note.to)}",
+        "\"ccRecipients\":${parties(note.cc)}",
+        "\"inferenceClassification\":\"${if is_other { "other" } else { "focused" }}\"",
+        "\"hasAttachments\":${note.files.any { f => f.content_id.is_empty() }}",
+        "\"isRead\":${!note.labels.contains("UNREAD")}",
+        "\"flag\":{\"flagStatus\":\"$flag\"}",
+    ]
+    if is_full {
+        let whole = "<html><head></head><body>${note.html}</body></html>"
+        let files = [note.file_json(i, number) for i in 0..note.files.len()]
+        fields.push("\"internetMessageId\":${std.json.encode(note.mail_id)}")
+        fields.push("\"internetMessageHeaders\":[{\"name\":\"References\",
+            \"value\":${std.json.encode(note.answers)}}]")
+        fields.push("\"replyTo\":[]")
+        fields.push("\"body\":{\"contentType\":\"html\",\"content\":${std.json.encode(whole)}}")
+        fields.push("\"attachments\":[${std.text.join(files, ",")}]")
+    }
+    "{${std.text.join(fields, ",")}}"
+}
+
+priv fn Note.file_json(note: Note, at: u64, _number: u64) -> str {
+    let f = note.files[at]
+    let is_inside = !f.content_id.is_empty()
+    let id = if is_inside { std.json.encode(f.content_id) } else { "null" }
+    assert !f.name.is_empty()
+    "{\"@odata.type\":\"#microsoft.graph.fileAttachment\",\"id\":\"${note.id}-file$at\",
+        \"name\":${std.json.encode(f.name)},\"contentType\":\"${f.kind}\",
+        \"size\":${f.data.len()},\"isInline\":$is_inside,\"contentId\":$id}"
+}
+
+priv fn headed(all: [Party]) -> str {
+    let people = [
+        (mime.Person { name: p.email.name.clone(), address: p.email.address.clone() }).written()
+        for p in all
+    ]
+    assert people.len() == all.len()
+    std.text.join(people, ", ")
+}
+
+/// A new draft, on its own or as an answer. Outlook writes the other mail into an answer.
+pub fn Server.draft(mut g: Server, body: str, answered: str) -> wire.Answer {
+    let is_answer = !answered.is_empty()
+    let said = if is_answer {
+        let .Some(r) = (try std.json.decode<ReplySaid>(body)).ok() else {
+            return graph_failure(400, "ErrorInvalidRequest")
+        }
+        std.json.encode(r.message)
+    } else { body.clone() }
+    let id = "sent${g.notes.len()}"
+    let original = if is_answer { g.find(answered) } else { Option<u64>.None }
+    let note = Note {
+        id: id.clone(),
+        thread: if original is .Some(at) { g.notes[at].thread.clone() } else { id.clone() },
+        labels: ["DRAFT"],
+        from: "Ada Example <${g.address}>",
+        to: "",
+        subject: "",
+        html: "<p>What the other one wrote.</p>",
+        sent_ms: g.now_ms,
+        mail_id: "<$id@mail.example.com>",
+        answers: if original is .Some(at) { g.notes[at].mail_id.clone() } else { "" },
+    }
+    // Its pictures come along, though nobody asked for them.
+    if is_answer {
+        note.files = [mime.File { name: "old.png", kind: "image/png", data: [1], content_id: "o" }]
+    }
+    g.deliver(note)
+    let _ = g.fill_draft(g.notes.len() - 1, said)
+    made(g.notes[g.notes.len() - 1].graph_json(false, 0))
+}
+
+pub fn Server.fill_draft(mut g: Server, at: u64, body: str) -> wire.Answer {
+    let .Some(d) = (try std.json.decode<DraftSaid>(body)).ok() else {
+        return graph_failure(400, "ErrorInvalidRequest")
+    }
+    let old = g.notes[at].clone()
+    let to = headed(d.to)
+    g.notes[at] = Note {
+        subject: (d.subject ?? old.subject.clone()).clone(),
+        html: if d.body is .Some(b) { b.content.clone() } else { old.html.clone() },
+        to: if to.is_empty() { old.to.clone() } else { to },
+        cc: headed(d.cc),
+        bcc: headed(d.bcc),
+        mark: if d.extras.is_empty() { old.mark.clone() } else { d.extras[0].value.clone() },
+        ..old
+    }
+    g.touch(at)
+    assert g.notes[at].labels.contains("DRAFT")
+    fine(g.notes[at].graph_json(false, 0))
+}
+
+pub fn Server.send_draft(mut g: Server, at: u64) -> wire.Answer {
+    let n = g.notes[at].clone()
+    let to = "${n.to}${n.cc}${n.bcc}"
+    if !to.contains("@") || to.contains("@invalid") {
+        return graph_failure(400, "ErrorInvalidRecipients")
+    }
+    g.notes[at].labels = ["SENT"]
+    g.touch(at)
+    g.notes[at].moved = g.history
+    if std.mem.replace(mut g.loses_answer, false) { return wire.Answer { is_lost: true } }
+    wire.Answer { status: 202 }
+}
+
+/// The files of a message: all of them, one with its bytes, or a new one.
+pub fn Server.files_of_message(mut g: Server, at: u64, call: Call) -> wire.Answer {
+    let note = g.notes[at].clone()
+    if call.path.len() == 3 {
+        if call.r.method is .Post {
+            let .Some(f) = (try std.json.decode<FileSaid>(call.r.body)).ok() else {
+                return graph_failure(400, "ErrorInvalidRequest")
+            }
+            let data = (try std.enc.base64_decode_vec(std.bytes.of_str(f.data), .Standard)).ok()
+            return g.add_file(at, f, data ?? [])
+        }
+        let all = [note.file_json(i, 0) for i in 0..note.files.len()]
+        return fine("{\"value\":[${std.text.join(all, ",")}]}")
+    }
+    if call.path[3] == "createUploadSession" {
+        let .Some(s) = (try std.json.decode<SessionSaid>(call.r.body)).ok() else {
+            return graph_failure(400, "ErrorInvalidRequest")
+        }
+        let _ = g.add_file(at, s.item, [])
+        let place = g.notes[at].files.len() - 1
+        return made("{\"uploadUrl\":\"$UPLOADS${note.id}/$place/${s.item.size}\"}")
+    }
+    for i in 0..note.files.len() {
+        if call.path[3] != "${note.id}-file$i" { continue }
+        if call.r.method is .Delete {
+            let file = note.files[i]
+            g.notes[at].files.retain { f => f != file }
+            return wire.Answer { status: 204 }
+        }
+        let told = note.file_json(i, 0)
+        let data = std.enc.base64_str(note.files[i].data, .Standard)
+        return fine("${told[0..told.len() - 1]},\"contentBytes\":\"$data\"}")
+    }
+    missing()
+}
+
+priv fn Server.add_file(
+    mut g: Server,
+    at: u64,
+    f: FileSaid,
+    move data: Vec<u8>,
+) -> wire.Answer {
+    assert at < g.notes.len()
+    g.notes[at].files.push(mime.File {
+        name: f.name.clone(), kind: f.kind.clone(), data, content_id: f.content_id.clone(),
+    })
+    made("{\"id\":\"new\"}")
+}
+
+/// A part of a long file. It has to go on where the last one ended, and comes without a pass.
+pub fn Server.take_part(mut g: Server, r: wire.Request) -> wire.Answer {
+    let rest = r.url[UPLOADS.len()..r.url.len()].clone()
+    let place = rest.split("/")
+    let .Some(at) = g.find(place[0]) else { return missing() }
+    let file = std.num.parse_u64(place[1]) ?? 0
+    let size = std.num.parse_u64(place[2]) ?? 0
+    let from = g.notes[at].files[file].data.len()
+    let to = from + r.data.len()
+    let is_right = r.range == "bytes $from-${to - 1}/$size" && r.pass.is_empty()
+    // Every part but the last has to be a multiple of this.
+    if !is_right || (to < size && r.data.len() % 327_680 != 0) {
+        return graph_failure(400, "InvalidContentRange")
+    }
+    g.notes[at].files[file].data.push_bytes(r.data)
+    wire.Answer { status: if to == size { 201 } else { 200 } }
+}

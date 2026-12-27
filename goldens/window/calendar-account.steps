@@ -9,6 +9,7 @@ wait Standup
 wait Team review
 look
 look side
+hover 7:00
 picture calendar-account
 click Kickoff
 wait drawings

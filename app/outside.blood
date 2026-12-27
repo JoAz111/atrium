@@ -3,7 +3,9 @@
 namespace app
 
 /// With no mail to show, this status also takes the place of the empty mailbox drawing.
-pub const UNREACHABLE: str = "Google cannot be reached. Trying again…"
+pub fn unreachable(service: core.state.Service) -> str {
+    "${service.shown()} cannot be reached. Trying again…"
+}
 
 /// What comes back from outside.
 pub enum Parcel {

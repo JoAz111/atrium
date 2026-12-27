@@ -57,6 +57,7 @@ priv fn change_booking(
         }
         .Patch => patch_booking(mut g, r, parts[0])
         .Delete => delete_booking(mut g, parts[0])
+        .Put => failure(405, "httpMethodNotAllowed")
     }
     if !(r.method is .Get) && std.mem.replace(mut g.loses_answer, false) {
         return wire.Answer { is_lost: true }

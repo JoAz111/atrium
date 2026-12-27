@@ -1,0 +1,139 @@
+/// The rules by which an event repeats, as Graph keeps them. Only what splitting and moving a
+/// series needs. See https://learn.microsoft.com/graph/api/resources/patternedrecurrence.
+namespace outlook
+
+priv const DAY_NAMES: [str; 7] = [
+    "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+]
+/// The first day of 1970 was a Thursday.
+priv const FIRST_DAY: u64 = 4
+priv const BY_HAND: str = "This series can only be changed in Outlook"
+/// Nothing repeats less often than once in this many years.
+priv const YEARS_MAX: u64 = 10
+
+@derive(std.Json)
+pub struct Pattern {
+    @std.Json(rename: "type")
+    kind: str = ""
+    interval: u64 = 1
+    month: u64 = 0
+    @std.Json(rename: "dayOfMonth")
+    day: u64 = 0
+    @std.Json(rename: "daysOfWeek", omit_empty)
+    days: Vec<str> = []
+    @std.Json(rename: "firstDayOfWeek", omit_empty)
+    first: Option<str> = .None
+    @std.Json(omit_empty)
+    index: Option<str> = .None
+}
+@derive(std.Json)
+pub struct Range {
+    @std.Json(rename: "type")
+    kind: str = ""
+    @std.Json(rename: "startDate")
+    start: str = ""
+    @std.Json(rename: "endDate", omit_empty)
+    end: Option<str> = .None
+    @std.Json(rename: "recurrenceTimeZone", omit_empty)
+    zone: Option<str> = .None
+    @std.Json(rename: "numberOfOccurrences")
+    count: u64 = 0
+}
+@derive(std.Json) pub struct Recurrence { pattern: Pattern, range: Range }
+
+/// The day of a time on some clock, such as `2026-12-20`.
+priv fn day_text(ms: u64) -> str {
+    let out = wire.moment(ms)[0..10].clone()
+    assert out.len() == 10
+    out
+}
+
+/// The number at the letters `from..to` of a day.
+priv fn day_part(ms: u64, from: u64, to: u64) -> u64 {
+    assert from < to
+    std.num.parse_u64(day_text(ms)[from..to]) ?? 1
+}
+
+priv fn month_of(ms: u64) -> u64 { day_part(ms, 5, 7) }
+priv fn month_day_of(ms: u64) -> u64 { day_part(ms, 8, 10) }
+
+/// The rule of an event that starts to repeat at `start_ms`.
+priv fn first_rule(repeats: core.calendar.Repeat, start_ms: u64) -> Option<Recurrence> {
+    let day = month_day_of(start_ms)
+    let week_day = DAY_NAMES[(start_ms / sync.DAY_MS + FIRST_DAY) % 7].clone()
+    let pattern = match repeats {
+        .Never => return .None
+        .Daily => Pattern { kind: "daily" }
+        .Weekly => Pattern { kind: "weekly", days: [week_day] }
+        .Monthly => Pattern { kind: "absoluteMonthly", day }
+        .Yearly => Pattern { kind: "absoluteYearly", day, month: month_of(start_ms) }
+    }
+    assert pattern.interval == 1
+    .Some(Recurrence { pattern, range: Range { kind: "noEnd", start: day_text(start_ms) } })
+}
+
+pub fn Recurrence.is_counted(r: Recurrence) -> bool { r.range.kind == "numbered" }
+
+/// Longer than a whole series with a number of times can take.
+pub fn Recurrence.longest_ms(r: Recurrence) -> u64 {
+    assert r.is_counted()
+    let years = std.num.min(r.range.count * YEARS_MAX, 60)
+    (years + 1) * 366 * sync.DAY_MS
+}
+
+/// Only the times on the days before `end_ms`.
+pub fn Recurrence.ended(r: Recurrence, end_ms: u64) -> Recurrence {
+    assert end_ms >= sync.DAY_MS
+    let range = Range {
+        kind: "endDate", end: .Some(day_text(end_ms - sync.DAY_MS)), count: 0, ..r.range.clone()
+    }
+    assert !range.start.is_empty()
+    Recurrence { pattern: r.pattern.clone(), range }
+}
+
+/// What is left after the first `done_count` times.
+pub fn Recurrence.left_over(
+    r: Recurrence,
+    done_count: u64,
+) -> Recurrence fails { sync.Trouble } {
+    if !r.is_counted() { return r.clone() }
+    if r.range.count <= done_count { fail sync.Trouble.Refused { why: BY_HAND } }
+    let count = r.range.count - done_count
+    assert count > 0
+    Recurrence { pattern: r.pattern.clone(), range: Range { count, ..r.range.clone() } }
+}
+
+/// The rule of a series that started at `old_ms` and now starts at `new_ms`, on its own clock. One
+/// that is about something like the second Tuesday would no longer mean the same on another day.
+pub fn Recurrence.shifted(
+    r: Recurrence,
+    old_ms: u64,
+    new_ms: u64,
+) -> Recurrence fails { sync.Trouble } {
+    let range = Range { start: day_text(new_ms), ..r.range.clone() }
+    let (from, to) = (old_ms / sync.DAY_MS, new_ms / sync.DAY_MS)
+    if from == to { return Recurrence { pattern: r.pattern.clone(), range } }
+    let is_plain = r.pattern.day == month_day_of(old_ms)
+    let pattern = match r.pattern.kind {
+        "daily" => r.pattern.clone()
+        "weekly" => Pattern {
+            days: [day_after(name, (to + 7 - from % 7) % 7)? for name in r.pattern.days],
+            ..r.pattern.clone()
+        }
+        "absoluteMonthly" if is_plain => Pattern {
+            day: month_day_of(new_ms), ..r.pattern.clone()
+        }
+        "absoluteYearly" if is_plain => Pattern {
+            day: month_day_of(new_ms), month: month_of(new_ms), ..r.pattern.clone()
+        }
+        _ => fail sync.Trouble.Refused { why: BY_HAND }
+    }
+    assert pattern.kind == r.pattern.kind
+    Recurrence { pattern, range }
+}
+
+priv fn day_after(name: str, days: u64) -> str fails { sync.Trouble } {
+    let lower = std.text.ascii_lower_str(name)
+    let .Some(at) = DAY_NAMES.find_index({ d => d == lower }) else { fail nonsense() }
+    DAY_NAMES[(at + days) % 7].clone()
+}

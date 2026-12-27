@@ -1,0 +1,331 @@
+/// The calendars of a Microsoft account. See https://learn.microsoft.com/graph/api/event-delta.
+namespace outlook
+
+priv const CALENDAR_FIELDS: str = "id,name,color,hexColor,isDefaultCalendar,canEdit"
+priv const CALENDAR_PAGES_COUNT_MAX: u64 = 10
+priv const EVENTS_COUNT: u64 = 100
+/// Without it, times come in the zone of the mailbox.
+priv const IN_UTC: str = "outlook.timezone=\"UTC\""
+/// What Outlook calls the colors that somebody can choose. The first is for one without any.
+priv const BLUE: u32 = 0x377bc0
+priv const COLORS: [(str, u32); 9] = [
+    ("lightBlue", 0x5ca9e5), ("lightGreen", 0x87d28e), ("lightOrange", 0xfcab73),
+    ("lightGray", 0xc0c0c0), ("lightYellow", 0xe5c94a), ("lightTeal", 0x4adacc),
+    ("lightPink", 0xf08cc0), ("lightBrown", 0xcba287), ("lightRed", 0xf88c9b),
+]
+
+@derive(std.Json)
+priv struct RawCalendar {
+    id: str
+    name: Option<str>
+    color: Option<str>
+    @std.Json(rename: "hexColor")
+    hex: Option<str>
+    @std.Json(rename: "isDefaultCalendar")
+    is_primary: Option<bool>
+    @std.Json(rename: "canEdit")
+    is_writable: Option<bool>
+}
+@derive(std.Json)
+priv struct RawCalendars {
+    value: Vec<RawCalendar> = []
+    @std.Json(rename: "@odata.nextLink")
+    next: str = ""
+}
+
+@derive(std.Json)
+priv struct Stamp {
+    @std.Json(rename: "dateTime")
+    moment: Option<str>
+}
+@derive(std.Json)
+priv struct Place {
+    @std.Json(rename: "displayName")
+    name: Option<str>
+}
+@derive(std.Json) priv struct Said { response: Option<str> }
+@derive(std.Json)
+priv struct Meeting {
+    @std.Json(rename: "joinUrl")
+    url: Option<str>
+}
+@derive(std.Json)
+priv struct Attendee {
+    @std.Json(rename: "type")
+    kind: Option<str>
+    status: Option<Said>
+    @std.Json(rename: "emailAddress")
+    email: Option<Address>
+}
+
+/// One time of a series says when it is and which series it belongs to, and hardly anything else.
+@derive(std.Json)
+priv struct RawEvent {
+    id: str
+    @std.Json(rename: "@removed")
+    removed: Option<Reason>
+    @std.Json(rename: "type")
+    kind: Option<str>
+    @std.Json(rename: "seriesMasterId")
+    series: Option<str>
+    subject: Option<str>
+    location: Option<Place>
+    body: Option<Content>
+    start: Option<Stamp>
+    end: Option<Stamp>
+    @std.Json(rename: "isAllDay")
+    is_all_day: Option<bool>
+    @std.Json(rename: "isCancelled")
+    is_cancelled: Option<bool>
+    @std.Json(rename: "isOrganizer")
+    is_mine: Option<bool>
+    @std.Json(rename: "lastModifiedDateTime")
+    changed: Option<str>
+    @std.Json(rename: "originalStart")
+    origin: Option<str>
+    @std.Json(rename: "originalStartTimeZone")
+    zone: Option<str>
+    @std.Json(rename: "responseStatus")
+    said: Option<Said>
+    organizer: Option<Recipient>
+    attendees: Option<Vec<Attendee>>
+    @std.Json(rename: "onlineMeeting")
+    meeting: Option<Meeting>
+    @std.Json(rename: "webLink")
+    page: Option<str>
+    @std.Json(rename: "isReminderOn")
+    has_alert: Option<bool>
+    @std.Json(rename: "reminderMinutesBeforeStart")
+    alert_minutes: Option<i64>
+}
+@derive(std.Json)
+priv struct RawEvents {
+    value: Vec<RawEvent> = []
+    @std.Json(rename: "@odata.nextLink")
+    next: str = ""
+    @std.Json(rename: "@odata.deltaLink")
+    since: str = ""
+}
+
+priv fn RawCalendar.shade(c: RawCalendar) -> u32 {
+    if wire.rgb(c.hex ?? "") is .Some(color) { return color }
+    let name = c.color ?? ""
+    let at = COLORS.find_index { known => known.0 == name }
+    if at is .Some(i) { COLORS[i].1 } else { BLUE }
+}
+
+priv fn all_calendars() -> Vec<sync.RemoteCalendar> needs { wire.Line } fails { sync.Trouble } {
+    let out: Vec<sync.RemoteCalendar> = []
+    let next = asked("/me/calendars?$$select=$CALENDAR_FIELDS&$$top=100")
+    for _ in 0..CALENDAR_PAGES_COUNT_MAX {
+        let page = read<RawCalendars>(wire.ask_one(next)?)?
+        for c in page.value {
+            if c.id.is_empty() { continue }
+            out.push(sync.RemoteCalendar {
+                remote: c.id.clone(),
+                name: (c.name ?? "").clone(),
+                color: c.shade(),
+                is_primary: c.is_primary ?? false,
+                is_writable: c.is_writable ?? false,
+            })
+        }
+        if page.next.is_empty() { break }
+        next = asked_link(page.next)?
+    }
+    assert out.all({ c => !c.remote.is_empty() })
+    out
+}
+
+/// One page of a calendar. Its position is `list` and an address while it is read for the first
+/// time, and `since` and an address after that.
+priv fn event_page(
+    calendar: str,
+    window: sync.Window,
+    position: str,
+) -> sync.EventPage needs { wire.Line } fails { sync.Trouble } {
+    assert !calendar.is_empty()
+    assert window.from_ms < window.to_ms
+    let halves = std.text.splitn(position, " ", 2)
+    let request = if halves.len() == 2 { asked_link(halves[1])? } else {
+        let days = "startDateTime=${wire.moment(window.from_ms)}
+            &endDateTime=${wire.moment(window.to_ms)}".replace("\n", "").replace(" ", "")
+        asked("/me/calendars/${encoded(calendar)}/calendarView/delta?$days")
+    }
+    let prefer = "$LASTING, $IN_UTC, odata.maxpagesize=$EVENTS_COUNT"
+    let page = read<RawEvents>(wire.ask_one(wire.Request { prefer, ..request })?)?
+    // Graph does not say which times of a series changed, or went with a rule that ended earlier.
+    // So the calendar is read from its start then.
+    if halves[0] == "since" && page.value.any({ e => e.is_repeated() }) {
+        fail sync.Trouble.Expired
+    }
+    let has_more = !page.next.is_empty()
+    let next = if has_more { "${halves[0]} ${page.next}" } else { "since ${page.since}" }
+    if position.is_empty() && has_more { next = "list ${page.next}" }
+    let _ = asked_link(if has_more { page.next.clone() } else { page.since.clone() })?
+    let items: Vec<sync.EventItem> = []
+    for raw in filled(page.value)? {
+        if event_item(raw) is .Some(item) && items.len() < sync.PAGE_ITEMS_COUNT_MAX {
+            items.push(item)
+        }
+    }
+    sync.EventPage { items, position: next, has_more }
+}
+
+/// Whether it is a series, or one time of one.
+priv fn RawEvent.is_repeated(raw: RawEvent) -> bool {
+    let kind = raw.kind ?? ""
+    kind == "seriesMaster" || !(raw.series ?? "").is_empty()
+}
+
+/// The single events of a page, each time of a series with what only the series knows. Those that
+/// are not on this page are asked for.
+priv fn filled(
+    raws: [RawEvent],
+) -> Vec<RawEvent> needs { wire.Line } fails { sync.Trouble } {
+    let masters = [raw.clone() for raw in raws if raw.kind == .Some("seriesMaster")]
+    let missing: Vec<str> = []
+    for raw in raws {
+        let series = raw.series ?? ""
+        if series.is_empty() || !raw.is_bare() || missing.contains(series) { continue }
+        if !masters.any({ m => m.id == series }) { missing.push(series.clone()) }
+    }
+    if !missing.is_empty() {
+        let answers = batch([
+            wire.Request { prefer: "$LASTING, $IN_UTC", ..asked(event_path(name)) }
+            for name in missing
+        ])?
+        for a in answers {
+            // It was deleted just now, and the next pass says so.
+            if a.status != 404 { masters.push(read<RawEvent>(a)?) }
+        }
+    }
+    let out: Vec<RawEvent> = []
+    for raw in raws {
+        if raw.kind == .Some("seriesMaster") { continue }
+        if !raw.is_bare() {
+            out.push(raw.clone())
+            continue
+        }
+        let at = masters.find_index { m => m.id == (raw.series ?? "") }
+        if at is .Some(i) { out.push(raw.within(masters[i])) }
+    }
+    assert out.len() <= raws.len()
+    out
+}
+
+/// Whether it leaves out what an event is about.
+priv fn RawEvent.is_bare(raw: RawEvent) -> bool {
+    raw.removed.is_none() && raw.is_all_day.is_none()
+}
+
+/// One time of `series`, which only says when it is.
+priv fn RawEvent.within(raw: RawEvent, series: RawEvent) -> RawEvent {
+    assert raw.is_bare()
+    assert raw.series == .Some(series.id.clone())
+    RawEvent {
+        id: raw.id.clone(),
+        kind: raw.kind.clone(),
+        series: raw.series.clone(),
+        start: raw.start.clone(),
+        end: raw.end.clone(),
+        origin: raw.origin.clone(),
+        page: if raw.page.is_some() { raw.page.clone() } else { series.page.clone() },
+        removed: .None,
+        ..series.clone()
+    }
+}
+
+/// When a stamp is, which was asked for in the time of London without summer.
+priv fn ms_of(stamp: Option<Stamp>) -> Option<u64> {
+    let .Some(s) = stamp else { return .None }
+    let text = s.moment ?? ""
+    wire.ms_of(if text.ends_with("Z") { text.clone() } else { "${text}Z" })
+}
+
+/// What Outlook says about one event. One without a time that makes sense is left out, as a page
+/// must not fail for it.
+priv fn event_item(raw: RawEvent) -> Option<sync.EventItem> {
+    if raw.id.is_empty() { return .None }
+    if raw.removed.is_some() || (raw.is_cancelled ?? false) {
+        return .Some(.Gone { remote: raw.id.clone() })
+    }
+    let .Some(start_ms) = ms_of(raw.start) else { return .None }
+    let .Some(end_ms) = ms_of(raw.end) else { return .None }
+    if end_ms < start_ms { return .None }
+    let series = (raw.series ?? "").clone()
+    let origin_ms = wire.ms_of(raw.origin ?? "") ?? start_ms
+    let turn = if series.is_empty() { Option<sync.Turn>.None } else {
+        Option.Some(sync.Turn { series, origin_ms })
+    }
+    let page = raw.page ?? ""
+    let minutes = raw.alert_minutes ?? 0
+    let has_alert = (raw.has_alert ?? false) && minutes >= 0
+    .Some(.Event(sync.RemoteEvent {
+        remote: raw.id.clone(),
+        version: wire.ms_of(raw.changed ?? "") ?? 0,
+        title: (raw.subject ?? "").clone(),
+        place: if raw.location is .Some(place) { (place.name ?? "").clone() } else { "" },
+        notes: if raw.body is .Some(content) { (content.content ?? "").clone() } else { "" },
+        time: sync.Time {
+            start_ms,
+            end_ms,
+            is_all_day: raw.is_all_day ?? false,
+            zone: (raw.zone ?? "").clone(),
+        },
+        turn,
+        is_editable: raw.is_mine ?? false,
+        guests: raw.guests(),
+        reply: raw.reply(),
+        meeting: raw.meeting_url(),
+        page: if page.starts_with("https://") { page.clone() } else { "" },
+        alerts: if has_alert { [minutes.to_u64()] } else { [] },
+    }))
+}
+
+priv fn reply_named(name: str) -> core.calendar.Reply {
+    match name {
+        "accepted" | "organizer" => .Yes
+        "tentativelyAccepted" => .Maybe
+        "declined" => .No
+        _ => .Waiting
+    }
+}
+
+/// Everybody who comes, without the rooms. Whoever invites is not among those who are invited, so
+/// they come first.
+priv fn RawEvent.guests(raw: RawEvent) -> Vec<core.calendar.Guest> {
+    let host = if raw.organizer is .Some(r) { r.person() } else { Option<mime.Person>.None }
+    let host_address = if host is .Some(p) { std.text.ascii_lower_str(p.address) } else { "" }
+    let out: Vec<core.calendar.Guest> = []
+    for a in raw.attendees ?? [] {
+        if a.kind == .Some("resource") { continue }
+        let .Some(p) = (Recipient { email: a.email.clone() }).person() else { continue }
+        if std.text.ascii_lower_str(p.address) == host_address { continue }
+        let said = if a.status is .Some(s) { (s.response ?? "").clone() } else { "" }
+        out.push(core.calendar.Guest {
+            name: reader.clean_name(p.name), address: p.address.clone(), reply: reply_named(said),
+        })
+    }
+    if out.is_empty() { return out }
+    let .Some(h) = host else { return out }
+    let all = [core.calendar.Guest {
+        name: reader.clean_name(h.name), address: h.address.clone(), reply: .Yes, is_host: true,
+    }]
+    all.append_move(out)
+    assert all.len() >= 2
+    all
+}
+
+/// What was answered here, when somebody else invites.
+priv fn RawEvent.reply(raw: RawEvent) -> Option<core.calendar.Reply> {
+    if raw.is_mine ?? false { return .None }
+    let said = if raw.said is .Some(s) { (s.response ?? "none").clone() } else { "none" }
+    // An event from a calendar that somebody follows asks nobody.
+    if said == "none" || said == "organizer" { .None } else { .Some(reply_named(said)) }
+}
+
+priv fn RawEvent.meeting_url(raw: RawEvent) -> str {
+    let .Some(meeting) = raw.meeting else { return "" }
+    let url = meeting.url ?? ""
+    if url.starts_with("https://") { url.clone() } else { "" }
+}

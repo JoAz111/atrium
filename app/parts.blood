@@ -26,8 +26,9 @@ pub struct Desk {
     /// Scenarios have a window that never comes onto the screen.
     pub is_hidden: bool = false
     portraits: Vec<Portrait> = []
-    /// Only a window without mail shows it.
+    /// Only a window without mail shows these.
     pub logo: Option<ui.ImageId> = .None
+    pub google: Option<ui.ImageId> = .None
 }
 
 /// More senders than this use placeholders.

@@ -1,0 +1,45 @@
+wait Add an account
+picture sign-in
+click Microsoft
+look
+    selected: nothing
+    Add an account
+    Connect your mailbox to Atrium.
+    Google | Microsoft | check
+    Microsoft application ID
+    1b4e28ba-2fa1-11d2-883f-0016d3cca427
+    From Microsoft Entra, for this redirect URI. It is not a secret.
+    msauth.app.atrium.mac://auth | Copy
+    Continue with Microsoft
+picture sign-in-microsoft
+click Copy
+wait Copied
+files
+    copied msauth.app.atrium.mac://auth
+    keeps 0 here
+click Continue with Microsoft
+look
+    selected: nothing
+    Add an account
+    Connect your mailbox to Atrium.
+    Google | Microsoft | check
+    Microsoft application ID
+    1b4e28ba-2fa1-11d2-883f-0016d3cca427
+    From Microsoft Entra, for this redirect URI. It is not a secret.
+    msauth.app.atrium.mac://auth | Copied
+    That is no application ID. It has 32 letters and digits, and 4 dashes
+    Continue with Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Google
+look
+    selected: nothing
+    Add an account
+    Connect your mailbox to Atrium.
+    Google | check | Microsoft
+    Google client ID
+    1234-abcd.apps.googleusercontent.com
+    From Google Cloud, of the type iOS. It is not a secret.
+    Continue with Google
+click Microsoft
+picture sign-in-ready

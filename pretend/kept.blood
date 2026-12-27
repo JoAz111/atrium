@@ -31,12 +31,16 @@ pub fn World.keep(
         }
     }
     w.weather.reply()?
-    let one = if wish is .Create { .. } { name.clone() } else { target.remote.clone() }
+    let one = if wish is .Create { .. } { w.given_name(name) } else { target.remote.clone() }
     let is_series = match wish {
         .Create { plan, .. } => !(plan.repeats is .Never)
         .Change { reach, .. } | .Delete { reach } => !(reach is .One)
     }
-    if is_series { return .Series }
+    if is_series {
+        return .Series {
+            remote: if target.turn is .Some(t) { t.series.clone() } else { one.clone() },
+        }
+    }
     for h in w.diary.happenings {
         if h.remote == one && h.latest() is .Some(e) { return .Event(e) }
     }
@@ -60,6 +64,11 @@ priv fn World.meant(
     out
 }
 
+/// Gmail takes the name that an event has here, and Outlook gives it one of its own.
+priv fn World.given_name(w: World, name: str) -> str {
+    match w.layout { .Labels => name.clone(), .Folders => "given-$name" }
+}
+
 priv fn World.create(
     mut w: World,
     calendar: str,
@@ -68,15 +77,16 @@ priv fn World.create(
     plan: sync.EventPlan,
 ) {
     let .Some(time) = change.time else { return }
+    let given = w.given_name(name)
     let first = sync.RemoteEvent {
-        remote: name.clone(),
+        remote: given.clone(),
         version: 0,
         title: (change.title ?? "").clone(),
         time: time.clone(),
         is_editable: true,
     }
     let days: u64 = match plan.repeats {
-        .Never => return w.note_event(calendar, name, .Some(first))
+        .Never => return w.note_event(calendar, given, .Some(first))
         .Daily => 1
         .Weekly => 7
         .Monthly => 30
@@ -84,12 +94,12 @@ priv fn World.create(
     }
     for i in 0..SERIES_COUNT {
         let shift_ms = i * days * sync.DAY_MS
-        let remote = "${name}_$i"
+        let remote = "${given}_$i"
         let start_ms = time.start_ms + shift_ms
         w.note_event(calendar, remote, .Some(sync.RemoteEvent {
             remote: remote.clone(),
             time: sync.Time { start_ms, end_ms: time.end_ms + shift_ms, ..time.clone() },
-            turn: .Some(sync.Turn { series: name.clone(), origin_ms: start_ms }),
+            turn: .Some(sync.Turn { series: given.clone(), origin_ms: start_ms }),
             ..first.clone()
         }))
     }

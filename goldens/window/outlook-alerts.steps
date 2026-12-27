@@ -1,0 +1,53 @@
+account
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+wait Rent
+alerts
+back
+arrive Are we still on?
+front
+wait Are we still on?
+alerts
+press g
+press t
+wait Re: Tickets
+press cmd+k
+type tick
+answer 1
+wait Shall we say noon?
+look
+alerts
+back
+flood 4
+front
+wait 3
+alerts
+press escape
+look
+answer 3
+wait Shall we say noon?
+look
+back
+flood 12
+front
+wait 8
+alerts
+answer 4
+wait Wave 12
+look
+press cmd+k
+type tick
+wait Mail
+press enter
+wait I have them.
+press cmd+k
+type noon
+press enter
+wait Shall we say noon?
+look
+restart
+wait Wave 11
+alerts

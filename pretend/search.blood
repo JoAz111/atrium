@@ -29,9 +29,13 @@ pub fn World.search(
     }
 }
 
-/// Whether Gmail would find a mail by `question`: each word anywhere in it, or `from:` somebody.
+/// Whether Gmail would find a mail by `question`. It leaves out the trash and the spam.
 priv fn Note.has(note: Note, question: str) -> bool {
-    if note.labels.contains("TRASH") || note.labels.contains("SPAM") { return false }
+    !note.labels.contains("TRASH") && !note.labels.contains("SPAM") && note.says(question)
+}
+
+/// Whether each word is anywhere in a mail, or it is `from:` somebody.
+pub fn Note.says(note: Note, question: str) -> bool {
     let all = "${note.subject} ${note.from} ${note.to} ${note.html}".lower()
     for word in question.lower().split(" ") {
         if word.starts_with("from:") {

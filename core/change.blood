@@ -38,6 +38,8 @@ pub fn update(mut s: State, move msg: Msg) {
         }
         .ShowOlder => show_older(mut s)
         .EditClient { text } => if s.access is .SignedOut { s.client = text.trim().clone() }
+        .ChooseService { service } => choose_service(mut s, service)
+        .CopyAddress { address } => send(mut s, .Copy { text: address })
         .SignIn => sign_in(mut s)
         .ToggleLeaving => s.is_leaving = !s.is_leaving
         .SignOut => if s.access is .SignedIn && s.is_leaving { send(mut s, .SignOut) }
@@ -284,6 +286,7 @@ pub fn receive(mut s: State, move news: News) {
             // Without its draft, it may be saying why.
             s.is_opening = false
         }
+        .Copied => s.has_copied = s.access is .SignedOut
         .Thread { visit, messages } => if visit == s.visit { take_thread(mut s, messages) }
         .ThreadFailed { visit } => if s.reading is .Some(r) && visit == s.visit {
             // What is there already is better than nothing.

@@ -1,0 +1,116 @@
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+wait Rent
+press cmd+k
+type noon
+press enter
+wait Shall we say noon?
+press escape
+press cmd+k
+type from:maya
+wait Mail
+look
+    picked: row 1 of 1
+    search | from:maya | clear
+    Mail
+    MC | Maya Chen | Lunch on Friday | 11:00
+press escape
+press cmd+k
+type ticket
+wait Mail
+press enter
+wait I have them.
+look
+    selected: Lunch on Friday
+    left | Inbox | star | archive | unread | trash | reply
+    Re: Tickets
+    Ada Example | ada@example.com
+    AE | 20 Dec at 8:00
+    to Ada Example
+    I have them.
+    reply | Reply | reply_all | Reply All | forward | Forward
+press s
+server Re: Tickets: SENT STARRED
+look side
+
+    mail | Mail | calendar | Calendar
+    search | Search mail | ⌘K
+    Mailboxes
+    inbox_selected | Inbox
+    snoozed | Snoozed
+    sent | Sent
+    star | Starred
+    archive | All Mail
+    drafts | Drafts
+    spam | Spam
+    trash | Trash
+    Labels
+    Receipts
+    AE | Ada Example
+    ada@example.com
+arrive Are we still on?
+wait 1
+look
+    selected: Lunch on Friday
+    left | Inbox | starred | archive | unread | trash | reply
+    Re: Tickets
+    Ada Example | ada@example.com
+    AE | 20 Dec at 8:00
+    to Ada Example
+    I have them.
+    reply | Reply | reply_all | Reply All | forward | Forward
+press escape
+look
+    selected: Lunch on Friday
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | 10:00 | star
+press cmd+k
+type example
+wait Show more results
+click Show more results
+look
+    picked: row 1 of 5
+    search | example | clear
+    Mail
+    MC | Maya Chen | Are we still on? | 12:00
+    MC | Maya Chen | Lunch on Friday | 11:00
+    JH | Hill, Jonah | Rent | 10:00
+    S | Shop | Your order | 9:00
+    AE | Ada Example | Re: Tickets | 8:00
+press escape
+press cmd+k
+type zeppelin
+wait No matching mail or commands
+look
+    picked: row 1 of 0
+    search | zeppelin | clear
+    no_results
+    No matching mail or commands
+press escape
+offline
+press cmd+k
+type NOON
+wait The server did not answer. This is the mail on this computer.
+look
+    picked: row 1 of 1
+    search | NOON | clear
+    The server did not answer. This is the mail on this computer.
+    Mail
+    MC | Maya Chen | Lunch on Friday | 11:00
+press enter
+wait Shall we say noon?
+look
+    selected: Lunch on Friday
+    left | Inbox | star | archive | unread | trash | reply
+    Lunch on Friday
+    Maya Chen | maya@example.com
+    MC | 20 Dec at 11:00
+    to Ada Example
+    Shall we say noon?
+    reply | Reply | reply_all | Reply All | forward | Forward

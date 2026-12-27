@@ -149,6 +149,14 @@ pub fn Server.send(mut g: Server, r: wire.Request) -> wire.Answer {
 
 /// What was sent from Atrium, for a test to read. The names of the mails are random, so it only
 /// says which one an answer belongs to.
+/// A large one with its fingerprint, as it may have come in parts.
+priv fn described(data: Vec<u8>) -> str {
+    if data.len() < 100_000 { return "${data.len()} bytes" }
+    let print = std.enc.base64_str(std.crypto.sha256(data), .UrlNoPad)
+    assert print.len() == 43
+    "${data.len()} bytes, ${print[0..16]}"
+}
+
 pub fn Server.describe_sent(g: Server) -> str {
     let out = ""
     for note in g.notes {
@@ -163,7 +171,7 @@ pub fn Server.describe_sent(g: Server) -> str {
         }
         for f in note.files {
             let what = if f.content_id.is_empty() { "file" } else { "picture ${f.content_id}" }
-            let text = std.text.from_utf8(f.data) ?? "${f.data.len()} bytes"
+            let text = std.text.from_utf8(f.data) ?? described(f.data)
             out.push("    $what: ${f.name}: $text\n")
         }
         out.push("    in: ${note.thread}\n    ${note.html.replace("\r\n", "\n    ")}\n")

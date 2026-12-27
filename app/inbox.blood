@@ -67,7 +67,7 @@ priv fn older(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
 /// A missing connection takes precedence over celebrating an empty inbox. Loading stays plain.
 priv fn empty_scene(s: core.state.State) -> app.icons.Illustration {
     if s.load is .Failed { return .Unreachable }
-    if s.status == app.UNREACHABLE { return .Unreachable }
+    if s.status == app.unreachable(s.owner.service) { return .Unreachable }
     if s.source is .Mailbox { mailbox: .Inbox } { return .AllDone }
     if s.source is .Mailbox { mailbox: .Trash } { return .EmptyTrash }
     .EmptyMailbox

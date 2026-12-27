@@ -2,6 +2,8 @@
 namespace app.view
 
 priv const FORM_WIDTH: f32 = 412.0
+/// A lower window has no room for the logo.
+priv const LOGO_HEIGHT_MIN: f32 = 520.0
 priv const VIOLET: app.look.Ink = app.look.Ink { rgb: 0x6846d6 }
 priv const VIOLET_OVER: app.look.Ink = app.look.Ink { rgb: 0x7757e0 }
 priv const VIOLET_PRESSED: app.look.Ink = app.look.Ink { rgb: 0x5838c0 }
@@ -17,13 +19,16 @@ priv fn welcome(mut v: ui.View<core.state.Msg>, desk: Desk) {
         v.key(.Enter, ui.Mods {}, .SignIn)
         v.col("form", ui.Box { w: .Fixed(FORM_WIDTH), align: .Center, gap: 22.0 }) { mut v =>
             v.col("title", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
-                if desk.logo is .Some(id) { v.image("logo", ui.Size { w: 76.0, h: 76.0 }, id) }
+                if desk.logo is .Some(id) && v.height() >= LOGO_HEIGHT_MIN {
+                    v.image("logo", ui.Size { w: 76.0, h: 76.0 }, id)
+                }
                 let large = ink(mut v, font(28.0, app.look.BOLD), look.text)
                 v.text("name", "Add an account", large)
                 v.describe_heading()
                 let quiet = ink(mut v, font(14.0), look.text_second)
                 v.text("what", "Connect your mailbox to Atrium.", quiet)
             }
+            services(mut v, desk)
             client_field(mut v, desk)
             if !desk.state.status.is_empty() {
                 let red = ink(mut v, font(13.0), look.error)
@@ -34,12 +39,22 @@ priv fn welcome(mut v: ui.View<core.state.Msg>, desk: Desk) {
     }
 }
 
-/// Everyone brings their own app at Google, as in SwiftMail.
+/// Everyone brings their own app at the service, as in SwiftMail.
 priv fn client_field(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let look = desk.look
     v.col("client", ui.Box { gap: 7.0 }) { mut v =>
         let name = ink(mut v, font(13.0, app.look.SEMIBOLD), look.text)
-        v.text("name", "Google client ID", name)
+        let (title, hint, how) = match desk.state.service {
+            .Google => (
+                "Google client ID", "1234-abcd.apps.googleusercontent.com",
+                "From Google Cloud, of the type iOS. It is not a secret.",
+            )
+            .Microsoft => (
+                "Microsoft application ID", "1b4e28ba-2fa1-11d2-883f-0016d3cca427",
+                "From Microsoft Entra, for this redirect URI. It is not a secret.",
+            )
+        }
+        v.text("name", title, name)
         // The example must not look like something that was typed.
         let ink_now = if desk.state.client.is_empty() { look.faint } else { look.text }
         let style = v.style(ui.Style {
@@ -51,16 +66,36 @@ priv fn client_field(mut v: ui.View<core.state.Msg>, desk: Desk) {
             radius: 9.0,
         })
         let spec = ui.FieldSpec { h: .Fixed(38.0), style }
-        let hint = "1234-abcd.apps.googleusercontent.com"
         v.field("field", hint, desk.state.client, spec, { move text => .EditClient { text } })
         let quiet = ink(mut v, font(12.0), look.text_muted)
-        v.text("how", "From Google Cloud, of the type iOS. It is not a secret.", quiet)
+        v.text("how", how, quiet)
+        if desk.state.service == .Microsoft { way_back(mut v, desk) }
+    }
+}
+
+/// The address that somebody has to copy to Microsoft before the first sign-in.
+priv fn way_back(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let look = desk.look
+    let address = app.live.MICROSOFT_BACK
+    v.row("back", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        let plain = ink(mut v, font(12.0, app.look.MONO), look.text_second)
+        v.text("address", address, plain)
+        let style = v.style(ui.Style {
+            font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
+            color: .Some(look.text.color()),
+            radius: 6.0,
+            bg: .Some(look.ground.under(look.active).color()),
+            hover_bg: .Some(look.ground.under(look.nav_active).color()),
+        })
+        let text = if desk.state.has_copied { "Copied" } else { "Copy" }
+        v.button_box("copy", text, .Fixed(58.0), .Fixed(22.0), style, .CopyAddress { address })
     }
 }
 
 priv fn connect(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let is_busy = desk.state.access is .SigningIn
-    let can = !is_busy && core.state.is_client(desk.state.client)
+    let name = desk.state.service.shown()
+    let can = !is_busy && core.state.service_of(desk.state.client) == .Some(desk.state.service)
     let is_dark = desk.look.is_dark
     let muted = app.look.Ink { rgb: if is_dark { 0xbfb9d2 } else { 0x685c87 } }
     let inactive = app.look.Ink { rgb: if is_dark { 0x363144 } else { 0xe8e3f7 } }
@@ -71,7 +106,7 @@ priv fn connect(mut v: ui.View<core.state.Msg>, desk: Desk) {
         hover_bg: .Some(if can { VIOLET_OVER.color() } else { inactive.color() }),
         pressed_bg: .Some(if can { VIOLET_PRESSED.color() } else { inactive.color() }),
     })
-    let text = if is_busy { "Connecting to Google…" } else { "Continue with Google" }
+    let text = if is_busy { "Connecting to $name…" } else { "Continue with $name" }
     v.stack("connect", ui.Box { h: .Fixed(44.0) }) { mut v =>
         v.button_box("hit", text, .Fill, .Fill, style, .SignIn)
         v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>

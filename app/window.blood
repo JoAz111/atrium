@@ -58,7 +58,7 @@ pub fn turn(
         // Pictures go to the window, so nothing can be answered before it is there.
         if !r.is_open(ui.app.MAIN) { break }
         app.Outside.hang_bell(r.window_handle(ui.app.MAIN))
-        if desk.state.access is .SignedOut && desk.logo.is_none() { hang_logo(mut desk, mut r) }
+        if desk.state.access is .SignedOut && desk.logo.is_none() { hang_logos(mut desk, mut r) }
         if work(mut desk, mut r) { r.invalidate(ui.app.MAIN) }
         if desk.state.outbox.is_empty() { break }
     }
@@ -86,14 +86,18 @@ pub fn turn(
     is_there
 }
 
-priv fn hang_logo(
+priv fn hang_logos(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
 ) needs { ui.WindowHost } {
     let .Some(pixels) = app.logo.pixels(desk.look.is_dark) else { return }
     let side = app.logo.SIDE
+    let google = app.logo.google()
     let _ = r.with_window(ui.app.MAIN) { mut window =>
         desk.logo = .Some(window.upload_image(pixels, side, side))
+        if google is .Some((mark, mark_side)) {
+            desk.google = .Some(window.upload_image(mark, mark_side, mark_side))
+        }
     }
     r.invalidate(ui.app.MAIN)
 }

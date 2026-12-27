@@ -137,6 +137,14 @@ priv fn source_of(
     })
 }
 
+/// Where the mail comes from. Without an account nobody asks.
+priv fn service_of(ways: Ways) -> core.state.Service {
+    let known = ways.book.with { mut b => b.grant.clone() }
+    if known is .Some(grant) { grant.service() } else { .Google }
+}
+
+priv fn service_name(ways: Ways) -> str { service_of(ways).shown() }
+
 priv fn owner_of(ways: Ways) -> mime.Person {
     let known = ways.book.with { mut b => b.grant.clone() }
     let .Some(grant) = known else { return mime.Person { name: "", address: "" } }

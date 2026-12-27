@@ -1,0 +1,245 @@
+/// The calendars of [[Server]] in the JSON of Microsoft Graph. One time of a series only says when
+/// it is, and a series that changed does not say which of its times did.
+namespace pretend
+
+priv const LONG_DAYS: [(str, str); 7] = [
+    ("sunday", "SU"), ("monday", "MO"), ("tuesday", "TU"), ("wednesday", "WE"),
+    ("thursday", "TH"), ("friday", "FR"), ("saturday", "SA"),
+]
+
+priv fn graph_calendar(mut g: Server, call: Call) -> wire.Answer {
+    let path = call.path
+    let r = call.r
+    if path[0] == "calendars" && path.len() == 1 { return fine(graph_calendars(g)) }
+    let knows_zone = r.prefer.contains("outlook.timezone=") || call.query.contains("$$select=")
+    // The times would come in some other zone, and be taken for London.
+    if !knows_zone && !(r.method is .Delete) && !(path.len() == 3 && r.method is .Post) {
+        return graph_failure(400, "WhichZone")
+    }
+    if r.method is .Get { return read_calendar(g, call) }
+    let name = if path[0] == "events" { " ${path[1]}" } else { "" }
+    let verb = if path.len() == 3 && path[0] == "events" { " ${path[2]}" } else { "" }
+    let guard = if r.only_if.is_empty() { "" } else { " if ${r.only_if}" }
+    g.asked.push("${r.method}$name$verb$guard ${r.body}")
+    if std.mem.replace(mut g.refuses, false) {
+        return graph_failure(403, "Only its host may do that")
+    }
+    let answer = if path[0] == "calendars" { g.plan(r.body, path[1]) } else if !verb.is_empty() {
+        g.reply_to(path[1], path[2])
+    } else if r.method is .Delete { deleted(delete_booking(mut g, path[1])) } else {
+        g.replan(r, path[1])
+    }
+    if std.mem.replace(mut g.loses_answer, false) { return wire.Answer { is_lost: true } }
+    answer
+}
+
+/// Google says 410 for what is gone already.
+priv fn deleted(answer: wire.Answer) -> wire.Answer {
+    if answer.status == 410 { missing() } else { answer }
+}
+
+/// Outlook does not say which of them are shown there, so all of them are.
+priv fn graph_calendars(g: Server) -> str {
+    let items = [
+        "{\"id\":\"${c.0}\",\"name\":\"${c.1}\",\"color\":\"auto\",\"hexColor\":\"${c.2}\",
+            \"isDefaultCalendar\":${c.0 == g.address},\"canEdit\":${c.3 == "owner"}}"
+        for c in CALENDARS
+    ]
+    assert !items.is_empty()
+    "{\"value\":[${std.text.join(items, ",")}]}"
+}
+
+priv fn read_calendar(g: Server, call: Call) -> wire.Answer {
+    let path = call.path
+    if path[0] == "calendars" {
+        let is_view = path.len() == 4 && path[2] == "calendarView" && path[3] == "delta"
+        return if is_view { g.view(path[1], call.query) } else { missing() }
+    }
+    if path.len() == 1 {
+        let filter = field(call.query, "$$filter")
+        for (name, id) in g.given {
+            if filter.contains("ep/value eq '$name'") {
+                return fine("{\"value\":[{\"id\":\"$id\"}]}")
+            }
+        }
+        return fine("{\"value\":[]}")
+    }
+    if path.len() == 3 && path[2] == "instances" {
+        let all = [
+            graph_event(b, g.address, "occurrence")
+            for b in g.bookings if b.series == path[1] && !b.is_gone
+        ]
+        return fine("{\"value\":[${std.text.join(all, ",")}]}")
+    }
+    g.graph_one(path[1])
+}
+
+pub fn Server.graph_one(g: Server, id: str) -> wire.Answer {
+    assert !id.is_empty()
+    for m in g.masters { if m.first.id == id { return fine(graph_master(m, g.address)) } }
+    for b in g.bookings {
+        if b.id != id || b.is_gone { continue }
+        return fine(graph_event(b, g.address, if b.series.is_empty() { "singleInstance" } else {
+            "exception"
+        }))
+    }
+    missing()
+}
+
+/// Those in a stretch of time, or what changed since a token, a few at a time.
+priv fn Server.view(g: Server, calendar: str, query: str) -> wire.Answer {
+    let here = "$GRAPH/me/calendars/${calendar.replace("@", "%40")}/calendarView/delta?"
+    let since = std.num.parse_u64(field(query, "$$deltatoken")) ?? 0
+    if since > 0 && since < g.forgotten { return graph_failure(410, "syncStateNotFound") }
+    let all = if since > 0 { g.changes_of(calendar, since) } else {
+        let days = "timeMin=${field(query, "startDateTime")}&timeMax=${field(query, "endDateTime")}"
+        let found = [
+            told_time(g, b) for b in g.bookings
+            if b.calendar == calendar && !b.is_gone && touches(b, days)
+        ]
+        // They come last, after all that need them.
+        for m in g.masters {
+            if m.first.calendar == calendar { found.push(graph_master(m, g.address)) }
+        }
+        found
+    }
+    let skip = std.num.parse_u64(field(query, "$$skiptoken")) ?? 0
+    let to = std.num.min(skip + BOOKINGS_PAGE_COUNT, all.len())
+    let items = [all[i].clone() for i in std.num.min(skip, to)..to]
+    let kept = std.text.splitn(query, "&$$skiptoken=", 2)[0].clone()
+    let next = if to < all.len() { "\"@odata.nextLink\":\"$here$kept&$$skiptoken=$to\"" } else {
+        "\"@odata.deltaLink\":\"$here$$deltatoken=${g.history}\""
+    }
+    fine("{\"value\":[${std.text.join(items, ",")}],$next}")
+}
+
+/// One time of a series says hardly anything, unless somebody changed that very one.
+priv fn told_time(g: Server, b: Booking) -> str {
+    if b.series.is_empty() { return graph_event(b, g.address, "singleInstance") }
+    let title = [m.first.title.clone() for m in g.masters if m.first.id == b.series]
+    let is_moved = !b.origin.is_empty() && b.origin != b.start
+    if is_moved || !title.contains(b.title) { return graph_event(b, g.address, "exception") }
+    assert !b.is_gone
+    "{\"id\":\"${b.id}\",\"type\":\"occurrence\",\"seriesMasterId\":\"${b.series}\",
+        \"start\":${clocked(b.start)},\"end\":${clocked(b.end)}}"
+}
+
+priv fn Server.changes_of(g: Server, calendar: str, since: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let told: Vec<str> = []
+    for b in g.bookings {
+        if b.calendar != calendar || b.changed <= since { continue }
+        let at = g.masters.find_index { m => m.first.id == b.series }
+        let is_whole = if at is .Some(i) { g.masters[i].changed > since } else {
+            !b.series.is_empty()
+        }
+        if is_whole {
+            if told.contains(b.series) { continue }
+            told.push(b.series.clone())
+            out.push(if at is .Some(i) { graph_master(g.masters[i], g.address) } else {
+                removed(b.series)
+            })
+            continue
+        }
+        out.push(if b.is_gone { removed(b.id) } else { told_time(g, b) })
+    }
+    assert out.len() <= g.bookings.len()
+    out
+}
+
+priv fn removed(id: str) -> str { "{\"id\":\"$id\",\"@removed\":{\"reason\":\"deleted\"}}" }
+
+priv fn clocked(text: str) -> str {
+    let moment = if text.len() == 10 { "${text}T00:00:00" } else { text.replace("Z", "") }
+    assert moment.len() == 19
+    "{\"dateTime\":\"$moment.0000000\",\"timeZone\":\"UTC\"}"
+}
+
+priv fn graph_event(b: Booking, me: str, kind: str) -> str {
+    assert !b.is_gone
+    let host = if b.guests.is_empty() { ("Ada Example", me.clone(), "") } else {
+        b.guests[0].clone()
+    }
+    let mine = [said_as(g.2) for g in b.guests if g.1 == me && host.1 != me]
+    let said = if mine.is_empty() { "organizer" } else { mine[0].clone() }
+    let origin = if b.origin.is_empty() { b.start.clone() } else { b.origin.clone() }
+    let whole = "<html><body>${b.notes}</body></html>"
+    let guests = [
+        "{\"type\":\"required\",\"status\":{\"response\":\"${said_as(b.guests[i].2)}\"},
+            \"emailAddress\":{\"name\":\"${b.guests[i].0}\",\"address\":\"${b.guests[i].1}\"}}"
+        for i in 1..std.num.max(b.guests.len(), 1)
+    ]
+    let fields: Vec<str> = [
+        "\"@odata.etag\":\"W/\\\"${b.changed}\\\"\"",
+        "\"id\":\"${b.id}\"",
+        "\"type\":\"$kind\"",
+        "\"lastModifiedDateTime\":\"2026-12-20T1${(b.changed - 1_000) / 60 % 10}:00:${
+            two_places(b.changed % 60)}.1234567Z\"",
+        "\"subject\":${std.json.encode(b.title)}",
+        "\"location\":{\"displayName\":${std.json.encode(b.place)}}",
+        "\"body\":{\"contentType\":\"html\",\"content\":${std.json.encode(whole)}}",
+        "\"start\":${clocked(b.start)}",
+        "\"end\":${clocked(b.end)}",
+        "\"isAllDay\":${b.start.len() == 10}",
+        "\"isCancelled\":false",
+        "\"isOrganizer\":${host.1 == me}",
+        "\"originalStartTimeZone\":\"Europe/London\"",
+        "\"responseStatus\":{\"response\":\"$said\"}",
+        "\"responseRequested\":true",
+        "\"organizer\":{\"emailAddress\":{\"name\":\"${host.0}\",\"address\":\"${host.1}\"}}",
+        "\"attendees\":[${std.text.join(guests, ",")}]",
+        "\"onlineMeeting\":${if b.meet.is_empty() { "null" } else {
+            "{\"joinUrl\":\"${b.meet}\"}"
+        }}",
+        "\"webLink\":\"https://calendar.example.com/${b.id}\"",
+        "\"isReminderOn\":true",
+        "\"reminderMinutesBeforeStart\":10",
+    ]
+    if !b.series.is_empty() {
+        fields.push("\"seriesMasterId\":\"${b.series}\"")
+        fields.push("\"originalStart\":\"${if origin.len() == 10 { "${origin}T00:00:00Z" } else {
+            origin
+        }}\"")
+    }
+    "{${std.text.join(fields, ",")}}"
+}
+
+priv fn two_places(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// What Google's word for an answer is in Graph.
+priv fn said_as(word: str) -> str {
+    match word {
+        "accepted" | "declined" => word.clone()
+        "tentative" => "tentativelyAccepted"
+        _ => "notResponded"
+    }
+}
+
+/// The rule of a series, which is kept as Google writes it.
+priv fn graph_rule(m: Master) -> str {
+    let names = rule_part(m.rules, "BYDAY").split(",")
+    let days = ["\"${d.0}\"" for d in LONG_DAYS if names.contains(d.1)]
+    let kind = std.text.ascii_lower_str(rule_part(m.rules, "FREQ"))
+    let (count, until) = (rule_part(m.rules, "COUNT"), rule_part(m.rules, "UNTIL"))
+    let end = if !count.is_empty() {
+        "\"type\":\"numbered\",\"numberOfOccurrences\":$count"
+    } else if !until.is_empty() {
+        "\"type\":\"endDate\",\"endDate\":\"${until[0..4]}-${until[4..6]}-${until[6..8]}\""
+    } else { "\"type\":\"noEnd\",\"endDate\":\"0001-01-01\",\"numberOfOccurrences\":0" }
+    let start = m.first.start[0..10].clone()
+    let pattern = "{\"type\":\"$kind\",\"interval\":1,\"month\":0,\"dayOfMonth\":0,
+        \"daysOfWeek\":[${std.text.join(days, ",")}],\"firstDayOfWeek\":\"sunday\",
+        \"index\":\"first\"}"
+    assert !m.rules.is_empty()
+    "{\"pattern\":$pattern,\"range\":{$end,\"startDate\":\"$start\",
+        \"recurrenceTimeZone\":\"Europe/London\"}}"
+}
+
+priv fn graph_master(m: Master, me: str) -> str {
+    let first = Booking { changed: m.changed, series: "", ..m.first.clone() }
+    let whole = graph_event(first, me, "seriesMaster")
+    let marks = "[{\"id\":\"Atrium\",\"value\":\"${m.mark}\"}]"
+    let more = "\"recurrence\":${graph_rule(m)},\"cancelledOccurrences\":[]"
+    assert whole.ends_with("}")
+    "${whole[0..whole.len() - 1]},$more,\"singleValueExtendedProperties\":$marks}"
+}

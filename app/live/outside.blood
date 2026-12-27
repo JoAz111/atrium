@@ -7,8 +7,8 @@ pub layer app.Outside.Live(
     ways: Ways,
     attempt: Mutex<Option<Try>>,
 ): app.Outside needs {
-    app.platform.Asking, app.platform.Files, std.sys.Clock, std.sys.Random, stay.App,
-    ui.desktop.Host
+    app.platform.Asking, app.platform.Clipboard, app.platform.Files, std.sys.Clock,
+    std.sys.Random, stay.App, ui.desktop.Host
 } {
     fn ask(move effect: core.state.Effect) {
         match move effect {
@@ -28,6 +28,12 @@ pub layer app.Outside.Live(
             }
             .OpenAddress { address } => if (try ui.desktop.open_url(address)).is_err() {
                 let _ = ways.box.try_send(.News(.Status { text: "The browser did not open" }))
+            }
+            .Copy { text } => {
+                let is_there = app.platform.Clipboard.copy(ways.bell.window(), text)
+                let _ = ways.box.try_send(.News(if is_there { .Copied } else {
+                    .Status { text: "This system did not copy it" }
+                }))
             }
             .StartDraft { kind, thread } => hand(ways, .Start { kind, thread })
             .SaveDraft { draft } => hand(ways, .Save { draft })
@@ -114,15 +120,15 @@ priv fn choose_files() -> Vec<str> needs { ui.desktop.Host } fails { ui.desktop.
 
 pub const PARCELS_COUNT_MAX: u64 = 256
 
-/// Opens the page of Google above the window.
+/// Opens the page of the service above the window.
 priv fn start_sign_in(
     ways: Ways,
     client: str,
 ) -> Option<Try> needs { app.platform.Asking, std.sys.Random } {
-    let made = (try Try.start(client)).ok()
+    let made = (try Try.start(client)).ok() ?? .None
     let window = ways.bell.window()
     if made is .Some(t) && app.platform.Asking.open(window, t.page(), t.scheme()) { return made }
-    let why = "This system cannot show Google's sign-in yet"
+    let why = "This system cannot show the page to sign in yet"
     let _ = ways.orders.send(.SignInFailed { client: client.clone(), why })
     .None
 }
@@ -135,7 +141,10 @@ priv fn end_sign_in(ways: Ways, attempt: Try) -> bool needs { app.platform.Askin
         .Closed => ways.orders.send(.SignInFailed { client, why: "The sign-in was closed" })
         .Address { text } => match attempt.code(text) {
             .Some(code) => ways.orders.send(.SignIn { attempt: attempt.clone(), code })
-            .None => ways.orders.send(.SignInFailed { client, why: "Google did not allow it" })
+            .None => {
+                let why = "${attempt.service.shown()} did not allow it"
+                ways.orders.send(.SignInFailed { client, why })
+            }
         }
     }
     true

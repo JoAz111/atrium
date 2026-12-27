@@ -42,7 +42,7 @@ priv fn live(o: Options) -> u8 needs { Computer } {
             sync.store.prepare()?
             let downloads = app.platform.downloads() ?? folder
             let cache = std.path.join(folder, "files")
-            together(o, app.live.Folders { cache, downloads })
+            together(o, folder, app.live.Folders { cache, downloads })
         }
     } catch {
         e => {
@@ -54,37 +54,36 @@ priv fn live(o: Options) -> u8 needs { Computer } {
 
 priv fn together(
     o: Options,
+    folder: str,
     move folders: app.live.Folders,
 ) -> u8 needs { Computer, sql.Db } {
     let ways = app.live.Ways.open(folders)
     defer ways.close()
     let attempt: Mutex<Option<app.live.Try>> = Mutex.new(.None)
     defer { let _ = Mutex.into_inner(move attempt) }
-    beside(o, ways, attempt)
+    beside(o, folder, ways, attempt)
 }
 
 /// The window on this thread, and the two others beside it.
 priv fn beside(
     o: Options,
+    folder: str,
     ways: app.live.Ways,
     attempt: Mutex<Option<app.live.Try>>,
 ) -> u8 needs { Computer, sql.Db } {
     let client = std.sys.Env.var_non_empty("ATRIUM_CLIENT_ID") ?? ""
     provide {
         app.platform.Asking.System,
+        app.platform.Clipboard.System,
         app.platform.Files.System,
         app.platform.Vault.System,
         app.platform.Zone.System,
-        wire.Web.Curl,
-        wire.Keys.Google(ways.book),
+        wire.Web.Curl(folder.clone()),
+        wire.Keys.Signed(ways.book),
     } {
         scope {
-            let desk = fork {
-                provide { sync.Endpoint.Google } { app.live.attend(ways, client) }
-            }
-            let pump = fork {
-                provide { sync.Endpoint.Google } { app.live.pump(ways.nudges, ways.orders) }
-            }
+            let desk = fork { app.live.attend(ways, client) }
+            let pump = fork { app.live.pump(ways.nudges, ways.orders) }
             let code = provide { app.Outside.Live(ways, attempt) } { show(o) }
             // Closed first, so that nobody waits for a window that is gone.
             ways.shut_desk()

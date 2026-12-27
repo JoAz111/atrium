@@ -1,0 +1,7 @@
+<style>p { color: #333 } a > b { color: red }</style>
+<!--[if mso]><style>p { margin: 0 }</style><![endif]-->
+
+<div bgcolor="#ffffff" style="font-family: 'A > B'">
+<p>Two &lt; three, and 2 < 3.</p>
+<table><tr><td>A header in the table is no head: <thead></thead></td></tr></table>
+</div>

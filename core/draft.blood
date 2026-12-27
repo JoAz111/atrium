@@ -1,11 +1,11 @@
 /// A mail that is being written: what it starts with, and when it can go out.
 namespace core.draft
 
-/// Gmail takes mails of 25 MB, and files grow by a third on their way.
+/// Gmail and Outlook take mails of 25 MB, and files grow by a third on their way.
 pub const FILES_BYTES_MAX: u64 = 18_000_000
 pub const FILES_COUNT_MAX: u64 = core.mail.FILES_COUNT_MAX
 pub const TEXT_BYTES_MAX: u64 = 4_000_000
-/// Gmail allows this many recipients in one mail.
+/// Gmail and Outlook allow this many recipients in one mail.
 pub const PEOPLE_COUNT_MAX: u64 = 500
 
 @derive(Copy, Eq, Show, std.Name) pub enum Kind { New, Reply, ReplyAll, Forward }
@@ -193,12 +193,13 @@ priv fn quoted(source: Source, kind: Kind) -> str {
         let first = "---------- Forwarded message ----------<br>From: $who<br>Date: $when"
         "$first<br>Subject: $subject<br>To: $to<br><br>"
     } else { "On $when, $who wrote:" }
+    let inside = reader.inner(source.html)
     assert !head.is_empty()
     if kind is .Forward {
-        return "<br><br><div class=\"gmail_quote\"><div>$head</div>${source.html}</div>"
+        return "<br><br><div class=\"gmail_quote\"><div>$head</div>$inside</div>"
     }
     let line = "margin:0 0 0 0.8ex;border-left:1px solid #cccccc;padding-left:1ex"
-    let block = "<blockquote type=\"cite\" style=\"$line\">${source.html}</blockquote>"
+    let block = "<blockquote type=\"cite\" style=\"$line\">$inside</blockquote>"
     "<br><br><div class=\"gmail_quote\"><div>$head</div>$block</div>"
 }
 
@@ -252,7 +253,7 @@ pub fn Draft.obstacle(d: Draft) -> Option<str> {
         }
     }
     if count == 0 { return .Some("Add at least one recipient") }
-    if count > PEOPLE_COUNT_MAX { return .Some("Gmail allows $PEOPLE_COUNT_MAX recipients") }
+    if count > PEOPLE_COUNT_MAX { return .Some("A mail can have $PEOPLE_COUNT_MAX recipients") }
     for f in d.files {
         if f.is_lost { return .Some("“${f.name}” is no longer on the server. Remove it first") }
     }

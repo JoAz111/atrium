@@ -1,0 +1,89 @@
+click Microsoft
+click 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+type 0f8fad5b-d9cb-469f-a165-70867728950e
+click Continue with Microsoft
+wait Lunch on Friday
+wait Rent
+look
+    selected: Lunch on Friday
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | 10:00 | star
+look side
+
+    mail | Mail | calendar | Calendar
+    search | Search mail | ⌘K
+    Mailboxes
+    inbox_selected | Inbox | 1
+    snoozed | Snoozed
+    sent | Sent
+    star | Starred
+    archive | All Mail
+    drafts | Drafts
+    spam | Spam
+    trash | Trash
+    Labels
+    Receipts
+    AE | Ada Example
+    ada@example.com
+click Rent
+wait Please pay by the first.
+look
+    selected: Rent
+    left | Inbox | star | archive | unread | trash | reply
+    Rent
+    Hill, Jonah | jonah@example.com
+    JH | 20 Dec at 10:00
+    to Ada Example
+    Please pay by the first.
+    reply | Reply | reply_all | Reply All | forward | Forward
+press e
+wait Lunch on Friday
+server Rent: Label_1 ARCHIVE
+look
+    selected: Lunch on Friday
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+restart
+wait Lunch on Friday
+look
+    selected: Lunch on Friday
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+offline
+press s
+press g
+press a
+wait Rent
+click Rent
+wait Please pay by the first.
+press #
+restart
+online
+server Rent: Label_1 TRASH
+server Lunch on Friday: INBOX UNREAD STARRED
+arrive Are we still on?
+wait Are we still on?
+look
+    selected: Lunch on Friday
+    Inbox | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | Are we still on? | — It's about Are we still on? | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | starred
+revoke
+restart
+wait Microsoft ended the sign-in. Please sign in again.
+look
+    selected: nothing
+    Add an account
+    Connect your mailbox to Atrium.
+    Google | Microsoft | check
+    Microsoft application ID
+    0f8fad5b-d9cb-469f-a165-70867728950e
+    From Microsoft Entra, for this redirect URI. It is not a secret.
+    msauth.app.atrium.mac://auth | Copy
+    Microsoft ended the sign-in. Please sign in again.
+    Continue with Microsoft

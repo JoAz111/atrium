@@ -203,7 +203,8 @@ pub service Endpoint {
     /// Each time of a series comes as an event of its own. Changes may be about other times too.
     fn events(calendar: str, window: Window, position: str) -> EventPage fails { Trouble }
     /// Does what somebody wished for. No other wish has this `name`, and a new event or series is
-    /// called so. It can be asked again after any trouble, and must not do it twice.
+    /// called so until the server has a name for it. It can be asked again after any trouble, and
+    /// must not do it twice.
     fn keep(
         calendar: str,
         name: str,
