@@ -7,6 +7,8 @@ namespace check
 priv struct Options {
     @cli.Command(help: "Stop after our rules, which takes no time")
     quick: bool,
+    @cli.Command(help: "Leave out the scenarios, on a system where Atrium has no window yet")
+    windowless: bool,
     @cli.Command(help: "Read a commit message instead of the repository")
     message: Option<str>,
 }
@@ -101,6 +103,10 @@ priv fn run(o: Options) -> bool needs {
     if o.quick { return true }
     if !blood_passes(["check"])? || !blood_passes(["lint"])? { return false }
     if !blood_passes(["run", "goldens.main"])? { return false }
+    if o.windowless {
+        std.sys.Stdio.write_out("\nscenarios: left out, as Atrium has no window here yet\n")?
+        return true
+    }
     // Fonts differ, so the answers only match on the owner's Mac. Elsewhere every script must
     // still play to its end, and find what it clicks on.
     let is_ci = std.sys.Env.var_non_empty("CI").is_some()

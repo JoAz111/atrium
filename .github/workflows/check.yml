@@ -35,7 +35,8 @@ jobs:
           sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: blood run check.main
+      # The parts of Linux and Windows that show a window are not written yet.
+      - run: blood run check.main ${{ runner.os != 'macOS' && '-- --windowless' || '' }}
 
   windows:
     runs-on: windows-2025
@@ -53,4 +54,4 @@ jobs:
           & $installer -Version $env:BLOOD_VERSION
           "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
       - run: blood pkg fetch
-      - run: blood run check.main
+      - run: blood run check.main -- --windowless
