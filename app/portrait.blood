@@ -1,0 +1,87 @@
+/// Makes pictures of senders fit the round place that they get.
+namespace app.view
+
+/// Many emblems are made for white paper.
+priv const PAPER: u32 = 0xffffff
+/// Below this, a dot lets something through.
+priv const SOLID_MIN: u8 = 250
+/// From the middle to the edge, a picture is looked at in so many rings.
+priv const RINGS_COUNT: u64 = 20
+/// An emblem whose own circle is smaller than this ring has white around it on purpose.
+priv const RING_MIN: u64 = 14
+
+/// Puts a picture on white paper, so that nothing has to be drawn behind it: what is there shines
+/// through where the edge of the circle is soft. One that is a circle itself is cut out of its
+/// corners, or else they would be a white ring.
+pub fn framed(drawn: image.Image) -> image.Image fails { image.Error } {
+    if is_solid(drawn) { return drawn.clone() }
+    let flat = image.flatten_rgba(drawn, PAPER)?
+    let ring = outermost(drawn)
+    if ring < RING_MIN { return flat }
+    cut(flat, ring.to_f32() / RINGS_COUNT.to_f32())
+}
+
+priv fn is_solid(drawn: image.Image) -> bool {
+    for i in 0..drawn.pixels.len() / 4 {
+        if drawn.pixels[i * 4 + 3] < SOLID_MIN { return false }
+    }
+    true
+}
+
+/// How far `index` of `count` is from the middle. The edge is at 1.
+priv fn from_middle(index: u64, count: u64) -> f32 {
+    assert index < count
+    (index.to_f32() + 0.5) / count.to_f32() * 2.0 - 1.0
+}
+
+/// The outermost ring that is solid, but for a gap here and there, or 0.
+priv fn outermost(drawn: image.Image) -> u64 {
+    let (w, h) = (drawn.w.to_u64(), drawn.h.to_u64())
+    assert drawn.pixels.len() == w * h * 4
+    let all: [u64; 20] = [0; 20]
+    let solid: [u64; 20] = [0; 20]
+    assert all.len() == RINGS_COUNT
+    for y in 0..h {
+        for x in 0..w {
+            let (across, down) = (from_middle(x, w), from_middle(y, h))
+            let ring = ((across * across + down * down).sqrt() * RINGS_COUNT.to_f32()).to_u64()
+            if ring >= RINGS_COUNT { continue }
+            all[ring] += 1
+            if drawn.pixels[(y * w + x) * 4 + 3] >= SOLID_MIN { solid[ring] += 1 }
+        }
+    }
+    let found: u64 = 0
+    for ring in 0..RINGS_COUNT {
+        if all[ring] > 0 && solid[ring] * 4 >= all[ring] * 3 { found = ring }
+    }
+    found
+}
+
+/// The middle of `flat`, up to `reach` of the way to its edge. Dots outside of the circle get the
+/// color of its rim, as a smaller picture mixes neighbors.
+priv fn cut(flat: image.Image, reach: f32) -> image.Image {
+    assert reach > 0.0
+    assert reach <= 1.0
+    let (from_w, from_h) = (flat.w.to_u64(), flat.h.to_u64())
+    let w = std.num.max((from_w.to_f32() * reach).to_u64(), 1)
+    let h = std.num.max((from_h.to_f32() * reach).to_u64(), 1)
+    let pixels: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let (across, down) = (from_middle(x, w), from_middle(y, h))
+            let far = std.num.max((across * across + down * down).sqrt(), 1.0)
+            let from_x = dot_at(across / far * reach, from_w)
+            let from_y = dot_at(down / far * reach, from_h)
+            let at = (from_y * from_w + from_x) * 4
+            for i in 0..4 { pixels.push(flat.pixels[at + i]) }
+        }
+    }
+    assert pixels.len() == w * h * 4
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+/// The other way around than [[from_middle]].
+priv fn dot_at(place: f32, count: u64) -> u64 {
+    assert count > 0
+    std.num.min(((place + 1.0) / 2.0 * count.to_f32()).to_u64(), count - 1)
+}

@@ -202,7 +202,9 @@ priv fn pictures() -> Vec<app.Parcel> needs { std.sys.Fs } {
 priv fn picture(address: str, path: str) -> Option<app.Parcel> needs { std.sys.Fs } {
     try {
         let bytes = std.sys.Fs.read(path)?
-        let drawn = image.decode(bytes, image.Caps { max_pixels: PICTURE_PIXELS_MAX })?
+        let drawn = app.view.framed(
+            image.decode(bytes, image.Caps { max_pixels: PICTURE_PIXELS_MAX })?,
+        )?
         .Some(.Picture {
             address: address.clone(),
             width: drawn.w.to_u64(),

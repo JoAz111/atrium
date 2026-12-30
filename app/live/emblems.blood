@@ -92,11 +92,12 @@ priv fn hang(ways: Ways, company: str, data: Vec<u8>) needs { app.platform.Rope 
     let caps = image.Caps { max_pixels: EMBLEM_PIXELS_MAX }
     let .Some(drawn) = (try image.decode(data, caps)).ok() else { return }
     if drawn.w < EMBLEM_SIDE_MIN || drawn.h < EMBLEM_SIDE_MIN { return }
+    let .Some(shown) = (try app.view.framed(drawn)).ok() else { return }
     let _ = ways.box.send(.Picture {
         address: company.clone(),
-        width: drawn.w.to_u64(),
-        height: drawn.h.to_u64(),
-        pixels: drawn.pixels,
+        width: shown.w.to_u64(),
+        height: shown.h.to_u64(),
+        pixels: shown.pixels,
     })
     ways.bell.ring()
 }

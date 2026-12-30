@@ -167,9 +167,8 @@ priv fn avatar(mut v: ui.View<core.state.Msg>, desk: Desk, name: str, address: s
     let .Some(id) = desk.portrait(name, address) else {
         return app.icons.placeholder(mut v, name, address, side)
     }
-    // Many emblems are made for white paper.
-    let white = ui.Color.from_rgb(0xffffff, 1.0)
-    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true, bg: .Some(white) })
+    // Nothing goes behind it, as that would shine through all around. See [[framed]].
+    let round = v.style(ui.Style { radius: side / 2.0, clip_children: true })
     v.stack("avatar", ui.Box { w: .Fixed(side), h: .Fixed(side), style: round }) { mut v =>
         v.decorative()
         v.image("picture", ui.Size { w: side, h: side }, id)

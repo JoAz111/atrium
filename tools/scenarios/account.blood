@@ -5,6 +5,7 @@
 ///     server MAIL: LABELS until the server has it like this
 ///     arrive SUBJECT      somebody sends a mail
 ///     business SUBJECT    a company sends a mail
+///     round SUBJECT       so does one whose emblem is a circle
 ///     flood NUMBER        so many mails arrive at once
 ///     offline, online     the network
 ///     sent                writes down what the server was given to send
@@ -210,6 +211,9 @@ priv fn perform(
     let is_shown = !stage.desk.has_pages
         || take_hold(stage) != 0
     if !is_shown { fail Wrong { why: "$path: no hand for this window" } }
+    // Nobody can click before the desk said whether there is an account.
+    let is_known = wait(mut stage, { mut s => !(s.desk.state.access is .Unknown) })
+    if !is_known { fail Wrong { why: "$path: the desk never said whether there is an account" } }
     for line in script.lines() {
         let step = line.trim()
         if step.is_empty() || step == "account" || is_setting(step) { continue }
@@ -290,6 +294,11 @@ priv fn steer(
         "arrive" => kept.server.with { mut g =>
             let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
             g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
+        }
+        "round" => kept.server.with { mut g =>
+            let from = "Round <no-reply@round.example>"
+            let seed = Seed { subject: rest.clone(), from, ..SEEDS[0].clone() }
+            g.deliver(note(SEEDS.len() + 2, seed, NOON_MS + LATER_MS))
         }
         "business" => kept.server.with { mut g =>
             let from = "Acme <no-reply@mail.acme.example>"
