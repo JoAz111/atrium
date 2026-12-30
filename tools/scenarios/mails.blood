@@ -1,8 +1,11 @@
 /// Designed mails, which the web engine of the system draws in its own time.
 namespace scenarios
 
-/// The web engine gets this many turns to say how tall a mail is, or to follow a click.
-priv const WAITS_COUNT_MAX: u64 = 1_000
+/// The web engine gets this many turns for what it has to do. It is another program of the system,
+/// so on a busy computer it may take seconds.
+priv const WAITS_COUNT_MAX: u64 = 30_000
+/// A click may well open nothing, so nobody waits as long for that.
+priv const FOLLOWS_WAITS_COUNT_MAX: u64 = 1_000
 /// Once it has said so, the window needs a few turns to make room.
 priv const CALM_COUNT: u64 = 20
 
@@ -148,7 +151,7 @@ priv fn copy(mut stage: Stage) -> str needs {
 } {
     hand.Hand.key("c".byte(0).to_u32(), 1)
     let bytes = Vec.filled<u8>(COPIED_BYTES_MAX, 0)
-    for _ in 0..WAITS_COUNT_MAX / 5 {
+    for _ in 0..WAITS_COUNT_MAX {
         turn(mut stage)
         let count = hand.Hand.copied(mut bytes)
         assert count <= COPIED_BYTES_MAX
@@ -159,7 +162,7 @@ priv fn copy(mut stage: Stage) -> str needs {
 
 /// Says which address the last click opened.
 priv fn follow(mut stage: Stage) -> str needs { app.Outside, page.Engine, ui.WindowHost } {
-    for _ in 0..WAITS_COUNT_MAX / 5 {
+    for _ in 0..FOLLOWS_WAITS_COUNT_MAX {
         let opened = move std.mem.take(mut stage.opened)
         if opened is .Some(address) { return "    opens $address\n" }
         turn(mut stage)
