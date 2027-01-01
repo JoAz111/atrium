@@ -17,6 +17,11 @@ pub fn Day.happen(
         d.note("arrives: $name")
         let dice = std.rand.seeded(d.dice.pick_any())
         world.with { mut w => arrive(mut w, mut dice, name) }
+        // The server may say so at once, several times, or only when it is asked.
+        for _ in 0..d.dice.pick(3) {
+            d.note("rings")
+            d.engine.ring()
+        }
         return
     }
     if roll < 82 { return d.open_one()? }

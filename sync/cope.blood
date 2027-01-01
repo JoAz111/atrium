@@ -1,0 +1,59 @@
+/// What the engine does when something goes wrong.
+namespace sync
+
+/// What to do when the server did not answer as hoped. No action is dropped unless the server
+/// refused that very action.
+priv fn cope(
+    mut e: Engine,
+    job: Job,
+    trouble: Trouble,
+    now_ms: u64,
+) -> Vec<Notice> needs { sql.Db } fails { sql.Error } {
+    let notices: Vec<Notice> = []
+    if job is .Calendar(c) {
+        let is_over = cope_calendar(mut e.almanac, c, trouble, now_ms)?
+        if is_over { return [.Planned] }
+    }
+    if job is .Open { thread } {
+        // Whoever waits for it learns so at once, and can ask again.
+        e.opening.retain { t => t != thread }
+        e.ahead.retain { t => t != thread }
+        notices.push(.OpenFailed { thread })
+    }
+    if job is .Read(asked) && trouble is .Refused { .. } {
+        cross_off(mut e.texts, asked)
+        return notices
+    }
+    if job is .Send(o) { notices.append_move(sync.outgoing.cope(o, trouble, now_ms)?) }
+    if job is .File { file } {
+        e.files.retain { f => f != file }
+        let why = "the server did not answer"
+        if trouble is .Refused { why: said } { why = said.clone() }
+        notices.push(.FileFailed { file, why })
+    }
+    if job is .Search(s) {
+        e.search = .None
+        notices.push(.SearchFailed { text: s.text.clone() })
+    }
+    if job is .Run(errand) && trouble is .Refused { why } {
+        return sync.outgoing.lose(errand, now_ms, why)?
+    }
+    match trouble {
+        .Unreachable => e.pace.back_off(0, now_ms)
+        .SlowDown { wait_ms } => e.pace.back_off(wait_ms, now_ms)
+        .SignIn => e.needs_sign_in = true
+        .Expired => if job is .Pull { stream } {
+            sync.store.restart(e.account, stream)?
+            return notices
+        } else { e.pace.back_off(0, now_ms) }
+        .Refused { why } => if job is .Act(due) {
+            return sync.jobs.refuse(e.shelf()?, due, why)?
+        } else if job is .Keep(w) { return give_up(w, why)? } else if
+            job is .Send(_) | .File { .. } | .Search(_) && !notices.is_empty() {
+            return notices
+        } else { e.pace.back_off(0, now_ms) }
+    }
+    assert e.needs_sign_in || e.pace.paused_until_ms > now_ms
+    notices.push(.Failed { trouble: trouble.clone() })
+    notices
+}

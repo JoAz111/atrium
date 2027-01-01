@@ -6,6 +6,12 @@ namespace sync
 /// How often the server is asked what is new.
 pub const PASS_EVERY_MS: u64 = 30_000
 
+/// When the server says that there is something, it is asked at once, but not more often than this.
+priv const RING_MS: u64 = 400
+/// What it lists can lag behind what it says, so it is asked again this many times, and this soon.
+priv const ECHOES_COUNT: u64 = 2
+priv const ECHO_MS: u64 = 1_500
+
 priv const OPENING_COUNT_MAX: u64 = 8
 /// A conversation can show many pictures at once.
 priv const FILES_COUNT_MAX: u64 = 256
@@ -29,6 +35,13 @@ pub struct Engine {
     priv pace: sync.pace.Pace
     priv pass: Option<Pass> = .None
     priv next_pass_ms: u64 = 0
+    /// When the last one started.
+    priv passed_ms: u64 = 0
+    /// When the labels or folders were asked for. 0 when they have to be.
+    priv learned_ms: u64 = 0
+    /// Whether the server said something that no pass has looked for yet.
+    priv is_rung: bool = false
+    priv echoes_count: u64 = 0
     /// Streams, messages and texts take turns, so that mail shows up while there is more to list.
     priv chore: Chore = .List
     priv texts: Texts = Texts {}
@@ -100,7 +113,26 @@ pub fn Engine.look_for(mut e: Engine, text: str, position: str) {
 /// Asks what is new without waiting, such as when the window comes to the front.
 pub fn Engine.hurry(mut e: Engine) {
     e.next_pass_ms = 0
+    e.learned_ms = 0
     e.almanac.next_ms = 0
+}
+
+/// The server said that something in the mail changed.
+pub fn Engine.ring(mut e: Engine) {
+    e.is_rung = true
+    e.echoes_count = ECHOES_COUNT
+    // One that is going on may be past it already, and the next one follows when it ends.
+    if e.pass.is_none() { e.next_pass_ms = e.passed_ms + RING_MS }
+    assert e.echoes_count > 0
+}
+
+/// How long after the start of a pass the next one starts.
+priv fn Engine.rest_ms(mut e: Engine) -> u64 {
+    if e.is_rung { return RING_MS }
+    if e.echoes_count == 0 { return PASS_EVERY_MS }
+    e.echoes_count -= 1
+    assert e.echoes_count < ECHOES_COUNT
+    ECHO_MS
 }
 
 pub fn Engine.sign_in(mut e: Engine) {
@@ -286,9 +318,17 @@ priv fn keep_up(
 ) -> Vec<Notice> needs { Endpoint, sql.Db } fails { sql.Error, Trouble } {
     match job {
         .StartPass => {
-            let streams = sync.jobs.learn_boxes(e.account, e.traits.layout, now_ms)?
+            // Labels seldom change, and a mail that just came should not wait for them.
+            let knows_boxes = now_ms >= e.learned_ms && now_ms - e.learned_ms < PASS_EVERY_MS
+            let streams = if knows_boxes { sync.store.stream_ids(e.account)? } else {
+                let learned = sync.jobs.learn_boxes(e.account, e.traits.layout, now_ms)?
+                e.learned_ms = now_ms
+                learned
+            }
             streams.reverse()
             e.pass = .Some(Pass { started_ms: now_ms, streams })
+            e.passed_ms = now_ms
+            e.is_rung = false
             [.Changed]
         }
         .Pull { stream } => {
@@ -304,7 +344,7 @@ priv fn keep_up(
         .EndPass { started_ms } => {
             sync.jobs.end_pass(e.account, e.shelf()?, started_ms)?
             e.pass = .None
-            e.next_pass_ms = started_ms + PASS_EVERY_MS
+            e.next_pass_ms = started_ms + e.rest_ms()
             e.texts.next_ms = 0
             [.Changed]
         }
@@ -336,61 +376,4 @@ priv fn drop_stream(mut e: Engine) {
     streams.truncate(streams.len() - 1)
     e.pass = .Some(Pass { started_ms: pass.started_ms, streams })
     assert e.pass.is_some()
-}
-
-/// What to do when the server did not answer as hoped. No action is dropped unless the server
-/// refused that very action.
-priv fn cope(
-    mut e: Engine,
-    job: Job,
-    trouble: Trouble,
-    now_ms: u64,
-) -> Vec<Notice> needs { sql.Db } fails { sql.Error } {
-    let notices: Vec<Notice> = []
-    if job is .Calendar(c) {
-        let is_over = cope_calendar(mut e.almanac, c, trouble, now_ms)?
-        if is_over { return [.Planned] }
-    }
-    if job is .Open { thread } {
-        // Whoever waits for it learns so at once, and can ask again.
-        e.opening.retain { t => t != thread }
-        e.ahead.retain { t => t != thread }
-        notices.push(.OpenFailed { thread })
-    }
-    if job is .Read(asked) && trouble is .Refused { .. } {
-        cross_off(mut e.texts, asked)
-        return notices
-    }
-    if job is .Send(o) { notices.append_move(sync.outgoing.cope(o, trouble, now_ms)?) }
-    if job is .File { file } {
-        e.files.retain { f => f != file }
-        let why = "the server did not answer"
-        if trouble is .Refused { why: said } { why = said.clone() }
-        notices.push(.FileFailed { file, why })
-    }
-    if job is .Search(s) {
-        e.search = .None
-        notices.push(.SearchFailed { text: s.text.clone() })
-    }
-    if job is .Run(errand) && trouble is .Refused { why } {
-        return sync.outgoing.lose(errand, now_ms, why)?
-    }
-    match trouble {
-        .Unreachable => e.pace.back_off(0, now_ms)
-        .SlowDown { wait_ms } => e.pace.back_off(wait_ms, now_ms)
-        .SignIn => e.needs_sign_in = true
-        .Expired => if job is .Pull { stream } {
-            sync.store.restart(e.account, stream)?
-            return notices
-        } else { e.pace.back_off(0, now_ms) }
-        .Refused { why } => if job is .Act(due) {
-            return sync.jobs.refuse(e.shelf()?, due, why)?
-        } else if job is .Keep(w) { return give_up(w, why)? } else if
-            job is .Send(_) | .File { .. } | .Search(_) && !notices.is_empty() {
-            return notices
-        } else { e.pace.back_off(0, now_ms) }
-    }
-    assert e.needs_sign_in || e.pace.paused_until_ms > now_ms
-    notices.push(.Failed { trouble: trouble.clone() })
-    notices
 }
