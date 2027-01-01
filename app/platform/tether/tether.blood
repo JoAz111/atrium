@@ -1,0 +1,17 @@
+/// A connection of this system that stays open.
+namespace tether
+
+/// `tether.h` says more. Every function may be called from any thread.
+pub shareable extern service Line {
+    fn is_there() -> u32 = "atrium_tether_is_there"
+    fn open(host: [u8], port: u16) = "atrium_tether_open"
+    fn say(text: [u8]) = "atrium_tether_say"
+    /// The length of what the server said, or one of the numbers below.
+    fn hear(mut text: [u8], wait_ms: u64) -> i64 = "atrium_tether_hear"
+    fn wake() = "atrium_tether_wake"
+    fn close() = "atrium_tether_close"
+}
+
+pub const NOTHING: i64 = 0
+pub const OVER: i64 = -1
+pub const WOKEN: i64 = -2

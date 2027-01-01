@@ -1,0 +1,17 @@
+/// An encrypted connection that stays open, so that a server can speak first.
+Package {
+    name: "tether"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_tether_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["tether_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["Foundation", "Network"]
+        }
+        linux: Link { c_sources: ["tether_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["tether_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}
