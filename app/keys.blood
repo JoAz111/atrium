@@ -25,6 +25,11 @@ priv fn on_char(mut v: ui.View<core.state.Msg>, ch: u32, move msg: core.state.Ms
 }
 
 priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
+    if s.part.is_some() {
+        v.key(.Escape, ui.Mods {}, tune(.Toggle))
+        v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, tune(.Toggle))
+        return
+    }
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .ToggleSidebar)
     if s.is_opening { return }
     if s.is_jumping {
@@ -36,6 +41,7 @@ priv fn keys(mut v: ui.View<core.state.Msg>, s: core.state.State) {
     // A reply below its conversation is out of sight while the calendar is there.
     if s.writing is .Some(w) && (w.is_panel || s.tab is .Mail) { return writing_keys(mut v, w) }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, find(.Toggle))
+    v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, tune(.Toggle))
     v.key(.Char { ch: '1' }, ui.Mods { cmd: true }, turn(.Leave))
     v.key(.Char { ch: '2' }, ui.Mods { cmd: true }, turn(.Show))
     if s.undoable.is_some() { v.key(.Char { ch: 'z' }, ui.Mods { cmd: true }, pen(.Undo)) }

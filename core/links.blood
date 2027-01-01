@@ -1,0 +1,20 @@
+/// Links in mails, and which of them somebody may open.
+namespace core.state
+
+priv fn follow(mut s: State, message: u64, link: u64) {
+    let .Some(r) = s.reading else { return }
+    if message >= r.messages.len() { return }
+    if link >= r.messages[message].document.links.len() { return }
+    let address = r.messages[message].document.links[link].clone()
+    // Checked when the mail was read, and again here, before it leaves.
+    assert reader.is_safe_link(address)
+    send(mut s, .OpenAddress { address })
+    assert !s.outbox.is_empty()
+}
+
+/// Opens a link of a designed mail. It comes from the web engine, so nobody has checked it yet.
+pub fn open_link(mut s: State, address: str) {
+    if !reader.is_safe_link(address) { return }
+    send(mut s, .OpenAddress { address: address.clone() })
+    assert !s.outbox.is_empty()
+}

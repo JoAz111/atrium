@@ -207,7 +207,7 @@ priv fn office_mail(number: u64, count: u64) -> str {
 
 /// Opens mail in every way that somebody goes through a mailbox, and says how long that took.
 priv fn race(mut stage: Stage) -> str needs {
-    app.Outside, hand.Hand, page.Engine, std.sys.Clock, ui.WindowHost
+    app.Outside, hand.Hand, menu.Panel, page.Engine, std.sys.Clock, ui.WindowHost
 } fails { Wrong } {
     let is_there = wait(mut stage, { mut s => !s.desk.state.threads.is_empty() })
     if !is_there { fail Wrong { why: "the list never came" } }
@@ -230,7 +230,7 @@ priv fn race(mut stage: Stage) -> str needs {
 
 /// Two fingers that go on and on. Returns how long each turn of the window took.
 priv fn roll(mut stage: Stage) -> Vec<u64> needs {
-    app.Outside, page.Engine, std.sys.Clock, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, std.sys.Clock, ui.WindowHost
 } {
     let turns_ns: Vec<u64> = []
     let mods = ui.engine.pack_wheel_mods(ui.Mods {}, .Changed, .None, true)
@@ -249,7 +249,7 @@ priv fn roll(mut stage: Stage) -> Vec<u64> needs {
 
 /// Presses `key` so many times, each `every_ns` after the last one.
 priv fn go(mut stage: Stage, key: str, count: u64, every_ns: u64) -> Tally needs {
-    app.Outside, hand.Hand, page.Engine, std.sys.Clock, ui.WindowHost
+    app.Outside, hand.Hand, menu.Panel, page.Engine, std.sys.Clock, ui.WindowHost
 } fails { Wrong } {
     let out = Tally {}
     for _ in 0..count {
@@ -287,7 +287,7 @@ priv fn has_text(mut stage: Stage) -> bool {
     app.window.places_of(mut stage.runner).any { p => p.slot_id == key }
 }
 
-priv fn has_mail(mut stage: Stage) -> bool needs { page.Engine } {
+priv fn has_mail(mut stage: Stage) -> bool needs { menu.Panel, page.Engine } {
     if !has_text(mut stage) { return false }
     let .Some(r) = stage.desk.state.reading else { return false }
     let key = app.view.page_key(r.messages[r.messages.len() - 1].id)

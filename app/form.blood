@@ -61,6 +61,7 @@ priv fn form_title(mut v: ui.View<core.state.Msg>, desk: Desk, f: core.state.For
         v.field("Title", "Event title", f.title, spec, { move text =>
             fill(.Type { entry: .Title, text })
         })
+        offers(mut v, .Words)
         let face = Face { symbol: .Close, label: "Close", side: 28.0, size: 11.0 }
         icon_button(mut v, look, "close", face, look.text_muted, fill(.Cancel))
     }
@@ -106,6 +107,7 @@ priv fn form_line(
         }) { mut v => symbol(mut v, "symbol", name, 18.0, 15.0, look.text_muted) }
         let spec = ui.FieldSpec { h: .Fixed(CHOICE_HEIGHT), style }
         v.field("field", hint, value, spec, { move text => fill(.Type { entry, text }) })
+        offers(mut v, .Words)
     }
 }
 

@@ -3,20 +3,38 @@
 namespace page
 
 /// The colors of an editor, such as `#ffffff`.
-pub struct Paint { pub ground: str, pub text: str, pub faint: str, pub link: str }
+pub struct Paint {
+    pub ground: str
+    pub text: str
+    pub faint: str
+    pub link: str
+    /// Which cursor and selection the web engine draws.
+    pub is_dark: bool
+}
+
+priv fn Paint.rules(paint: Paint) -> str {
+    assert paint.ground.len() == 7
+    assert paint.text.len() == 7
+    let scheme = if paint.is_dark { "dark" } else { "light" }
+    let page = "color-scheme: $scheme; background: ${paint.ground}; color: ${paint.text}"
+    "html { $page } a { color: ${paint.link} } #atrium.empty::before { color: ${paint.faint} }"
+}
+
+/// Gives an editor that is open other colors, and leaves everything else as it is.
+pub fn paint_script(paint: Paint) -> str {
+    let rules = paint.rules()
+    assert !rules.contains("'")
+    "document.getElementById('colors').textContent = '$rules'"
+}
 
 /// `mail` is what was written so far.
 pub fn editor(mail: str, paint: Paint) -> str {
-    assert paint.ground.len() == 7
-    assert paint.text.len() == 7
     let rules = "default-src 'none'; img-src data: http: https:; style-src 'unsafe-inline'"
     let policy = "<meta http-equiv=Content-Security-Policy content=\"$rules\">"
-    let colors = "html { background: ${paint.ground}; color: ${paint.text} }
-        a { color: ${paint.link} }
-        #atrium.empty::before { color: ${paint.faint} }"
+    let styles = "<style>$EDITOR_STYLE</style><style id=colors>${paint.rules()}</style>"
     let ways = "spellcheck=true autocorrect=on writingsuggestions=false"
     let box = "<div id=atrium contenteditable=true $ways>$mail</div>"
-    "$EDITOR_HEAD$policy<style>$EDITOR_STYLE$colors</style>$box"
+    "$EDITOR_HEAD$policy$styles$box"
 }
 
 priv const EDITOR_HEAD: str = "<!doctype html><meta charset=utf-8>"

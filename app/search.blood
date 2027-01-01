@@ -26,6 +26,7 @@ priv fn command_symbol(command: core.state.Command) -> app.icons.Icon {
         .Go { mailbox } => mailbox_symbol(mailbox)
         .GoToCalendar => .Calendar
         .Compose => .Compose
+        .Tune => .Gear
         .Archive => .Archive
         .MarkUnread => .MarkUnread
     }
@@ -62,6 +63,7 @@ priv fn search_bar(
         let hint = "Search mail or type a command"
         let spec = ui.FieldSpec { h: .Fixed(SEARCH_FIELD_HEIGHT), style }
         v.field("field", hint, h.text, spec, { move text => find(.Edit { text }) })
+        offers(mut v, .Words)
         v.on_key(.Down, ui.Mods {}, find(.Step { is_down: true }))
         v.on_key(.Up, ui.Mods {}, find(.Step { is_down: false }))
         v.on_key(.Tab, ui.Mods {}, find(.Step { is_down: true }))

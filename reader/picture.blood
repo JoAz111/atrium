@@ -35,3 +35,17 @@ pub fn with_picture(html: str, name: str, address: str) -> str {
     assert out.len() >= html.len() || address.len() < name.len() * 3 + 4
     out
 }
+
+/// What comes before the address of a picture, in the ways that mails write it.
+priv const FAR_STARTS: [str; 7] = [
+    "src=\"", "src='", "srcset=\"", "background=\"", "url(", "url('", "url(\"",
+]
+
+/// Whether a mail seems to have pictures that are somewhere on the internet.
+pub fn has_far_picture(html: str) -> bool {
+    FAR_STARTS.any { start =>
+        ["http://", "https://", "//"].any { scheme =>
+            (std.text.find_fold_from(html, "$start$scheme", 0) ?? html.len()) < html.len()
+        }
+    }
+}

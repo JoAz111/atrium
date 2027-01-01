@@ -1,0 +1,123 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Rent
+press cmd+,
+click Appearance
+click Dark
+click General
+click 2 New mail
+click Off
+click Show company logos
+look
+    chosen: {"theme":"Dark","darkens_mail":true,"loads_pictures":true,"shows_emblems":false,"shows_alerts":false,"undo_s":0,"folds_labels":false,"listens":false}
+    General
+    Mail
+    Load pictures from the internet
+    Senders then learn when you open a mail, and roughly where you are.
+    Show company logos
+    They come from Google, which learns the domain of a company, never the mail.
+    Undo send
+    Off | 5 s | 10 s | 20 s
+    How long a mail waits after Send, so that you can take it back.
+    Notifications
+    New mail
+    Shows a notification when mail comes in.
+    Instant mail
+    Google tells Atrium the moment a mail arrives, if you allow it full access to your mail.
+click Back
+click Labels
+press cmd+,
+look
+    chosen: {"theme":"Dark","darkens_mail":true,"loads_pictures":true,"shows_emblems":false,"shows_alerts":false,"undo_s":0,"folds_labels":true,"listens":false}
+    General
+    Mail
+    Load pictures from the internet
+    Senders then learn when you open a mail, and roughly where you are.
+    Show company logos
+    They come from Google, which learns the domain of a company, never the mail.
+    Undo send
+    Off | 5 s | 10 s | 20 s
+    How long a mail waits after Send, so that you can take it back.
+    Notifications
+    New mail
+    Shows a notification when mail comes in.
+    Instant mail
+    Google tells Atrium the moment a mail arrives, if you allow it full access to your mail.
+press escape
+back
+business Your invoice is ready
+front
+wait Your invoice is ready
+rest
+alerts
+    on the icon: 2
+press c
+wait New message
+type maya
+wait maya@example.com
+press enter
+press tab
+type Noon
+press tab
+type Shall we say noon?
+press cmd+enter
+look
+    selected: Lunch on Friday
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    automated | Acme | Your invoice is ready | — It's about Your invoice is ready | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+server Noon: SENT
+restart
+wait Rent
+press cmd+,
+look
+    chosen: {"theme":"Dark","darkens_mail":true,"loads_pictures":true,"shows_emblems":false,"shows_alerts":false,"undo_s":0,"folds_labels":true,"listens":false}
+    General
+    Mail
+    Load pictures from the internet
+    Senders then learn when you open a mail, and roughly where you are.
+    Show company logos
+    They come from Google, which learns the domain of a company, never the mail.
+    Undo send
+    Off | 5 s | 10 s | 20 s
+    How long a mail waits after Send, so that you can take it back.
+    Notifications
+    New mail
+    Shows a notification when mail comes in.
+    Instant mail
+    Google tells Atrium the moment a mail arrives, if you allow it full access to your mail.
+picture settings-kept
+click Show company logos
+press escape
+wait Your invoice is ready
+rest
+look
+    selected: Your invoice is ready
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Acme | Your invoice is ready | — It's about Your invoice is ready | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star
+picture settings-kept-list
+press cmd+,
+click Account
+click Sign out…
+look
+    chosen: {"theme":"Dark","darkens_mail":true,"loads_pictures":true,"shows_emblems":true,"shows_alerts":false,"undo_s":0,"folds_labels":true,"listens":false}
+    Account
+    Signed in
+    Ada Example
+    AE
+    ada@example.com · Google
+    Sign out
+    Cancel | Sign out
+    Sign out, and remove the mail from this computer?
+click 2 Sign out
+wait Add an account
+restart
+wait Add an account
+picture settings-signed-out

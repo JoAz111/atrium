@@ -60,85 +60,18 @@ pub enum Msg {
     Plan { turn: Turn }
     /// Looks at a file that came with a mail, or keeps it among the downloads.
     Fetch { file: u64, keeps: bool }
+    /// Loads the pictures of the open conversation, though the settings say not to.
+    ShowPictures
+    /// In the settings.
+    Tune { tune: Tune }
+    /// A click with the other button. See [[Menu]].
+    Ask { spot: Spot }
+    /// The top of the window was pressed twice.
+    Fill
 }
 
 /// No conversation has so many messages.
 pub const NOTES: u64 = 1_000_000_000
-
-/// What the outside is asked to do.
-@derive(Eq, Show)
-pub enum Effect {
-    /// The newest conversations of a list, and all labels.
-    /// `is_first` when nothing is known yet.
-    LoadMail {
-        source: Source
-        filter: core.mail.Filter
-        count_max: u64
-        deed_number: u64
-        is_first: bool
-    }
-    /// What was decided. Each has a number, one more than the last.
-    Do { thread: u64, deed: core.replay.Deed, number: u64 }
-    SignIn { client: str }
-    SignOut
-    /// `is_here` when the window has it already.
-    LoadThread { thread: u64, visit: u64, is_here: bool }
-    /// Brings [[News.Ready]], as somebody may open this one next.
-    Prepare { thread: u64 }
-    Scroll { is_down: bool }
-    /// In the browser.
-    OpenAddress { address: str }
-    /// Brings [[News.Copied]].
-    Copy { text: str }
-    /// Brings [[News.Draft]]: the one that was left last, or a new one.
-    StartDraft { kind: core.draft.Kind, thread: Option<u64> }
-    SaveDraft { draft: core.draft.Draft }
-    DropDraft { draft: u64 }
-    SendDraft { draft: core.draft.Draft }
-    /// Takes a mail back to go on writing it.
-    Unsend { draft: u64 }
-    /// People whose name or address has `text` in it.
-    Suggest { text: str }
-    /// Asks which files to add.
-    Attach { draft: u64 }
-    DropFile { draft: u64, file: u64 }
-    /// Brings [[News.File]], with a copy among the downloads when it `keeps` it.
-    Fetch { file: u64, keeps: bool }
-    /// Shows a file above the window, or where it is in its folder.
-    Preview { path: str }
-    Reveal { path: str }
-    /// Brings [[News.Found]] with what is on this computer. An empty text ends the search.
-    Search { text: str }
-    /// Brings it once more with what the server found, and each time after that with more.
-    SearchServer { text: str }
-    Alert(Alert)
-    /// The number on the icon of the app, or none when it is 0.
-    Badge { count: u64 }
-    /// Asks the server at once what is new.
-    Refresh
-    /// Brings [[News.Plan]] with what is between two midnights.
-    LoadPlan { from: core.day.Minute, to: core.day.Minute }
-    ShowSource { source: u64, is_shown: bool }
-    /// Brings [[News.Event]].
-    LoadEvent { event: u64 }
-    /// Changes the event of the form, or makes a new one.
-    SaveEvent { form: Form, reach: core.calendar.Reach }
-    DeleteEvent { event: u64, reach: core.calendar.Reach }
-    AnswerEvent { event: u64, reply: core.calendar.Reply, reach: core.calendar.Reach }
-    MoveEvent {
-        event: u64
-        start: core.day.Minute
-        end: core.day.Minute
-        reach: core.calendar.Reach
-    }
-    /// These are for the window itself.
-    FocusForm
-    FocusSearch
-    FocusPlanSearch
-    Focus { draft: u64, field: Field }
-    Format { draft: u64, mark: Mark }
-    MakeLink { draft: u64, address: str }
-}
 
 /// Whose mail it is.
 @derive(Eq, Show)
@@ -146,6 +79,7 @@ pub struct Owner {
     pub name: str = ""
     pub address: str = ""
     pub service: Service = .Google
+    pub listening: Listening = .Never
 }
 
 /// An answer to [[Effect.LoadMail]], which also comes by itself when something changed.
@@ -179,6 +113,10 @@ pub enum News {
     MailIsThere
     /// Somebody is signed in.
     Account { owner: Owner }
+    /// From now on, Google may say at once when there is new mail.
+    Listening
+    /// It may not, and why.
+    NotListening { why: str }
     /// Nobody is. `client` is what the last one used, and `why` is empty when nothing went wrong.
     SignedOut { client: str, why: str }
     /// Something is wrong that the reader of the mail should know, or no longer when it is empty.
@@ -225,8 +163,14 @@ pub struct Reading {
     /// Whether the messages in the middle are listed too.
     pub shows_all: bool = false
     pub blocks_shown_count: u64 = BLOCKS_SHOWN_STEP
+    /// Whether its pictures from the internet load whatever the settings say, and whether there are
+    /// any that did not.
+    pub shows_pictures: bool = false
+    pub lacks_pictures: bool = false
     /// Marked as unread by hand, so that its arrival does not mark it as read.
     pub keeps_unread: bool = false
+    /// Somebody wants to answer it, as soon as it is there.
+    pub answer: Option<core.draft.Kind> = .None
 }
 
 pub struct State {
@@ -254,6 +198,8 @@ pub struct State {
     pub visit: u64 = 0
     pub access: Access = .Unknown
     pub owner: Owner = Owner {}
+    /// Why new mail does not come at once, though somebody wanted that. Or empty.
+    pub listening_note: str = ""
     /// Where somebody signs in, with the number of their app there, and that for the other one.
     pub service: Service = .Google
     pub client: str = ""
@@ -284,14 +230,20 @@ pub struct State {
     /// Whether a draft was asked for and is not here yet. What is typed meanwhile was meant for it,
     /// and must not archive anything.
     pub is_opening: bool = false
-    /// Seconds left to do so.
+    /// Seconds left to do so, and how many there were.
     pub undo_s: u64 = 0
+    pub undo_s_max: u64 = 0
     pub unsent: Vec<Unsent> = []
     pub fetching: Option<Fetching> = .None
     pub search: Option<Search> = .None
     /// The conversation that is open, when the list does not have it. It is the last of `threads`.
     pub guest: Option<u64> = .None
     pub has_sidebar: bool = true
+    pub settings: Settings = Settings {}
+    /// The part of the settings that is open, if any is.
+    pub part: Option<Part> = .None
+    /// Waits for the window to show it.
+    pub menu: Option<Menu> = .None
     pub outbox: Vec<Effect> = []
 }
 

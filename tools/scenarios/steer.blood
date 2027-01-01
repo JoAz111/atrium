@@ -1,0 +1,116 @@
+/// What a scenario with an account does to its server and its computer. `account.blood` lists the
+/// steps.
+namespace scenarios
+
+/// The steps that only an account has. Returns whether `step` was one.
+priv fn steer(
+    mut stage: Stage,
+    path: str,
+    step: str,
+    kept: Kept,
+) -> bool needs {
+    Theatre, app.Outside, ui.desktop.MemoryDesktopCtrl
+} fails { Wrong } {
+    let at = step.find(" ") ?? step.len()
+    let rest = step[at..step.len()].trim().clone()
+    match step[0..at] {
+        "choose" => choose(kept, rest)?
+        "type" => write(mut stage, rest)
+        "wait" => {
+            // With a number, that many have to be there.
+            let space = rest.find(" ") ?? 0
+            let number = std.num.parse_u64(rest[0..space]) ?? 0
+            let name = rest[if number == 0 { 0 } else { space }..rest.len()].trim().clone()
+            let count = std.num.max(number, 1)
+            let is_there = wait(mut stage, { mut s => find(seen(mut s), name, count).is_some() })
+            if !is_there {
+                fail Wrong { why: "$path: waited for: $rest\n${look(mut stage, false)}" }
+            }
+        }
+        "server" => {
+            let is_so = wait(mut stage, { mut _s =>
+                kept.server.with { mut g => g.describe().contains("    $rest\n") }
+            })
+            if !is_so {
+                let has = kept.server.with { mut g => g.describe() }
+                fail Wrong { why: "$path: the server should have: $rest\n$has" }
+            }
+        }
+        "arrive" => kept.server.with { mut g =>
+            let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
+            g.deliver(note(g.notes.len() + 1, seed, NOON_MS + LATER_MS))
+        }
+        "round" => kept.server.with { mut g =>
+            let from = "Round <no-reply@round.example>"
+            let seed = Seed { subject: rest.clone(), from, ..SEEDS[0].clone() }
+            g.deliver(note(SEEDS.len() + 2, seed, NOON_MS + LATER_MS))
+        }
+        "business" => kept.server.with { mut g =>
+            let from = "Acme <no-reply@mail.acme.example>"
+            let seed = Seed { subject: rest.clone(), from, ..SEEDS[0].clone() }
+            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
+        }
+        "flood" => kept.server.with { mut g =>
+            let count = std.num.min(std.num.parse_u64(rest) ?? 0, 50)
+            for i in 0..count {
+                let seed = Seed { subject: "Wave ${i + 1}", ..SEEDS[i % 2].clone() }
+                g.deliver(note(100 + g.notes.len(), seed, NOON_MS + LATER_MS + i * 1_000))
+            }
+        }
+        "newsletter" => {
+            let mail = try { newsletter(kept.sender, rest)? } catch {
+                std.sys.IoError { path: at, .. } => fail Wrong { why: "$path: no server at $at" }
+            }
+            kept.server.with { mut g => g.deliver(mail) }
+        }
+        "parcel" => kept.server.with { mut g => g.deliver(parcel(rest)) }
+        "offline" => kept.server.with { mut g => g.is_offline = true }
+        "online" => kept.server.with { mut g => g.is_offline = false }
+        "lose" => kept.server.with { mut g => g.loses_answer = true }
+        "refuse" => kept.server.with { mut g => g.refuses = true }
+        "hold" => kept.server.with { mut g => g.is_held = true }
+        "held" => {
+            let is_so = wait(mut stage, { mut _s =>
+                kept.server.with { mut g => g.keeps_waiting }
+            })
+            if !is_so { fail Wrong { why: "$path: nobody waits for the calendar" } }
+        }
+        "rest" => {
+            let (count, since_ns) = (0u64, std.sys.Clock.now())
+            let is_so = wait(mut stage, { mut _s =>
+                let now_count = kept.server.with { mut g => g.requests_count }
+                if now_count != count {
+                    count = now_count
+                    since_ns = std.sys.Clock.now()
+                }
+                std.sys.Clock.now() - since_ns > REST_MS * 1_000_000
+            })
+            if !is_so { fail Wrong { why: "$path: the server never rests" } }
+        }
+        "release" => kept.server.with { mut g => g.is_held = false }
+        "keyless" => kept.vault.with { mut k => k.mail_key = .None }
+        "damage" => damage(kept)
+        "revoke" => kept.server.with { mut g => g.is_revoked = true }
+        "hang" => kept.server.with { mut g => g.hang_up() }
+        "stingy" => kept.server.with { mut g => g.gives_all = false }
+        "generous" => kept.server.with { mut g => g.gives_all = true }
+        "listening" => {
+            let is_so = wait(mut stage, { mut _s =>
+                kept.server.with { mut g => g.ear.is_listening }
+            })
+            if !is_so { fail Wrong { why: "$path: nobody listens" } }
+        }
+        "soon" => {
+            let start_ns = std.sys.Clock.now()
+            let _ = wait(mut stage, { mut s =>
+                let is_late = std.sys.Clock.now() - start_ns > SOON_MS * 1_000_000
+                is_late || find(seen(mut s), rest, 1).is_some()
+            })
+            if find(seen(mut stage), rest, 1).is_none() {
+                fail Wrong { why: "$path: too late: $rest" }
+            }
+        }
+        verb => return kept.server.with { mut g => book_there(mut g, verb, rest) }
+    }
+    true
+}

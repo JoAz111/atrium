@@ -74,6 +74,7 @@ priv fn agenda_day(
                 v.text("month", core.day.month_name(day), quiet)
             }
         }
+        offers(mut v, .Day { day })
         v.col("events", ui.Box { w: .Fixed(width - AGENDA_DAY_WIDTH), gap: 2.0 }) { mut v =>
             for i in 0..count {
                 let e = events[here[i]]
@@ -108,13 +109,12 @@ priv fn agenda_row(
         style: lit,
     }) { mut v =>
         v.on_click(turn(.Open { event: e.id }))
-        let bar = v.style(ui.Style { radius: 2.0, bg: .Some(t.bar.color()) })
-        v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fixed(28.0), style: bar })
+        dot(mut v, t.bar, 9.0, 9.0)
         let hours = core.calendar.hours_on(e, day)
         v.row("hours", ui.Box { w: .Fixed(AGENDA_HOURS_WIDTH) }) { mut v =>
             line(mut v, "text", hours, AGENDA_HOURS_WIDTH, font(12.5), look.text_second)
         }
-        let left = width - 20.0 - 4.0 - AGENDA_HOURS_WIDTH - 2.0 * 12.0 - 60.0
+        let left = width - 20.0 - 9.0 - AGENDA_HOURS_WIDTH - 2.0 * 12.0 - 60.0
         v.row("words", ui.Box { w: .Fixed(left), align: .Center, gap: 10.0 }) { mut v =>
             let strong = font(14.0, app.look.MEDIUM)
             let name_width = std.num.min(v.measure_text(e.name(), strong) + SLACK, left)
@@ -129,4 +129,5 @@ priv fn agenda_row(
             symbol(mut v, "camera", .VideoCamera, 18.0, 12.0, look.text_muted)
         }
     }
+    offers(mut v, .Event { event: e.id })
 }

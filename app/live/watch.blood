@@ -1,0 +1,134 @@
+/// The thread that hears of new mail the moment it comes. Gmail only says that there is something,
+/// on a connection that stays open, and the engine then looks right away. Without that connection,
+/// the engine still looks every now and then, so nothing depends on it.
+namespace app.live
+
+pub enum Vigil { Start { address: str }, Stop }
+
+priv const IMAP_HOST: str = "imap.gmail.com"
+priv const IMAP_PORT: u16 = 993
+pub const VIGILS_COUNT_MAX: u64 = 16
+/// Whoever was connected for this long had a good connection, and may come back at once.
+priv const SOUND_MS: u64 = 60_000
+priv const AGAIN_MS_FIRST: u64 = 1_000
+/// Not longer, as the engine asks this often as well.
+priv const AGAIN_MS_MAX: u64 = 30_000
+
+/// Runs until its channel is closed.
+pub fn keep_watch(ways: Ways) needs { app.platform.Tether, wire.Keys, std.sys.Clock } {
+    let address = ""
+    let failures_count: u64 = 0
+    // Ends: when the window closes the channel.
+    loop {
+        let rest_ms = if address.is_empty() { IDLE_MS } else { again_ms(failures_count) }
+        match ways.vigils.recv_timeout(rest_ms * 1_000_000) {
+            .Ok(.Start { address: next }) => {
+                address = next.clone()
+                failures_count = 0
+            }
+            .Ok(.Stop) => address = ""
+            .Err(.Closed) => return
+            .Err(.Timeout) => {}
+        }
+        if address.is_empty() { continue }
+        let start_ms = now_ms()
+        listen(ways, address)
+        let is_sound = now_ms().saturating_sub(start_ms) >= SOUND_MS
+        failures_count = if is_sound { 0 } else { failures_count + 1 }
+    }
+}
+
+priv fn again_ms(failures_count: u64) -> u64 {
+    if failures_count == 0 { return 0 }
+    let wait_ms = AGAIN_MS_FIRST << std.num.min(failures_count - 1, 10)
+    assert wait_ms >= AGAIN_MS_FIRST
+    std.num.min(wait_ms, AGAIN_MS_MAX)
+}
+
+/// One connection, from its start until it is over or somebody wants something else.
+priv fn listen(ways: Ways, address: str) needs { app.platform.Tether, wire.Keys } {
+    assert !address.is_empty()
+    let pass = (try wire.Keys.pass()).ok() ?? return
+    let credentials = imap.credentials(address, pass)
+    let watch = imap.Watch.start()
+    app.platform.Tether.open(IMAP_HOST, IMAP_PORT)
+    defer app.platform.Tether.close()
+    // Ends: with the connection. Google ends each after about an hour, as it does every pass.
+    loop {
+        let turns = match app.platform.Tether.hear(watch.patience_ms()) {
+            .Text { text } => watch.hear(text, credentials)
+            .Nothing => {
+                let only: Vec<imap.Turn> = [watch.wait_over()]
+                only
+            }
+            .Over => return
+            .Woken => {
+                if ways.vigils.len() > 0 || ways.vigils.is_closed() { return }
+                []
+            }
+        }
+        for turn in turns {
+            match turn {
+                .Say { text } => app.platform.Tether.say(text)
+                .Ring => { let _ = ways.nudges.send(.Ring) }
+                .Refused => return wire.Keys.spoil(pass)
+                .Over => return
+            }
+        }
+    }
+}
+
+/// Listens when somebody wants that and Google allowed it, and stops otherwise.
+priv fn settle_watch(mut desk: Desk, ways: Ways) needs { app.platform.Tether } {
+    let grant = ways.book.with { mut b => b.grant.clone() }
+    let address = if grant is .Some(g) && g.can_listen && desk.settings.listens {
+        g.address.clone()
+    } else { "" }
+    if address == desk.watched { return }
+    desk.watched = address.clone()
+    let _ = ways.vigils.send(if address.is_empty() { .Stop } else { .Start { address } })
+    app.platform.Tether.wake()
+}
+
+/// Lets the watch end.
+pub fn Ways.shut_watch(ways: Ways) needs { app.platform.Tether } {
+    ways.vigils.close()
+    app.platform.Tether.wake()
+}
+
+/// What can be said to the owner of `grant` about this.
+priv fn listening_of(grant: Grant) -> core.state.Listening needs { app.platform.Tether } {
+    if !(grant.service() is .Google) || !app.platform.Tether.is_there() { return .Never }
+    if grant.can_listen { .Allowed } else { .Askable }
+}
+
+/// Google allowed more than before to somebody who is signed in already.
+priv fn widen(ways: Ways, attempt: Try, code: str) needs { Room } {
+    assert !attempt.known.is_empty()
+    let made = try { exchange(attempt, code, now_ms())? } catch {
+        sync.Trouble.Refused { why } => return tell(ways, .NotListening { why })
+        sync.Trouble.Unreachable | sync.Trouble.SlowDown { .. } => {
+            return tell(ways, .NotListening { why: "Google cannot be reached." })
+        }
+        sync.Trouble.SignIn | sync.Trouble.Expired => {
+            return tell(ways, .NotListening { why: "Google did not accept the sign-in." })
+        }
+    }
+    let (grant, pass) = made
+    let now = ways.book.with { mut b => b.grant.clone() }
+    // Whoever signed out meanwhile does not come back by this.
+    if !(now is .Some(g)) || g.address != attempt.known { return }
+    if grant.address != attempt.known {
+        return tell(ways, .NotListening { why: "That was another account." })
+    }
+    if !grant.can_listen {
+        return tell(ways, .NotListening { why: "Google was not told to allow it." })
+    }
+    ways.book.with { mut b =>
+        b.grant = .Some(grant.clone())
+        b.pass = pass.clone()
+        // The next turn of the desk writes it down.
+        b.is_newer = true
+    }
+    tell(ways, .Listening)
+}

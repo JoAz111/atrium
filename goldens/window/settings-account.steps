@@ -1,0 +1,57 @@
+account
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Rent
+press cmd+,
+click Appearance
+click Dark
+click General
+click 2 New mail
+click Off
+click Show company logos
+look
+click Back
+click Labels
+press cmd+,
+look
+press escape
+back
+business Your invoice is ready
+front
+wait Your invoice is ready
+rest
+alerts
+press c
+wait New message
+type maya
+wait maya@example.com
+press enter
+press tab
+type Noon
+press tab
+type Shall we say noon?
+press cmd+enter
+look
+server Noon: SENT
+restart
+wait Rent
+press cmd+,
+look
+picture settings-kept
+click Show company logos
+press escape
+wait Your invoice is ready
+rest
+look
+picture settings-kept-list
+press cmd+,
+click Account
+click Sign out…
+look
+click 2 Sign out
+wait Add an account
+restart
+wait Add an account
+picture settings-signed-out

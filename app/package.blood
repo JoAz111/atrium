@@ -9,16 +9,20 @@ Package {
         Dep { name: "consent", caps: [], allow_ffi: true }
         Dep { name: "core", caps: [] }
         Dep { name: "gmail", caps: [.Clock] }
+        Dep { name: "imap", caps: [] }
+        Dep { name: "menu", caps: [], allow_ffi: true }
         Dep { name: "mime", caps: [] }
         Dep { name: "outlook", caps: [.Clock] }
         Dep { name: "page", caps: [], allow_ffi: true }
         Dep { name: "preview", caps: [], allow_ffi: true }
         Dep { name: "reader", caps: [] }
         Dep { name: "seal", caps: [], allow_ffi: true }
+        Dep { name: "shade", caps: [], allow_ffi: true }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "stay", caps: [], allow_ffi: true }
         Dep { name: "sync", caps: [.Clock] }
+        Dep { name: "tether", caps: [], allow_ffi: true }
         Dep {
             name: "ui"
             source: .Blood

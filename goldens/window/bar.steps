@@ -1,0 +1,17 @@
+real
+twice 1000 29
+twice 150 20
+click The launch plan is ready for Friday
+twice 700 22
+press escape
+press cmd+,
+twice 700 29
+twice 150 20
+press cmd+,
+twice 700 300
+press escape
+press cmd+2
+twice 600 29
+twice 150 20
+twice 770 29
+look

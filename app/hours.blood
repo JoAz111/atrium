@@ -111,6 +111,7 @@ priv fn day_heads(
                 v.text("name", core.day.WEEKDAY_NAMES[date.weekday][0..letters], name)
                 day_number(mut v, look, date.day, is_today, 28.0, font(16.0, app.look.SEMIBOLD))
             }
+            offers(mut v, .Day { day: days[i] })
         }
     }
 }
@@ -233,6 +234,7 @@ priv fn grid(
                 v.on_drag({ ev => drawing(ev, days[i]) })
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: thin })
             }
+            v.on_input({ move e => asked(e, .Hour { minute: minute_down(days[i], e.y) }) })
         }
     }
     let quiet = v.style(ui.Style {

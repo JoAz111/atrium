@@ -102,6 +102,8 @@ priv fn look(mut stage: Stage, is_side: bool) -> str {
     } else { "nothing" }
     let out = if is_side { "" } else { "    selected: $selected" }
     if s.search is .Some(h) { out = "    picked: row ${h.picked + 1} of ${s.choices().len()}" }
+    // A switch has no words for being on.
+    if s.part.is_some() && !is_side { out = "    chosen: ${s.settings.written()}" }
     let above: u64 = 0
     for sight in seen(mut stage) {
         if !sight.is_drawn || (sight.place.x < edge) != is_side { continue }

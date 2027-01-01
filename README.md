@@ -41,10 +41,11 @@ conversations, the next mail is on the screen in about **9 milliseconds**.
 - **Encryption:** your mail is unreadable on the disk, with a key that the Secure Enclave locks
 - **Offline:** recent mail is there before you open it, and what you send waits for the connection
 - **Calendar:** day, week, month and agenda, with guests, invitations and repeating events
+- **Instant mail:** Gmail can tell Atrium the moment a mail arrives, if you turn that on
 - **Search:** mail and commands in one place, with ⌘ K
+- **Light and dark:** like your Mac, or as you choose, and mail turns dark as well
 
-Not there yet: settings, several accounts at once, snooze, editing labels, signatures and an
-installer.
+Not there yet: several accounts at once, snooze, editing labels, signatures and an installer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/calendar-dark.png">
@@ -89,6 +90,9 @@ is not a secret, and Atrium never asks for one.
 3. Make an OAuth client of the type **iOS**, with the bundle ID `app.atrium.mac`.
 4. Paste the client ID into Atrium. It ends in `.apps.googleusercontent.com`.
 
+Atrium asks for new mail every 30 seconds. To get it at once, turn on **Instant mail** in the
+settings. Google only offers that together with full access to your mail, so it asks you once more.
+
 </details>
 
 <details>
@@ -120,19 +124,23 @@ is not a secret, and Atrium never asks for one.
 | ⌘ K | Search mail and commands |
 | G, then I, S, D, T or A | Inbox, starred, drafts, sent or all mail |
 | ⌘ 1 and ⌘ 2 | Mail or calendar |
+| ⌘ , | Settings, with a list of all keys |
 | D, W, M, A and T | In the calendar: day, week, month, agenda or today |
 | The red button | Hide Atrium. New mail still comes in |
 
-Swipe a mail left to archive it, or right to mark it as read or unread.
+Swipe a mail left to archive it, or right to mark it as read or unread. Right-click anything for a
+menu of what you can do with it.
 
 ## Your data
 
 Atrium has no server and collects nothing. It talks to your mail service, and asks Google for the
-icons of companies, which tells Google their domain and nothing of the mail. Your sign-in stays in
-the Mac's keychain.
+icons of companies, which tells Google their domain and nothing of the mail. You can turn that off in
+the settings. Your sign-in stays in the Mac's keychain.
 
 - **Pictures in a mail** load when you open it, and never before. The sender can then tell that you
-  did, as in most mail apps.
+  did, as in most mail apps. In the settings, you can have them wait until you ask for them.
+- **Instant mail** is off until you turn it on. Google's permission for it also allows deleting mail
+  for good. Atrium only uses it to hear that something changed, and never to read or change mail.
 - **Encryption** helps when somebody copies your disk, but not against a harmful program that runs as
   you. An attachment you open stays readable until you quit Atrium. Nobody has audited it yet.
 - **A lost key** cannot be brought back. Atrium then fetches your mail again, and drafts that were

@@ -52,6 +52,8 @@ size_t atrium_page_said(uint64_t key, uint8_t *text, size_t text_len) {
     return 0;
 }
 
+uint64_t atrium_page_asked(void) { return 0; }
+
 void atrium_page_seen(uint64_t key, float *place, size_t place_len) {
     (void)key; (void)place; (void)place_len;
 }

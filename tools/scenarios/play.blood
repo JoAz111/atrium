@@ -12,12 +12,18 @@
 ///     push -90 Stripe     two fingers on a trackpad move the row that says so to the left
 ///     lift                and leave it
 ///     type TEXT       into the field that has the keyboard
+///     ask Stripe      presses the other button there, and writes down the menu
+///     ask at 300 400  the same at this point of the window
+///     take Archive    takes that line of the menu
+///     next Archive    the same with a menu of the system, which has to hear of it before
+///     system dark     the system turns dark, or `light`
 ///     look            writes down what can be seen beside the sidebar
 ///     look side       writes down the sidebar
 ///     picture NAME    compares the window with `NAME.png`
 ///     mails           writes down where the designed mails are, as the system has them
 ///     mail click X Y  this many points into what can be seen of the first designed mail
 ///     mail drag X Y X Y   from one place to another, which selects text
+///     mail ask X Y    presses the other button there, and writes down the menu
 ///     mail copy       cmd+c, and writes down what was copied
 ///     mail down 150   two fingers on a trackpad, over that mail. Or `up`
 ///     mail type hey   letters, while that mail or the editor has the keyboard
@@ -51,7 +57,7 @@ priv fn is_for_real(script: str) -> bool {
 }
 
 priv fn play(path: str, script: str, update: bool, has_pictures: bool) -> str needs {
-    page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
+    menu.Panel, page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
     ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
     if is_for_real(script) && !app.platform.has_pages() { return "" }
@@ -69,22 +75,22 @@ priv fn play_demo(
     box: std.sync.Channel<app.Parcel>,
     memory: Mutex<app.demo.Memory>,
 ) -> str needs {
-    page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
+    menu.Panel, page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
     ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
     provide { app.Outside.Demo(box, memory) } { play_steps(path, script, pictures)? }
 }
 
 priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs {
-    app.Outside, page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env, std.sys.Fs,
-    ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, stay.App, std.sys.Clock, std.sys.Env,
+    std.sys.Fs, ui.WindowHost
 } fails { std.sys.IoError, Wrong } {
     let is_dark = script.starts_with("dark\n")
     let is_real = is_for_real(script)
     let stage = Stage {
         desk: app.view.Desk {
             state: core.state.State.start(core.day.Minute(app.demo.NOW)),
-            look: if is_dark { app.look.DARK } else { app.look.LIGHT },
+            is_system_dark: is_dark,
             has_pages: is_real,
             is_hidden: true,
             zone: "GMT",
@@ -94,7 +100,7 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
             ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x)
         },
     }
-    defer stage.runner.close()
+    defer clear(mut stage)
     stage.runner.set_idle_wait_ms(1)
     let out = ""
     settle(mut stage)
@@ -113,6 +119,11 @@ priv fn play_steps(path: str, script: str, pictures: Option<bool>) -> str needs 
             if pictures is .Some(update) { picture(mut stage, name, update)? }
         } else if step == "mails" { out.push(mails(stage)) } else if step.starts_with("mail ") {
             out.push(touch(mut stage, step)?)
+        } else if step.starts_with("twice ") { out.push(press_twice(mut stage, step)) } else if
+            step.starts_with("ask ") { out.push(ask(mut stage, path, step)?) } else if
+            step.starts_with("take ") { take(mut stage, path, step[5..step.len()])? } else if
+            step.starts_with("next ") {
+            hand.Hand.choose(std.bytes.of_str(step[5..step.len()]))
         } else if step == "close" {
             out.push(close(mut stage)?)
         } else if step.starts_with("type ") {
@@ -154,7 +165,7 @@ priv fn take_hold(stage: Stage) -> u32 needs { hand.Hand, ui.WindowHost } {
 priv fn write(
     mut stage: Stage,
     text: str,
-) needs { app.Outside, page.Engine, ui.WindowHost } {
+) needs { app.Outside, menu.Panel, page.Engine, ui.WindowHost } {
     assert !text.is_empty()
     for i in 0..text.len() {
         post(mut stage, ui.engine.EV_TEXT, 0, 0, text.byte(i).to_i32())
@@ -164,7 +175,7 @@ priv fn write(
 
 /// Closes the window the way that a person does.
 priv fn close(mut stage: Stage) -> str needs {
-    app.Outside, page.Engine, hand.Hand, stay.App, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, stay.App, ui.WindowHost
 } fails { Wrong } {
     let window = stage.runner.window_handle(ui.app.MAIN)
     if stay.App.keep(window) == 0 { fail Wrong { why: "the app does not stay" } }
@@ -177,7 +188,14 @@ priv fn close(mut stage: Stage) -> str needs {
     "    the app is $app_is, and its window is $window_is\n"
 }
 
-priv fn settle(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {
+/// Closes the window with everything in it. The web engine belongs to the whole program, so the
+/// next scenario would otherwise find mails of this one.
+priv fn clear(mut stage: Stage) needs { menu.Panel, page.Engine, ui.WindowHost } {
+    for p in stage.desk.pages { page.Engine.close(p.key.to_u64()) }
+    stage.runner.close()
+}
+
+priv fn settle(mut stage: Stage) needs { app.Outside, menu.Panel, page.Engine, ui.WindowHost } {
     for _ in 0..TURNS_COUNT {
         stage.runner.wake_now()
         turn(mut stage)
@@ -186,7 +204,7 @@ priv fn settle(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost
 }
 
 /// One turn of the window. What it asks for is gone after the next one, so it is noted here.
-priv fn turn(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {
+priv fn turn(mut stage: Stage) needs { app.Outside, menu.Panel, page.Engine, ui.WindowHost } {
     let _ = app.window.turn(mut stage.desk, mut stage.runner)
     for effect in stage.desk.state.outbox {
         if effect is .OpenAddress { address } { stage.opened = .Some(address.clone()) }
@@ -195,12 +213,17 @@ priv fn turn(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost }
 
 /// Sends one input to the window the way the system does.
 priv fn act(mut stage: Stage, path: str, step: str) needs {
-    app.Outside, page.Engine, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, ui.WindowHost
 } fails { Wrong } {
     let at = step.find(" ") ?? step.len()
     let verb = step[0..at].clone()
     let rest = step[at..step.len()].trim().clone()
     if verb == "press" { return press(mut stage, rest)? }
+    if verb == "system" {
+        if rest != "dark" && rest != "light" { fail Wrong { why: "$path: no such step: $step" } }
+        stage.desk.is_system_dark = rest == "dark"
+        return
+    }
     if verb != "click" && verb != "hover" { fail Wrong { why: "$path: no such step: $step" } }
     let space = rest.find(" ") ?? 0
     // Without a number, the first one is meant.

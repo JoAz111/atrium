@@ -1,0 +1,17 @@
+/// Tells whether the system has dark windows now, and wakes the app when that changes.
+Package {
+    name: "shade"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_shade_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["shade_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["AppKit"]
+        }
+        linux: Link { c_sources: ["shade_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["shade_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

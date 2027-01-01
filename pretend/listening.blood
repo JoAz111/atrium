@@ -1,0 +1,75 @@
+/// The side of Google that says at once when something in the inbox changed, in the few words of
+/// IMAP that Atrium knows.
+namespace pretend
+
+/// One connection.
+@derive(Eq)
+pub struct Ear {
+    pub is_open: bool = false
+    /// Whether somebody waits for news on it.
+    pub is_listening: bool = false
+    /// What was said and not yet heard.
+    told: str = ""
+    /// The command that gets its answer later.
+    tag: str = ""
+}
+
+pub fn Server.pick_up(mut g: Server) {
+    g.ear = Ear { is_open: !g.is_offline, told: "* OK Gimap ready for requests\r\n" }
+    assert !g.ear.is_listening
+}
+
+pub fn Server.hang_up(mut g: Server) {
+    g.ear = Ear {}
+    assert !g.ear.is_open
+}
+
+/// What was said since the last time. None when the connection is over.
+pub fn Server.speak(mut g: Server) -> Option<str> {
+    if g.is_offline { g.hang_up() }
+    if !g.ear.is_open { return .None }
+    .Some(std.mem.replace(mut g.ear.told, ""))
+}
+
+pub fn Server.ring(mut g: Server) {
+    if !g.ear.is_listening { return }
+    assert g.ear.is_open
+    g.ear.told.push("* ${g.notes.len()} EXISTS\r\n")
+}
+
+pub fn Server.listen_to(mut g: Server, text: str) {
+    for line in text.split("\r\n")[0..text.split("\r\n").len() - 1] {
+        let words = line.split(" ")
+        if line.is_empty() {
+            g.ear.told.push("${g.ear.tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n")
+        } else if line == "DONE" {
+            g.ear.is_listening = false
+            g.ear.told.push("${g.ear.tag} OK IDLE terminated\r\n")
+        } else if words.len() >= 2 { g.obey(words) }
+    }
+}
+
+priv fn Server.obey(mut g: Server, words: Vec<str>) {
+    assert words.len() >= 2
+    g.ear.tag = words[0].clone()
+    let answer = match words[1] {
+        "AUTHENTICATE" => if words.len() == 4 && g.is_let_in(words[3]) {
+            "${words[0]} OK ${g.address} authenticated (Success)"
+        } else { "+ eyJzdGF0dXMiOiI0MDAifQ==" }
+        "EXAMINE" => "* ${g.notes.len()} EXISTS\r\n${words[0]} OK [READ-ONLY] INBOX selected."
+        "IDLE" => {
+            g.ear.is_listening = true
+            "+ idling"
+        }
+        _ => "${words[0]} BAD Unknown command"
+    }
+    g.ear.told.push("$answer\r\n")
+    assert !g.ear.told.is_empty()
+}
+
+priv fn Server.is_let_in(g: Server, credentials: str) -> bool {
+    let bytes = (try std.enc.base64_decode_vec(std.bytes.of_str(credentials), .Standard)).ok()
+    let text = std.text.from_utf8_lossy(bytes ?? [])
+    let is_known = text == "user=${g.address}\u{1}auth=Bearer pass${g.pass}\u{1}\u{1}"
+    is_known && g.is_wide && !g.is_revoked
+}

@@ -1,0 +1,39 @@
+account
+wait Add an account
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Rent
+press cmd+,
+look
+picture settings-instant-off
+stingy
+click 2 Instant mail
+wait It is not on. Google was not told to allow it.
+generous
+click 2 Instant mail
+listening
+wait Google tells Atrium the moment a mail arrives.
+picture settings-instant-on
+press escape
+rest
+arrive Right away
+soon Right away
+hang up
+listening
+arrive Back again
+soon Back again
+offline
+online
+listening
+arrive After a break
+soon After a break
+restart
+wait Rent
+listening
+arrive After a new start
+soon After a new start
+press cmd+,
+click 2 Instant mail
+press escape
+look

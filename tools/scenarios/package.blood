@@ -13,6 +13,7 @@ Package {
         }
         Dep { name: "core", caps: [] }
         Dep { name: "gmail", caps: [.Clock] }
+        Dep { name: "menu", caps: [], allow_ffi: true }
         Dep { name: "mime", caps: [] }
         Dep { name: "pretend", caps: [.Clock] }
         Dep { name: "seal", caps: [], allow_ffi: true }

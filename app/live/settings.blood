@@ -1,0 +1,24 @@
+/// The settings, which are in the database like everything else.
+namespace app.live
+
+/// What was chosen the last time, or what everybody starts with.
+pub fn settings() -> core.state.Settings needs { sql.Db } {
+    // Without them, the mail can still be read. Whatever is wrong shows when it is.
+    let text = (try sync.store.settings()).ok() ?? .None
+    core.state.settings_from(text ?? "")
+}
+
+priv fn keep_settings(
+    mut desk: Desk,
+    ways: Ways,
+    settings: core.state.Settings,
+) needs { app.platform.Tether, sql.Db } fails { sql.Error } {
+    sync.store.keep_settings(settings.written())?
+    let wants_emblems = settings.shows_emblems && !desk.settings.shows_emblems
+    desk.settings = settings
+    settle_watch(mut desk, ways)
+    if wants_emblems && desk.shown is .Some(mail) {
+        want_emblems(mut desk, ways, mail.threads.clone())
+    }
+    assert desk.settings == settings
+}

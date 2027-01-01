@@ -1,0 +1,247 @@
+/// The settings, on a page of their own in the place of everything else, as in SwiftMail.
+namespace app.view
+
+/// Longer lines would leave the switches too far from their words.
+priv const SETTINGS_WIDTH_MAX: f32 = 640.0
+priv const SETTING_SIDE: f32 = 16.0
+priv const SWITCH_WIDTH: f32 = 34.0
+
+priv const PARTS: [(core.state.Part, str, app.icons.Icon); 4] = [
+    (.General, "General", .Gear),
+    (.Appearance, "Appearance", .Sun),
+    (.Account, "Account", .Person),
+    (.Shortcuts, "Shortcuts", .Keyboard),
+]
+
+priv fn tune(step: core.state.Tune) -> core.state.Msg { .Tune { tune: step } }
+
+priv fn settings_page(mut v: ui.View<core.state.Msg>, desk: Desk, part: core.state.Part) {
+    let look = desk.look
+    let ground = v.style(ui.Style { bg: .Some(look.ground.color()) })
+    let room = v.width() - app.look.SIDEBAR_WIDTH - 1.0
+    let width = std.num.min(room - 48.0, SETTINGS_WIDTH_MAX)
+    let side = (room - width) / 2.0
+    v.row("settings", ui.Box { h: .Fill }) { mut v =>
+        settings_parts(mut v, look, part)
+        let line = v.style(ui.Style { bg: .Some(look.line.color()) })
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+        // Each part starts at its top.
+        v.scroll("page${part}", ui.Box {
+            w: .Fixed(room), h: .Fill, pad: spread(side, 52.0, side, 48.0), style: ground,
+        }) { mut v =>
+            for entry in PARTS {
+                if entry.0 != part { continue }
+                let title = ink(mut v, font(24.0, app.look.SEMIBOLD), look.text)
+                v.text("title", entry.1, title)
+                v.describe_heading()
+            }
+            v.spacer("below", .Fill, .Fixed(8.0))
+            match part {
+                .General => general_part(mut v, desk, width)
+                .Appearance => appearance_part(mut v, desk, width)
+                .Account => account_part(mut v, desk, width)
+                .Shortcuts => shortcuts_part(mut v, look, width)
+            }
+        }
+    }
+    v.on_input({ move e => bar_pressed(e) })
+}
+
+priv fn settings_parts(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    part: core.state.Part,
+) {
+    let ground = v.style(ui.Style { bg: .Some(look.sidebar.color()) })
+    v.col("side", ui.Box {
+        w: .Fixed(app.look.SIDEBAR_WIDTH), h: .Fill, pad: ui.Insets.xy(8.0, 0.0), style: ground,
+    }) { mut v =>
+        v.spacer("lights", .Fill, .Fixed(app.look.LIGHTS_HEIGHT))
+        part_row(mut v, look, "Back", .Left, false, tune(.Toggle))
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        heading(mut v, look, "Settings")
+        for entry in PARTS {
+            part_row(mut v, look, entry.1, entry.2, entry.0 == part, tune(.Show { part: entry.0 }))
+            v.spacer("after${entry.1}", .Fill, .Fixed(1.0))
+        }
+    }
+}
+
+priv fn part_row(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    title: str,
+    name: app.icons.Icon,
+    is_active: bool,
+    move msg: core.state.Msg,
+) {
+    let color = if is_active { look.text } else { look.text_second }
+    nav_row(mut v, look, title, is_active, msg) { mut v =>
+        v.describe(0, if is_active { "Selected" } else { "" })
+        symbol(mut v, "symbol", name, 20.0, 14.0, color)
+        v.spacer("gap", .Fixed(11.0), .Fill)
+        let face = if is_active { app.look.SEMIBOLD } else { app.look.REGULAR }
+        line(mut v, "text", title, NAV_WIDTH - 31.0, font(14.0, face), color)
+    }
+}
+
+/// A heading, and below it a card with [[setting]]s.
+priv fn card_of(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    title: str,
+    width: f32,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    v.spacer("above$title", .Fill, .Fixed(24.0))
+    let words = ink(mut v, font(14.0, app.look.SEMIBOLD), look.text)
+    v.text("head$title", title, words)
+    v.describe_heading()
+    v.spacer("below$title", .Fill, .Fixed(10.0))
+    let edge = v.style(ui.Style {
+        radius: 10.0, border_w: 1.0, border: .Some(look.line.color()),
+    })
+    v.col("card$title", ui.Box { w: .Fixed(width), h: .Hug, style: edge }) { mut v => body(mut v) }
+}
+
+/// What a setting says, and room for a control of `control_width` that `body` draws. With a `msg`,
+/// the words can be clicked as well.
+priv fn setting(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    title: str,
+    detail: str,
+    width: f32,
+    control_width: f32,
+    move msg: Option<core.state.Msg>,
+    body: |mut ui.View<core.state.Msg>| -> (),
+) {
+    assert control_width < width
+    v.row(title, ui.Box {
+        w: .Fixed(width), h: .Hug, align: .Center, gap: 20.0, pad: ui.Insets.xy(SETTING_SIDE, 13.0),
+    }) { mut v =>
+        if msg is .Some(clicked) { v.on_click(clicked) }
+        let left = width - 2.0 * SETTING_SIDE - 20.0 - control_width
+        v.col("words", ui.Box { w: .Fixed(left), h: .Hug, gap: 3.0 }) { mut v =>
+            line(mut v, "title", title, left, font(13.0, app.look.MEDIUM), look.text)
+            let face = ui.Font { line_height: 17.0, ..font(12.0) }
+            let quiet = ink(mut v, face, look.text_muted)
+            v.text_box("detail", detail, .Fixed(left), .Hug, quiet)
+        }
+        v.row("control", ui.Box {
+            w: .Fixed(control_width), h: .Hug, align: .Center, justify: .End, gap: 8.0,
+        }) { mut v => body(mut v) }
+    }
+}
+
+/// Between two settings of a card.
+priv fn parting(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+) {
+    v.row(key, ui.Box { h: .Fixed(1.0), pad: ui.Insets.xy(SETTING_SIDE, 0.0) }) { mut v =>
+        rule(mut v, "line", look.line)
+    }
+}
+
+priv fn switch_setting(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    title: str,
+    detail: str,
+    width: f32,
+    is_on: bool,
+    step: core.state.Tune,
+) {
+    setting(mut v, look, title, detail, width, SWITCH_WIDTH, .Some(tune(step))) { mut v =>
+        switch(mut v, look, title, is_on, tune(step))
+    }
+}
+
+priv fn general_part(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let chosen = desk.state.settings
+    card_of(mut v, look, "Mail", width) { mut v =>
+        let far = "Senders then learn when you open a mail, and roughly where you are."
+        let load = "Load pictures from the internet"
+        switch_setting(mut v, look, load, far, width, chosen.loads_pictures, .LoadPictures)
+        parting(mut v, look, "first")
+        let logos = "They come from Google, which learns the domain of a company, never the mail."
+        let show = "Show company logos"
+        switch_setting(mut v, look, show, logos, width, chosen.shows_emblems, .ShowEmblems)
+        parting(mut v, look, "second")
+        undo_setting(mut v, look, width, chosen.undo_s)
+    }
+    card_of(mut v, look, "Notifications", width) { mut v =>
+        let when = "Shows a notification when mail comes in."
+        switch_setting(mut v, look, "New mail", when, width, chosen.shows_alerts, .ShowAlerts)
+        if desk.state.owner.listening is .Never { return }
+        parting(mut v, look, "first")
+        let is_on = desk.state.is_listening()
+        let why = listening_words(desk.state)
+        switch_setting(mut v, look, "Instant mail", why, width, is_on, .Listen)
+    }
+}
+
+priv fn listening_words(s: core.state.State) -> str {
+    if !s.listening_note.is_empty() { return "It is not on. ${s.listening_note}" }
+    if s.owner.listening is .Allowed { return "Google tells Atrium the moment a mail arrives." }
+    "Google tells Atrium the moment a mail arrives, if you allow it full access to your mail."
+}
+
+priv fn undo_setting(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    width: f32,
+    undo_s: u64,
+) {
+    let labels = [if s == 0 { "Off" } else { "$s s" } for s in core.state.UNDO_CHOICES_S]
+    // The tray has an edge of 2 points.
+    let room: f32 = 4.0
+    for label in labels { room += v.measure_text(label, font(12.0, app.look.MEDIUM)) + 20.0 }
+    let why = "How long a mail waits after Send, so that you can take it back."
+    setting(mut v, look, "Undo send", why, width, room, .None) { mut v =>
+        tray(mut v, look, "choice") { mut v =>
+            for i in 0..labels.len() {
+                let seconds = core.state.UNDO_CHOICES_S[i]
+                let step = tune(.WaitFor { undo_s: seconds })
+                small_segment(mut v, look, labels[i], seconds == undo_s, step)
+            }
+        }
+    }
+}
+
+priv fn account_part(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let owner = desk.state.owner
+    if owner.address.is_empty() { return }
+    let service = owner.service.shown()
+    card_of(mut v, look, "Signed in", width) { mut v =>
+        v.row("who", ui.Box {
+            w: .Fixed(width), align: .Center, gap: 12.0, pad: ui.Insets.xy(SETTING_SIDE, 14.0),
+        }) { mut v =>
+            avatar(mut v, desk, owner.name, owner.address, 36.0)
+            v.col("names", ui.Box { gap: 3.0 }) { mut v =>
+                let room = width - 2.0 * SETTING_SIDE - 48.0
+                line(mut v, "name", owner.name, room, font(13.0, app.look.SEMIBOLD), look.text)
+                let where_to = "${owner.address} · $service"
+                line(mut v, "address", where_to, room, font(12.0), look.text_muted)
+            }
+        }
+        parting(mut v, look, "first")
+        let is_sure = desk.state.is_leaving
+        let detail = if is_sure { "Sign out, and remove the mail from this computer?" } else {
+            "Removes your mail from this computer. At $service, everything stays."
+        }
+        let room: f32 = if is_sure { 170.0 } else { 96.0 }
+        setting(mut v, look, "Sign out", detail, width, room, .None) {
+            mut v => if is_sure {
+                quiet_button(mut v, look, "stay", "Cancel", look.text, .ToggleLeaving)
+                quiet_button(mut v, look, "leave", "Sign out", look.error, .SignOut)
+            } else {
+                quiet_button(mut v, look, "ask", "Sign out…", look.text, .ToggleLeaving)
+            }
+        }
+    }
+}

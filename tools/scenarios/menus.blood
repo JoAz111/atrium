@@ -1,0 +1,95 @@
+/// The other button, and the menus that it opens.
+namespace scenarios
+
+/// As Blood marks an event of the other button.
+priv const OTHER_BUTTON: u32 = 1 << ui.engine.BUTTON_SHIFT
+/// As `hand.h` counts what a hand does.
+priv const PRESS_OTHER: u32 = 4
+priv const MENU_BYTES_MAX: u64 = 4_096
+
+/// `ask Stripe` presses the other button on what says so, `ask 2 Stripe` on the second one, and
+/// `ask at 300 400` on a point. Returns what the menu offers.
+priv fn ask(mut stage: Stage, path: str, step: str) -> str needs {
+    app.Outside, hand.Hand, menu.Panel, page.Engine, ui.WindowHost
+} fails { Wrong } {
+    let words = step.split(" ")
+    assert words.len() >= 2
+    let (x, y) = if words[1] == "at" && words.len() == 4 {
+        (number_of(words[2]), number_of(words[3]))
+    } else {
+        // A number by itself is a day of the calendar.
+        let number = if words.len() > 2 { std.num.parse_u64(words[1]) ?? 0 } else { 0 }
+        let from: u64 = if number == 0 { 1 } else { 2 }
+        let name = std.text.join([words[i].clone() for i in from..words.len()], " ")
+        let count = std.num.max(number, 1)
+        let .Some(place) = find(seen(mut stage), name, count) else {
+            fail Wrong { why: "$path: nothing on the window says: $name" }
+        }
+        (place.x + place.w / 2.0, place.y + place.h / 2.0)
+    }
+    if stage.desk.has_pages {
+        hand.Hand.mouse(PRESS_OTHER, x, y)
+        settle(mut stage)
+        return shown_menu()
+    }
+    let (a, b) = ((x * 16.0).to_i32(), (y * 16.0).to_i32())
+    post(mut stage, ui.engine.EV_MOVE, 0, a, b)
+    settle(mut stage)
+    post(mut stage, ui.engine.EV_DOWN, OTHER_BUTTON, a, b)
+    post(mut stage, ui.engine.EV_UP, OTHER_BUTTON, a, b)
+    settle(mut stage)
+    written_menu(stage.desk.state.menu)
+}
+
+/// `twice 600 29` presses twice on a point of a real window.
+priv fn press_twice(mut stage: Stage, step: str) -> str needs {
+    app.Outside, hand.Hand, menu.Panel, page.Engine, ui.WindowHost
+} {
+    let words = step.split(" ")
+    assert words.len() == 3
+    assert stage.desk.has_pages
+    hand.Hand.twice(number_of(words[1]), number_of(words[2]))
+    settle(mut stage)
+    match hand.Hand.fills() {
+        0 => "    stays as it is\n"
+        1 => "    fills the screen\n"
+        n => "    fills the screen $n times\n"
+    }
+}
+
+/// The menu that the system was told to show since the last time.
+priv fn shown_menu() -> str needs { hand.Hand } {
+    let bytes = Vec.filled<u8>(MENU_BYTES_MAX, 0)
+    let count = hand.Hand.menu(mut bytes)
+    assert count <= MENU_BYTES_MAX
+    if count == 0 { return "    no menu\n" }
+    "    ${std.text.from_utf8_lossy(bytes[0..count])}\n"
+}
+
+/// Groups are apart from each other, and what is on has a star.
+priv fn written_menu(menu: Option<core.state.Menu>) -> str {
+    match menu {
+        .None => "    no menu\n"
+        .Some(.Words) => "    the system's menu for words\n"
+        .Some(.Offers(offers)) => {
+            let out = "    "
+            for i in 0..offers.len() {
+                let between = if offers[i].is_apart { " || " } else { " | " }
+                if i > 0 { out.push(between) }
+                out.push(offers[i].title)
+                if offers[i].is_on { out.push("*") }
+            }
+            "$out\n"
+        }
+    }
+}
+
+/// `take Archive` takes that line of the menu that is open.
+priv fn take(mut stage: Stage, path: str, title: str) needs { ui.WindowHost } fails { Wrong } {
+    let menu = core.state.take_menu(mut stage.desk.state)
+    let .Some(.Offers(offers)) = menu else { fail Wrong { why: "$path: there is no menu" } }
+    let .Some(offer) = offers.find({ o => o.title == title }) else {
+        fail Wrong { why: "$path: the menu does not say: $title" }
+    }
+    app.window.take_offer(mut stage.desk, mut stage.runner, offer)
+}

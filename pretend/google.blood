@@ -62,6 +62,13 @@ pub struct Server {
     /// Older tokens of a calendar are no longer known.
     forgotten: u64 = 0
     changed: Vec<(u64, str)> = []
+    /// Whether whoever signs in lets Atrium do everything when it asks for that, and whether the
+    /// last one did.
+    pub gives_all: bool = true
+    pub is_wide: bool = false
+    pub ear: Ear = Ear {}
+    /// Whether somebody wants Atrium to stop waiting for us.
+    pub is_woken: bool = false
 }
 
 priv const API: str = "https://gmail.googleapis.com/gmail/v1/users/me/"
@@ -73,6 +80,7 @@ pub fn Server.deliver(mut g: Server, move note: Note) {
     g.history += 1
     g.changed.push((g.history, note.id.clone()))
     g.notes.push(Note { history: g.history, first: g.history, ..note })
+    g.ring()
     assert g.history > 1_000
 }
 
@@ -156,7 +164,8 @@ priv fn Server.tokens(mut g: Server, form: str) -> wire.Answer {
     let id = "e30.${std.enc.base64_str(claims, .UrlNoPad)}.c2ln"
     let rest = if is_first { ",\"refresh_token\":\"lasting\",\"id_token\":\"$id\"" } else { "" }
     assert g.pass > 0
-    let scope = "openid https://www.googleapis.com/auth/gmail.modify Mail.ReadWrite Mail.Send"
+    let all = if g.is_wide { " https://mail.google.com/" } else { "" }
+    let scope = "https://www.googleapis.com/auth/gmail.modify Mail.ReadWrite Mail.Send$all"
     fine("{\"access_token\":\"pass${g.pass}\",\"expires_in\":3599,\"token_type\":\"Bearer\",
         \"scope\":\"$scope\"$rest}")
 }

@@ -1,0 +1,20 @@
+/// The menus of this system, and what its title bars do.
+namespace menu
+
+/// `menu.h` says more. Everything runs on the thread of the window.
+pub extern service Panel {
+    /// From now on, this window of Blood hears of the other button. Returns 0 where it cannot yet.
+    fn watch(host: u64) -> u32 = "atrium_menu_watch"
+    /// What the system does with a title bar that was pressed twice.
+    fn fill(host: u64) = "atrium_menu_fill"
+    /// Adds a line to the next menu. `flags` are [[ON]] and [[APART]].
+    fn add(title: [u8], flags: u32) = "atrium_menu_add"
+    /// Opens the menu at the pointer, and waits until it is closed. Returns which line was chosen,
+    /// counted from 1, or 0 for none of them.
+    fn show(host: u64) -> u32 = "atrium_menu_show"
+    /// The same with what the system does with the words of a field, all by itself.
+    fn edit(host: u64) = "atrium_menu_edit"
+}
+
+pub const ON: u32 = 1
+pub const APART: u32 = 2

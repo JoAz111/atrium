@@ -1,0 +1,132 @@
+/// The part of the settings about light and dark.
+namespace app.view
+
+priv const THEMES: [(core.state.Theme, str); 3] = [
+    (.System, "System"), (.Light, "Light"), (.Dark, "Dark"),
+]
+priv const THEME_HEIGHT: f32 = 104.0
+/// Between the edge of a small window and the line that says it was chosen.
+priv const THEME_EDGE: f32 = 4.0
+
+priv fn appearance_part(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
+    let look = desk.look
+    let chosen = desk.state.settings
+    v.spacer("above", .Fill, .Fixed(16.0))
+    v.row("themes", ui.Box { w: .Fixed(width), h: .Hug, gap: 16.0 }) { mut v =>
+        let count = THEMES.len()
+        let each = (width - (count - 1).to_f32() * 16.0) / count.to_f32()
+        for entry in THEMES {
+            theme_choice(mut v, look, entry.0, entry.1, each, chosen.theme == entry.0)
+        }
+    }
+    card_of(mut v, look, "Mail", width) { mut v =>
+        let why = "In a dark window, mail that was made for white paper gets dark as well."
+        switch_setting(mut v, look, "Dark mail", why, width, chosen.darkens_mail, .DarkenMail)
+    }
+}
+
+/// A small window that looks like the choice, with its name below.
+priv fn theme_choice(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    theme: core.state.Theme,
+    title: str,
+    width: f32,
+    is_chosen: bool,
+) {
+    let clear = ui.Color.clear()
+    let hit = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        radius: 12.0,
+        border_w: 2.0,
+        border: .Some(if is_chosen { look.text.color() } else { clear }),
+        bg: .Some(clear),
+        hover_bg: .Some(look.ground.under(look.hover).color()),
+    })
+    v.col(title, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        v.stack("window", ui.Box { w: .Fixed(width), h: .Fixed(THEME_HEIGHT) }) { mut v =>
+            v.button_box("hit", title, .Fill, .Fill, hit, tune(.Dress { theme }))
+            v.describe(0, if is_chosen { "Selected" } else { "" })
+            v.row("inside", ui.Box { h: .Fill, pad: ui.Insets.all(THEME_EDGE) }) { mut v =>
+                v.decorative()
+                small_window(mut v, look, theme, width - 2.0 * THEME_EDGE)
+            }
+        }
+        let face = if is_chosen { app.look.SEMIBOLD } else { app.look.REGULAR }
+        let color = if is_chosen { look.text } else { look.text_second }
+        let words = ink(mut v, font(13.0, face), color)
+        v.text("name", title, words)
+    }
+}
+
+/// With [[core.state.Theme.System]], its right half is dark.
+priv fn small_window(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    theme: core.state.Theme,
+    width: f32,
+) {
+    let edge = v.style(ui.Style {
+        radius: 8.0, border_w: 1.0, border: .Some(look.line.color()), clip_children: true,
+    })
+    v.row("small", ui.Box { w: .Fixed(width), h: .Fill, style: edge }) { mut v =>
+        let side = width * 0.28
+        match theme {
+            .System => {
+                small_side(mut v, app.look.LIGHT, side)
+                small_list(mut v, app.look.LIGHT, "light", width / 2.0 - side)
+                small_list(mut v, app.look.DARK, "dark", width / 2.0)
+            }
+            .Light => {
+                small_side(mut v, app.look.LIGHT, side)
+                small_list(mut v, app.look.LIGHT, "light", width - side)
+            }
+            .Dark => {
+                small_side(mut v, app.look.DARK, side)
+                small_list(mut v, app.look.DARK, "dark", width - side)
+            }
+        }
+    }
+}
+
+priv fn small_side(mut v: ui.View<core.state.Msg>, look: app.look.Palette, width: f32) {
+    let ground = v.style(ui.Style { bg: .Some(look.sidebar.color()) })
+    v.col("side", ui.Box {
+        w: .Fixed(width), h: .Fill, gap: 7.0, pad: spread(8.0, 14.0, 8.0, 0.0), style: ground,
+    }) { mut v =>
+        for i in 0..4 {
+            let part: f32 = if i == 1 { 0.9 } else { 0.65 }
+            bar(mut v, i, (width - 16.0) * part, look.sidebar.under(look.faint))
+        }
+    }
+}
+
+priv fn small_list(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    key: str,
+    width: f32,
+) {
+    let ground = v.style(ui.Style { bg: .Some(look.ground.color()) })
+    v.col(key, ui.Box {
+        w: .Fixed(width), h: .Fill, gap: 11.0, pad: spread(10.0, 14.0, 10.0, 0.0), style: ground,
+    }) { mut v =>
+        for i in 0..5 {
+            // The first two are unread.
+            let color = if i < 2 { look.text_second } else { look.ground.under(look.faint) }
+            let part: f32 = if i % 2 == 0 { 1.0 } else { 0.75 }
+            bar(mut v, i, (width - 20.0) * part, color)
+        }
+    }
+}
+
+/// Stands for a line of text.
+priv fn bar(
+    mut v: ui.View<core.state.Msg>,
+    at: u64,
+    width: f32,
+    color: app.look.Ink,
+) {
+    let style = v.style(ui.Style { corners: .Capsule, bg: .Some(color.color()) })
+    v.rect("bar$at", ui.Box { w: .Fixed(width), h: .Fixed(5.0), style })
+}

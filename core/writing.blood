@@ -4,8 +4,6 @@ namespace core.state
 /// People to choose from while an address is typed.
 pub const SUGGESTIONS_COUNT_MAX: u64 = 6
 priv const QUOTE_TEXT_BYTES_MAX: u64 = 2_000
-/// How long a mail can be taken back.
-pub const UNDO_S: u64 = 10
 
 /// Where the keyboard can be.
 @derive(Copy, Eq, Show)
@@ -134,7 +132,7 @@ priv fn write(mut s: State, move pen: Pen) {
         .New => start_draft(mut s, .New)
         .Answer { kind } => start_draft(mut s, kind)
         .CountUndo => {
-            assert s.undo_s <= UNDO_S
+            assert s.undo_s <= s.undo_s_max
             s.undo_s = s.undo_s.saturating_sub(1)
             if s.undo_s == 0 { s.undoable = .None }
         }
@@ -165,7 +163,10 @@ priv fn start_draft(mut s: State, kind: core.draft.Kind) {
     let thread: Option<u64> = .None
     if kind != .New {
         let .Some(r) = s.reading else { return }
-        if !(r.load is .Ready) { return }
+        if !(r.load is .Ready) {
+            s.reading = .Some(Reading { answer: .Some(kind), ..r.clone() })
+            return
+        }
         thread = .Some(r.thread)
     }
     if s.writing is .Some(w) {
@@ -290,11 +291,13 @@ priv fn send_mail(mut s: State, move w: Writing, needs_subject: bool) {
     }
     assert w.draft.id > 0
     assert w.problem.is_empty()
-    s.undoable = .Some(w.draft.id)
-    s.undo_s = UNDO_S
-    send(mut s, .SendDraft { draft: w.draft })
+    let undo_s = s.settings.undo_s
+    s.undoable = if undo_s > 0 { .Some(w.draft.id) } else { .None }
+    s.undo_s = undo_s
+    s.undo_s_max = undo_s
+    send(mut s, .SendDraft { draft: w.draft, undo_s })
     assert s.writing.is_none()
-    assert s.undoable.is_some()
+    assert s.undoable.is_some() == (undo_s > 0)
 }
 
 /// A draft is there to be written on.

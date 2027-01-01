@@ -47,6 +47,39 @@ static void pass_on(id self, SEL name, NSEvent *event) {
     [held sendEvent:event];
 }
 
+static NSString *wanted;
+static NSMutableString *offered;
+// What the system does with a menu, without the menu.
+static void go_through(NSMenu *menu) {
+    if (menu.numberOfItems == 0) return;
+    [menu update];
+    if (!offered) offered = [NSMutableString new];
+    NSMenuItem *taken = nil;
+    bool is_apart = false;
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.isSeparatorItem) is_apart = true;
+        if (item.isSeparatorItem || item.isHidden) continue;
+        if (offered.length > 0) [offered appendString:is_apart ? @" || " : @" | "];
+        is_apart = false;
+        [offered appendString:item.title];
+        if (item.state == NSControlStateValueOn) [offered appendString:@"*"];
+        if (!item.isEnabled) [offered appendString:@" (off)"];
+        if (item.isEnabled && [item.title isEqualToString:wanted]) taken = item;
+    }
+    wanted = nil;
+    if (taken) [NSApp sendAction:taken.action to:taken.target from:taken];
+}
+static BOOL pop_up(id self, SEL name, NSMenuItem *item, NSPoint at, NSView *view) {
+    (void)name; (void)item; (void)at; (void)view;
+    go_through(self);
+    return YES;
+}
+static void pop_up_for(id self, SEL name, NSMenu *menu, NSEvent *event, NSView *view) {
+    (void)self; (void)name;
+    [view willOpenMenu:menu withEvent:event];
+    go_through(menu);
+}
+
 static void replace(Class owner, SEL name, IMP with) {
     method_setImplementation(class_getInstanceMethod(owner, name), with);
 }
@@ -54,6 +87,13 @@ static void replace(Class owner, SEL name, IMP with) {
 static NSRect any_place(id self, SEL name, NSRect frame, NSScreen *screen) {
     (void)self; (void)name; (void)screen;
     return frame;
+}
+
+static uint32_t fills;
+// It would come back to a screen.
+static void fill(id self, SEL name, id sender) {
+    (void)self; (void)name; (void)sender;
+    fills += 1;
 }
 
 uint32_t atrium_hand_hold(uint64_t host, float w, float h) {
@@ -73,7 +113,11 @@ uint32_t atrium_hand_hold(uint64_t host, float w, float h) {
         method_setImplementation(sends, (IMP)pass_on);
         replace(NSWindow.class, @selector(isKeyWindow), (IMP)is_key);
         // The system would make it fit the screen, and then less is on it than a scenario expects.
+        replace(NSWindow.class, @selector(zoom:), (IMP)fill);
         replace(NSWindow.class, @selector(constrainFrameRect:toScreen:), (IMP)any_place);
+        replace(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), (IMP)pop_up);
+        replace(object_getClass(NSMenu.class), @selector(popUpContextMenu:withEvent:forView:),
+                (IMP)pop_up_for);
         // The first press on an app in the background would only bring it forward.
         replace(WKWebView.class, @selector(acceptsFirstMouse:), (IMP)takes_press);
     }
@@ -93,18 +137,35 @@ static NSPoint point_of(float x, float y) {
     return NSMakePoint(x, NSHeight(held.contentView.bounds) - y);
 }
 
+static void post(NSEventType type, float x, float y, NSInteger count) {
+    [NSApp postEvent:[NSEvent mouseEventWithType:type location:point_of(x, y) modifierFlags:0
+                                       timestamp:NSProcessInfo.processInfo.systemUptime
+                                    windowNumber:held.windowNumber context:nil eventNumber:0
+                                      clickCount:count
+                                        pressure:type == NSEventTypeLeftMouseUp ? 0 : 1]
+             atStart:NO];
+}
+
 void atrium_hand_mouse(uint32_t kind, float x, float y) {
     NSEventType const types[] = {
         NSEventTypeMouseMoved, NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged,
-        NSEventTypeLeftMouseUp,
+        NSEventTypeLeftMouseUp, NSEventTypeRightMouseDown,
     };
-    if (!held || kind >= sizeof types / sizeof *types) return;
-    [NSApp postEvent:[NSEvent mouseEventWithType:types[kind] location:point_of(x, y)
-                                   modifierFlags:0
-                                       timestamp:NSProcessInfo.processInfo.systemUptime
-                                    windowNumber:held.windowNumber context:nil eventNumber:0
-                                      clickCount:kind == 0 ? 0 : 1 pressure:kind == 3 ? 0 : 1]
-             atStart:NO];
+    if (held && kind < sizeof types / sizeof *types) post(types[kind], x, y, kind == 0 ? 0 : 1);
+}
+
+void atrium_hand_twice(float x, float y) {
+    // Ends: it counts up to 2.
+    for (NSInteger count = 1; held && count <= 2; count++) {
+        post(NSEventTypeLeftMouseDown, x, y, count);
+        post(NSEventTypeLeftMouseUp, x, y, count);
+    }
+}
+
+uint32_t atrium_hand_fills(void) {
+    uint32_t count = fills;
+    fills = 0;
+    return count;
 }
 
 void atrium_hand_wheel(float x, float y, int32_t by, uint32_t phase) {
@@ -142,6 +203,18 @@ void atrium_hand_key(uint32_t letter, uint32_t mods) {
                                   windowNumber:held.windowNumber context:nil characters:text
                    charactersIgnoringModifiers:text isARepeat:NO keyCode:code_of(letter)]
              atStart:NO];
+}
+
+void atrium_hand_choose(const uint8_t *title, size_t title_len) {
+    wanted = [[NSString alloc] initWithBytes:title length:title_len encoding:NSUTF8StringEncoding];
+}
+
+size_t atrium_hand_menu(uint8_t *text, size_t text_len) {
+    NSData *bytes = [offered dataUsingEncoding:NSUTF8StringEncoding];
+    offered = nil;
+    if (!bytes || bytes.length > text_len) return 0;
+    memcpy(text, bytes.bytes, bytes.length);
+    return bytes.length;
 }
 
 size_t atrium_hand_copied(uint8_t *text, size_t text_len) {

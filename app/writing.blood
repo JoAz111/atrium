@@ -42,17 +42,26 @@ priv fn open_editor(
 ) -> bool needs { page.Engine } {
     let .Some(w) = desk.state.writing else { return false }
     if app.view.editor_key(w.draft.id) != key { return false }
-    let look = desk.look
-    let paint = page.Paint {
+    let mail = std.bytes.of_str(page.editor(w.draft.html, paint_of(desk.look)))
+    let ours = std.bytes.of_str(page.EDITOR_SCRIPT)
+    let dark: u32 = if desk.look.is_dark { 1 } else { 0 }
+    page.Engine.edit(host, key.to_u64(), mail, ours, dark) == 1
+}
+
+priv fn paint_of(look: app.look.Palette) -> page.Paint {
+    page.Paint {
         ground: hex(look.ground),
         text: hex(look.text),
         faint: hex(look.text_muted),
         link: hex(look.link),
+        is_dark: look.is_dark,
     }
-    let mail = std.bytes.of_str(page.editor(w.draft.html, paint))
-    let ours = std.bytes.of_str(page.EDITOR_SCRIPT)
-    let dark: u32 = if look.is_dark { 1 } else { 0 }
-    page.Engine.edit(host, key.to_u64(), mail, ours, dark) == 1
+}
+
+/// Gives an editor that is open the colors of the window.
+priv fn paint_editor(desk: app.view.Desk, key: u32) needs { page.Engine } {
+    assert app.view.is_editor(key)
+    page.Engine.run(key.to_u64(), std.bytes.of_str(page.paint_script(paint_of(desk.look))))
 }
 
 /// Takes in what the editor of the open draft said. Returns whether it said anything.

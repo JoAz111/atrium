@@ -1,0 +1,62 @@
+wait Add an account
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Rent
+press cmd+,
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":true,"shows_emblems":true,"shows_alerts":true,"undo_s":10,"folds_labels":false,"listens":false}
+    General
+    Mail
+    Load pictures from the internet
+    Senders then learn when you open a mail, and roughly where you are.
+    Show company logos
+    They come from Google, which learns the domain of a company, never the mail.
+    Undo send
+    Off | 5 s | 10 s | 20 s
+    How long a mail waits after Send, so that you can take it back.
+    Notifications
+    New mail
+    Shows a notification when mail comes in.
+    Instant mail
+    Google tells Atrium the moment a mail arrives, if you allow it full access to your mail.
+picture settings-instant-off
+stingy
+click 2 Instant mail
+wait It is not on. Google was not told to allow it.
+generous
+click 2 Instant mail
+listening
+wait Google tells Atrium the moment a mail arrives.
+picture settings-instant-on
+press escape
+rest
+arrive Right away
+soon Right away
+hang up
+listening
+arrive Back again
+soon Back again
+offline
+online
+listening
+arrive After a break
+soon After a break
+restart
+wait Rent
+listening
+arrive After a new start
+soon After a new start
+press cmd+,
+click 2 Instant mail
+press escape
+look
+    selected: After a break
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    MC | Maya Chen | After a new start | — It's about After a new start | 12:00 | star
+    MC | Maya Chen | After a break | — It's about After a break | 12:00 | star
+    MC | Maya Chen | Back again | — It's about Back again | 12:00 | star
+    MC | Maya Chen | Right away | — It's about Right away | 12:00 | star
+    MC | Maya Chen | Lunch on Friday | — It's about Lunch on Friday | 11:00 | star
+    JH | Hill, Jonah | Rent | — It's about Rent | Receipts | 10:00 | star

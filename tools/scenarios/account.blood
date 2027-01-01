@@ -11,6 +11,11 @@
 ///     sent                writes down what the server was given to send
 ///     lose                the server takes the next mail, but its answer gets lost
 ///     revoke              Google ends the sign-in
+///     soon TEXT           until the window says so, which must be long before the engine would ask
+///                         for new mail by itself
+///     listening           until the server has somebody to tell of new mail
+///     hang up             the server ends that connection
+///     stingy, generous    whether whoever signs in allows full access when asked for it
 ///     parcel SUBJECT      somebody sends a mail with files and a picture
 ///     choose NAME TEXT    makes a file, for the next time that files are asked for. With
 ///                         `7000000 bytes` as its text, it is that large
@@ -44,6 +49,8 @@ priv const LATER_MS: u64 = 45_000
 /// The server is asked nothing for this long once everything is done.
 priv const REST_MS: u64 = 700
 priv const WAIT_MS_MAX: u64 = 60_000
+/// Busy computers included.
+priv const SOON_MS: u64 = 8_000
 
 /// What outlives a restart.
 priv linear struct Kept {
@@ -61,7 +68,7 @@ priv linear struct Kept {
 
 priv bundle Theatre = {
     app.platform.Rope,
-    hand.Hand, page.Engine, seal.Chip, stay.App,
+    hand.Hand, menu.Panel, page.Engine, seal.Chip, stay.App,
     std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Random,
     std.tasks.Tasks, ui.WindowHost,
 }
@@ -158,10 +165,12 @@ priv fn beside(
     attempt: Mutex<Option<app.live.Try>>,
     answer: Mutex<str>,
 ) -> str needs { Theatre, sql.Db } fails { Wrong } {
+    let settings = app.live.settings()
     provide {
         app.platform.Clipboard.Noted(kept.notes),
         app.platform.Emblems.Drawn,
         app.platform.Files.Noted(kept.notes),
+        app.platform.Tether.Pretended(kept.server),
         app.platform.Vault.Pocket(kept.vault),
         app.platform.Zone.London,
         app.platform.Asking.Willing(kept.server, answer),
@@ -173,12 +182,15 @@ priv fn beside(
             let desk = fork { app.live.attend(ways, "", note) }
             let pump = fork { app.live.pump(ways.nudges, ways.orders) }
             let emblems = fork { app.live.collect_emblems(ways) }
+            let watch = fork { app.live.keep_watch(ways) }
             let said = provide { app.Outside.Live(ways, attempt) } {
-                try perform(path, script, kept)
+                try perform(path, script, kept, settings)
             }
             ways.shut_desk()
             desk.join_ok()
             emblems.join_ok()
+            ways.shut_watch()
+            watch.join_ok()
             ways.shut_pump()
             pump.join_ok()
             said?
@@ -186,16 +198,17 @@ priv fn beside(
     }
 }
 
-priv fn perform(
-    path: str,
+/// The window with what somebody chose before, as the app itself opens it.
+priv fn furnish(
     script: str,
-    kept: Kept,
-) -> str needs { Theatre, app.Outside, ui.desktop.MemoryDesktopCtrl } fails { Wrong } {
-    let is_dark = script.lines().any({ line => line.trim() == "dark" })
-    let stage = Stage {
+    settings: core.state.Settings,
+) -> Stage needs { app.Outside, ui.WindowHost } {
+    let state = core.state.State.start(app.Outside.minute())
+    state.settings = settings
+    Stage {
         desk: app.view.Desk {
-            state: core.state.State.start(app.Outside.minute()),
-            look: if is_dark { app.look.DARK } else { app.look.LIGHT },
+            state,
+            is_system_dark: script.lines().any({ line => line.trim() == "dark" }),
             is_hidden: true,
             has_pages: is_for_real(script),
             size: size_of(script),
@@ -204,7 +217,16 @@ priv fn perform(
             ui.app.Runner.open_headless<ui.app.Main, core.state.Msg>(.Scale1x)
         },
     }
-    defer stage.runner.close()
+}
+
+priv fn perform(
+    path: str,
+    script: str,
+    kept: Kept,
+    settings: core.state.Settings,
+) -> str needs { Theatre, app.Outside, ui.desktop.MemoryDesktopCtrl } fails { Wrong } {
+    let stage = furnish(script, settings)
+    defer clear(mut stage)
     stage.runner.set_idle_wait_ms(1)
     let out = ""
     settle(mut stage)
@@ -257,104 +279,10 @@ priv fn perform(
     out
 }
 
-/// The steps that only an account has. Returns whether `step` was one.
-priv fn steer(
-    mut stage: Stage,
-    path: str,
-    step: str,
-    kept: Kept,
-) -> bool needs {
-    Theatre, app.Outside, ui.desktop.MemoryDesktopCtrl
-} fails { Wrong } {
-    let at = step.find(" ") ?? step.len()
-    let rest = step[at..step.len()].trim().clone()
-    match step[0..at] {
-        "choose" => choose(kept, rest)?
-        "type" => write(mut stage, rest)
-        "wait" => {
-            // With a number, that many have to be there.
-            let space = rest.find(" ") ?? 0
-            let number = std.num.parse_u64(rest[0..space]) ?? 0
-            let name = rest[if number == 0 { 0 } else { space }..rest.len()].trim().clone()
-            let count = std.num.max(number, 1)
-            let is_there = wait(mut stage, { mut s => find(seen(mut s), name, count).is_some() })
-            if !is_there {
-                fail Wrong { why: "$path: waited for: $rest\n${look(mut stage, false)}" }
-            }
-        }
-        "server" => {
-            let is_so = wait(mut stage, { mut _s =>
-                kept.server.with { mut g => g.describe().contains("    $rest\n") }
-            })
-            if !is_so {
-                let has = kept.server.with { mut g => g.describe() }
-                fail Wrong { why: "$path: the server should have: $rest\n$has" }
-            }
-        }
-        "arrive" => kept.server.with { mut g =>
-            let seed = Seed { subject: rest.clone(), ..SEEDS[0].clone() }
-            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
-        }
-        "round" => kept.server.with { mut g =>
-            let from = "Round <no-reply@round.example>"
-            let seed = Seed { subject: rest.clone(), from, ..SEEDS[0].clone() }
-            g.deliver(note(SEEDS.len() + 2, seed, NOON_MS + LATER_MS))
-        }
-        "business" => kept.server.with { mut g =>
-            let from = "Acme <no-reply@mail.acme.example>"
-            let seed = Seed { subject: rest.clone(), from, ..SEEDS[0].clone() }
-            g.deliver(note(SEEDS.len() + 1, seed, NOON_MS + LATER_MS))
-        }
-        "flood" => kept.server.with { mut g =>
-            let count = std.num.min(std.num.parse_u64(rest) ?? 0, 50)
-            for i in 0..count {
-                let seed = Seed { subject: "Wave ${i + 1}", ..SEEDS[i % 2].clone() }
-                g.deliver(note(100 + g.notes.len(), seed, NOON_MS + LATER_MS + i * 1_000))
-            }
-        }
-        "newsletter" => {
-            let mail = try { newsletter(kept.sender, rest)? } catch {
-                std.sys.IoError { path: at, .. } => fail Wrong { why: "$path: no server at $at" }
-            }
-            kept.server.with { mut g => g.deliver(mail) }
-        }
-        "parcel" => kept.server.with { mut g => g.deliver(parcel(rest)) }
-        "offline" => kept.server.with { mut g => g.is_offline = true }
-        "online" => kept.server.with { mut g => g.is_offline = false }
-        "lose" => kept.server.with { mut g => g.loses_answer = true }
-        "refuse" => kept.server.with { mut g => g.refuses = true }
-        "hold" => kept.server.with { mut g => g.is_held = true }
-        "held" => {
-            let is_so = wait(mut stage, { mut _s =>
-                kept.server.with { mut g => g.keeps_waiting }
-            })
-            if !is_so { fail Wrong { why: "$path: nobody waits for the calendar" } }
-        }
-        "rest" => {
-            let (count, since_ns) = (0u64, std.sys.Clock.now())
-            let is_so = wait(mut stage, { mut _s =>
-                let now_count = kept.server.with { mut g => g.requests_count }
-                if now_count != count {
-                    count = now_count
-                    since_ns = std.sys.Clock.now()
-                }
-                std.sys.Clock.now() - since_ns > REST_MS * 1_000_000
-            })
-            if !is_so { fail Wrong { why: "$path: the server never rests" } }
-        }
-        "release" => kept.server.with { mut g => g.is_held = false }
-        "keyless" => kept.vault.with { mut k => k.mail_key = .None }
-        "damage" => damage(kept)
-        "revoke" => kept.server.with { mut g => g.is_revoked = true }
-        verb => return kept.server.with { mut g => book_there(mut g, verb, rest) }
-    }
-    true
-}
-
 priv fn wait(
     mut stage: Stage,
     is_done: |mut Stage| -> bool,
-) -> bool needs { app.Outside, page.Engine, std.sys.Clock, ui.WindowHost } {
+) -> bool needs { app.Outside, menu.Panel, page.Engine, std.sys.Clock, ui.WindowHost } {
     let start_ns = std.sys.Clock.now()
     // Ends: with the time that a step may take.
     while std.sys.Clock.now() - start_ns < WAIT_MS_MAX * 1_000_000 {

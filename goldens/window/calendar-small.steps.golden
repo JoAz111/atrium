@@ -3,7 +3,7 @@ look
     selected: The launch plan is ready for Friday
     Dec | 2026 | left | Today | right | D | W | M | A | search | plus
     GMT | S | 20 | M | 21 | T | 22 | W | 23 | T | 24 | F | 25 | S | 26
-    All day | Chr… | Chr… | Bo…
+    All day | Chri… | Chri… | Box…
     run | 10:00 | 10:00
     10:00
     11:00
@@ -11,8 +11,10 @@ look
     Lun…
     12:00
     13:00
-    Lun… | Des… | Clie…
-    13:00 | 13:00 | 13:00
+    Lunch | Desi… | Client
+    at | 13:00 | review
+    Mom’s | 13:00
+    13:00
     14:00
     Roa…
 picture calendar-small

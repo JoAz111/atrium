@@ -1,0 +1,17 @@
+/// The menu that a click with the other button opens, as the system draws it.
+Package {
+    name: "menu"
+    version: "0.0.1"
+    caps: []
+    ffi: Ffi {
+        symbols: ["atrium_menu_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["menu_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+            frameworks: ["AppKit"]
+        }
+        linux: Link { c_sources: ["menu_none.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["menu_none.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

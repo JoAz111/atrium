@@ -52,6 +52,8 @@ pub extern service Engine {
     /// What an editor said next. Returns its length, or 0 without anything. When there is no room
     /// for it, it stays the next one.
     fn said(key: u64, mut text: [u8]) -> u64 = "atrium_page_said"
+    /// The mail where somebody wants a menu that is not about a link, a picture or chosen words.
+    fn asked() -> u64 = "atrium_page_asked"
     /// For the scenarios: x, y, width and height of what can be seen of it, as the system has it.
     fn seen(key: u64, mut place: [f32]) = "atrium_page_seen"
 }

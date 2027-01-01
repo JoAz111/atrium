@@ -5,6 +5,10 @@ namespace hand
 pub extern service Hand {
     fn hold(host: u64, w: f32, h: f32) -> u32 = "atrium_hand_hold"
     fn mouse(kind: u32, x: f32, y: f32) = "atrium_hand_mouse"
+    /// Presses twice.
+    fn twice(x: f32, y: f32) = "atrium_hand_twice"
+    /// How often the window was told to fill the screen since the last time.
+    fn fills() -> u32 = "atrium_hand_fills"
     fn wheel(x: f32, y: f32, by: i32, phase: u32) = "atrium_hand_wheel"
     fn key(letter: u32, mods: u32) = "atrium_hand_key"
     /// Asks the web views to say when they are done. [[waits]] counts those that are not.
@@ -12,5 +16,9 @@ pub extern service Hand {
     fn waits() -> u32 = "atrium_hand_waits"
     /// Draws the web views into a picture of the window.
     fn draw(path: [u8]) = "atrium_hand_draw"
+    /// What the next menu of the system has chosen in it. Menus never come onto the screen.
+    fn choose(title: [u8]) = "atrium_hand_choose"
+    /// The lines of the menu that was asked for since the last time. Returns their length.
+    fn menu(mut text: [u8]) -> u64 = "atrium_hand_menu"
     fn copied(mut text: [u8]) -> u64 = "atrium_hand_copied"
 }

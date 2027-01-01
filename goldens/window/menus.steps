@@ -1,0 +1,39 @@
+ask Stripe
+take Mark as Unread
+ask Stripe
+take Archive
+look
+ask GitHub
+take Reply
+look
+press escape
+press escape
+ask Inbox
+ask Starred
+take Open
+look
+ask at 700 760
+ask Projects
+ask Labels
+take Hide Labels
+look side
+ask at 120 700
+take Hide Sidebar
+ask at 700 760
+take Show Sidebar
+click Trash
+click Inbox
+ask Maya Chen
+take Open
+ask The launch plan is ready for Friday
+press escape
+look
+press cmd+k
+ask Search mail or type a command
+press escape
+ask Demo User
+take Sign Out…
+look
+press escape
+click The launch plan is ready for Friday
+look

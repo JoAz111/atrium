@@ -105,4 +105,5 @@ priv fn cell(
             v.text("number", text, number)
         }
     }
+    offers(mut v, .Day { day })
 }

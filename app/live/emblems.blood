@@ -15,6 +15,7 @@ priv const EMBLEM_SIDE_MIN: u32 = 24
 
 /// Asks for the emblems of everyone in `threads` that was not asked for yet.
 priv fn want_emblems(mut desk: Desk, ways: Ways, threads: Vec<core.mail.Thread>) {
+    if !desk.settings.shows_emblems { return }
     let fresh: Vec<str> = []
     for t in threads {
         if desk.companies.len() >= COMPANIES_COUNT_MAX { break }

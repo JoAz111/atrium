@@ -156,6 +156,7 @@ priv fn typed(
     })
     let spec = ui.FieldSpec { h: height, style }
     v.field("field", hint, value, spec, { move text => pen(.Edit { field, text }) })
+    offers(mut v, .Words)
     let before = w.beside(field, false)
     let after = w.beside(field, true)
     if before != field { v.on_key(.Tab, ui.Mods { shift: true }, pen(.Focus { field: before })) }

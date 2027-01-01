@@ -1,0 +1,10 @@
+/// Whether windows are dark or light, as the system has it.
+namespace shade
+
+/// `shade.h` says more. Everything runs on the thread of the window.
+pub extern service System {
+    /// 1 when windows are dark, 0 when they are light, and [[UNKNOWN]] where nobody can tell yet.
+    fn now() -> u32 = "atrium_shade_now"
+}
+
+pub const UNKNOWN: u32 = 2

@@ -33,9 +33,10 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
     })
     sh.on_change({ info => core.state.Msg.TurnTo { is_in_front: info.focused } })
     if desk.state.is_jumping { sh.every("jump", std.time.millis(JUMP_WAIT_MS), .EndJump) }
-    if !desk.state.leaving.is_empty() {
+    if !desk.state.leaving.is_empty() || !desk.sweeps.is_empty() {
         // Another one that leaves starts the clock again.
-        let last = desk.state.leaving[desk.state.leaving.len() - 1].id
+        let count = desk.state.leaving.len()
+        let last = if count > 0 { desk.state.leaving[count - 1].id } else { 0 }
         sh.every("leave$last", std.time.millis(LEAVE_WAIT_MS), .EndLeaving)
     }
     if desk.state.writing is .Some(w) && w.is_dirty {
@@ -56,13 +57,15 @@ priv fn shell(desk: app.view.Desk, mut sh: ui.app.Shell<ui.app.Main, core.state.
 pub fn turn(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
-) -> bool needs { app.Outside, page.Engine, ui.WindowHost } {
+) -> bool needs { app.Outside, menu.Panel, page.Engine, ui.WindowHost } {
     desk.state.now = app.Outside.minute()
+    if desk.settle_look() { r.invalidate(ui.app.MAIN) }
     for _ in 0..ROUNDS_COUNT_MAX {
         // Pictures go to the window, so nothing can be answered before it is there.
         if !r.is_open(ui.app.MAIN) { break }
         app.Outside.hang_bell(r.window_handle(ui.app.MAIN))
-        if desk.state.access is .SignedOut && desk.logo.is_none() { hang_logos(mut desk, mut r) }
+        let has_logo = desk.logo.is_some() && desk.has_dark_logo == desk.look.is_dark
+        if desk.state.access is .SignedOut && !has_logo { hang_logos(mut desk, mut r) }
         if work(mut desk, mut r) { r.invalidate(ui.app.MAIN) }
         if desk.state.outbox.is_empty() { break }
     }
@@ -86,12 +89,18 @@ pub fn turn(
     let day_after = shown_day(desk.state)
     if day_after.is_some() && day_after != day_before { desk.wants_hours = true }
     if is_there {
+        if move std.mem.take(mut desk.wants_tick) && !desk.is_hidden { tick(mut r) }
         watch_list(mut desk, mut r)
         show_hours(mut desk, mut r)
         show_pages(mut desk, mut r)
         move_focus(mut desk, mut r)
+        show_menu(mut desk, mut r)
     }
     is_there
+}
+
+priv fn is_unread(s: core.state.State, thread: u64) -> bool {
+    if s.find(thread) is .Some(at) { s.threads[at].is_unread } else { false }
 }
 
 /// Lets the state answer, and moves the rows that are pushed or leave.
@@ -102,22 +111,50 @@ priv fn react(
 ) {
     let before = desk.state.swipe
     let known = [t.id for t in desk.state.leaving]
+    // What happens to a mail changes its symbol, and the field keeps the one that it had.
+    let pushed: Option<app.view.Sweep> = if before is .Some(w) && w.offset() != 0.0 {
+        .Some(app.view.sweep_from(w, is_unread(desk.state, w.thread)))
+    } else { .None }
+    if msg is .EndLeaving { desk.sweeps.clear() }
     core.state.update(mut desk.state, msg)
+    let _ = desk.settle_look()
+    if pushed is .Some(w) { let_go(mut desk, w, mut cmds) }
     for t in desk.state.leaving {
         if known.contains(t.id) { continue }
-        let side = app.view.slide_id(t.id)
-        cmds.animate(side, .X, -desk.size.w, ui.motion.REFLOW)
+        cmds.animate(app.view.slide_id(t.id), .X, -desk.size.w, ui.motion.REFLOW)
+        if desk.sweeps.any({ w => w.thread == t.id }) { continue }
+        let is_trash = if desk.state.find(t.id) is .Some(at) {
+            desk.state.threads[at].place is .Trash
+        } else { false }
+        desk.sweeps.push(app.view.sweep_out(t.id, is_trash))
+        desk.wants_tick = true
     }
-    let after = desk.state.swipe
-    if before is .Some(w) && !desk.state.leaving.any({ t => t.id == w.thread }) {
-        let is_same = if after is .Some(n) { n.thread == w.thread } else { false }
-        if !is_same || (after is .Some(n) && n.is_over && !w.is_over) {
-            cmds.animate(app.view.slide_id(w.thread), .X, 0.0, ui.motion.POP)
-        }
-    }
-    if after is .Some(w) && w.offset() != 0.0 {
+    if desk.state.swipe is .Some(w) && w.offset() != 0.0 {
+        desk.sweeps.retain { old => old.thread != w.thread }
         cmds.animate(app.view.slide_id(w.thread), .X, w.offset(), ui.motion.INSTANT)
     }
+}
+
+/// A small tap of the trackpad, where it can do that.
+priv fn tick(mut r: ui.app.Runner<ui.app.Main, core.state.Msg>) needs { ui.WindowHost } {
+    let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.haptic(ui.HAPTIC_LEVEL_CHANGE) }
+}
+
+/// What becomes of a row that was pushed a moment ago: it goes on, returns, or is gone.
+priv fn let_go(
+    mut desk: app.view.Desk,
+    before: app.view.Sweep,
+    mut cmds: ui.Cmds<core.state.Msg>,
+) {
+    if desk.state.swipe is .Some(w) && w.thread == before.thread && !w.is_over {
+        if w.action().is_some() != before.is_ready { desk.wants_tick = true }
+        if w.offset() != 0.0 { return }
+    }
+    let is_done = before.is_ready && desk.state.swipe is .Some(w) && w.thread == before.thread
+    desk.sweeps.retain { old => old.thread != before.thread }
+    desk.sweeps.push(app.view.Sweep { is_ready: is_done, ..before })
+    if desk.state.leaving.any({ t => t.id == before.thread }) { return }
+    cmds.animate(app.view.slide_id(before.thread), .X, 0.0, ui.motion.SETTLE)
 }
 
 priv fn hang_logos(
@@ -128,11 +165,15 @@ priv fn hang_logos(
     let side = app.logo.SIDE
     let google = app.logo.google()
     let _ = r.with_window(ui.app.MAIN) { mut window =>
+        for old in [desk.logo, desk.google] {
+            if old is .Some(id) { window.release_image(id) }
+        }
         desk.logo = .Some(window.upload_image(pixels, side, side))
         if google is .Some((mark, mark_side)) {
             desk.google = .Some(window.upload_image(mark, mark_side, mark_side))
         }
     }
+    desk.has_dark_logo = desk.look.is_dark
     r.invalidate(ui.app.MAIN)
 }
 
@@ -140,7 +181,7 @@ priv fn hang_logos(
 priv fn work(
     mut desk: app.view.Desk,
     mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
-) -> bool needs { app.Outside, page.Engine, ui.WindowHost } {
+) -> bool needs { app.Outside, menu.Panel, page.Engine, ui.WindowHost } {
     for effect in move std.mem.take(mut desk.state.outbox) {
         match move effect {
             .Scroll { is_down } => {
@@ -151,6 +192,7 @@ priv fn work(
             .FocusSearch => desk.wanted = .Some(app.view.search_field_id())
             .FocusForm => desk.wanted = .Some(app.view.form_title_id())
             .FocusPlanSearch => desk.wanted = .Some(app.view.sought_field_id())
+            .Fill => menu.Panel.fill(r.window_handle(ui.app.MAIN))
             .Format { draft, mark } => order(draft, page.order_script(order_of(mark)))
             .MakeLink { draft, address } => order(draft, page.link_script(address))
             other => app.Outside.ask(move other)

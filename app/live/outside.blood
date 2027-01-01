@@ -23,8 +23,12 @@ pub layer app.Outside.Live(
             }
             .Prepare { thread } => { let _ = ways.orders.send(.Prepare { thread }) }
             .SignOut => { let _ = ways.orders.send(.SignOut) }
-            .SignIn { client } => {
-                let made = start_sign_in(ways, client)
+            .SignIn { client, listens } => {
+                let made = start_sign_in(ways, client, listens, "")
+                attempt.with { mut a => a = made.clone() }
+            }
+            .AskToListen => if ways.book.with({ mut b => b.grant.clone() }) is .Some(g) {
+                let made = start_sign_in(ways, g.client, true, g.address)
                 attempt.with { mut a => a = made.clone() }
             }
             .OpenAddress { address } => if (try ui.desktop.open_url(address)).is_err() {
@@ -39,7 +43,7 @@ pub layer app.Outside.Live(
             .StartDraft { kind, thread } => hand(ways, .Start { kind, thread })
             .SaveDraft { draft } => hand(ways, .Save { draft })
             .DropDraft { draft } => hand(ways, .Drop { draft })
-            .SendDraft { draft } => hand(ways, .Send { draft })
+            .SendDraft { draft, undo_s } => hand(ways, .Send { draft, undo_s })
             .Unsend { draft } => hand(ways, .Unsend { draft })
             .Suggest { text } => hand(ways, .Suggest { text })
             .DropFile { draft, file } => hand(ways, .DropFile { draft, file })
@@ -65,7 +69,7 @@ pub layer app.Outside.Live(
                 reveal(ways, path)
             }
             .Reveal { path } => reveal(ways, path)
-            // The window does these itself.
+            .Keep { settings } => { let _ = ways.orders.send(.Keep { settings }) }
             .SaveEvent { form, reach } => {
                 let _ = ways.orders.send(.Book(.Save { form, reach }))
             }
@@ -78,9 +82,10 @@ pub layer app.Outside.Live(
             .MoveEvent { event, start, end, reach } => {
                 let _ = ways.orders.send(.Book(.Move { event, start, end, reach }))
             }
+            // The window does these itself.
             .FocusForm => {}
             .Scroll { .. } | .Focus { .. } | .FocusSearch | .FocusPlanSearch => {}
-            .Format { .. } | .MakeLink { .. } => {}
+            .Fill | .Format { .. } | .MakeLink { .. } => {}
         }
     }
     fn collect() -> Vec<app.Parcel> {
@@ -125,26 +130,31 @@ pub const PARCELS_COUNT_MAX: u64 = 256
 priv fn start_sign_in(
     ways: Ways,
     client: str,
+    listens: bool,
+    known: str,
 ) -> Option<Try> needs { app.platform.Asking, std.sys.Random } {
-    let made = (try Try.start(client)).ok() ?? .None
+    let made = (try Try.start(client, listens, known)).ok() ?? .None
     let window = ways.bell.window()
     if made is .Some(t) && app.platform.Asking.open(window, t.page(), t.scheme()) { return made }
     let why = "This system cannot show the page to sign in yet"
-    let _ = ways.orders.send(.SignInFailed { client: client.clone(), why })
+    let _ = ways.orders.send(.SignInFailed { client: client.clone(), known: known.clone(), why })
     .None
 }
 
 /// Looks whether the page led somewhere. Returns whether the sign-in is over.
 priv fn end_sign_in(ways: Ways, attempt: Try) -> bool needs { app.platform.Asking } {
-    let client = attempt.client.clone()
+    let (client, known) = (attempt.client.clone(), attempt.known.clone())
     let _ = match app.platform.Asking.answer() {
         .NotYet => return false
-        .Closed => ways.orders.send(.SignInFailed { client, why: "The sign-in was closed" })
+        .Closed => {
+            let why = "The sign-in was closed"
+            ways.orders.send(.SignInFailed { client, known, why })
+        }
         .Address { text } => match attempt.code(text) {
             .Some(code) => ways.orders.send(.SignIn { attempt: attempt.clone(), code })
             .None => {
                 let why = "${attempt.service.shown()} did not allow it"
-                ways.orders.send(.SignInFailed { client, why })
+                ways.orders.send(.SignInFailed { client, known, why })
             }
         }
     }

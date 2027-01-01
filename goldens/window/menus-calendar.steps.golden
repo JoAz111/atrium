@@ -1,0 +1,171 @@
+press cmd+2
+ask Design review
+    Open | Join Meeting || Accept* | Maybe | Decline
+take Join Meeting
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Swim
+    8:00 – 9:00
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | work | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00
+    12:12 | Lunch with Jonah
+    12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | 13:00 – 14:30
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+ask Client review
+    Open | Edit… || Delete…
+take Edit…
+look
+    selected: The launch plan is ready for Friday
+    Client review | close
+    Client review | close
+    clock | Thu, 24 Dec | 13:00 | – | 14:30 | Thu, 24 Dec
+    clock | Thu, 24 Dec · 13:00 – 14:30
+    All day | 15m | 30m | 1h | 2h
+    people | 1 guest
+    map_pin | Location
+    Maya Chen
+    notes | Notes
+    calendar | Studio · demo@swiftmail.example
+    calendar | Studio · demo@swiftmail.example
+    Delete | Edit event
+    Cancel | Save
+press escape
+press escape
+ask Client review
+    Open | Edit… || Delete…
+take Delete…
+look
+    selected: The launch plan is ready for Friday
+    Client review | close
+    clock | Thu, 24 Dec · 13:00 – 14:30
+    people | 1 guest
+    Maya Chen
+    calendar | Studio · demo@swiftmail.example
+    Delete this event? | Keep | Delete
+press escape
+press escape
+ask at 560 620
+    New Event at 13:30 || Go to Today | Show This Day
+take New Event at 13:30
+look
+    selected: The launch plan is ready for Friday
+    December | 2026 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 20 | Mon | 21 | Tue | 22 | Wed | 23 | Thu | 24 | Fri | 25 | Sat | 26
+    All day | Christmas Eve | Christmas Day | Boxing Day
+    7:00
+    8:00
+    Event title | Swim | close
+    8:00 – 9:00
+    clock | Mon, 21 Dec | 13:30 | – | 14:30 | Mon, 21 Dec
+    9:00
+    Weekly | repeat | Deep | Standup | repeat
+    planning | All day | 15m | work | 30m | 1h | 2h | 9:00 – 9:45
+    9:00 – 10:00 | 9:00
+    repeat | Never | Daily | Weekly | Monthly | Yearly
+    10:00
+    Long run | Prototype | One to | Coastal walk
+    10:00 – 11:15 | people | Add guests by email | 10:00 – 11:30 | one | 10:00 – 12:30
+    10:00
+    11:00 | video_camera | Add video meeting
+    map_pin | Location
+    notes | Notes
+    12:12 | Lunch with Jonah
+    calendar | Studio · demo@swiftmail.example | 12:00 – 13:00
+    13:00
+    Lunch at Mom’s | Design review | video_camera | Client review
+    13:00 – 14:30 | 13:00 – 14:45 | Cancel | Create event | 13:00 – 14:30
+    14:00
+    Roadmap
+    14:00 – 15:15
+    15:00
+    Team sync | repeat | Piano lesson | repeat
+    15:00 – 15:45 | 15:00 – 16:15
+    16:00
+    Call with Priya | Dentist
+    16:00 – 17:00
+press escape
+ask 23
+    New Event || Go to Today | Show This Day
+take Show This Day
+ask Wed
+    New Event || Go to Today
+press m
+ask 24
+    New Event || Go to Today | Show This Day
+ask Boxing Day
+    Open
+press a
+ask Piano lesson
+    Open | Edit… || Delete…
+ask Studio
+    Hide Calendar | Show Only This Calendar
+take Show Only This Calendar
+look
+    selected: The launch plan is ready for Friday
+    Dec 2026 – Jan | 2027 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    23 | Wed | 9:00 – 11:00 | Deep work
+    Dec
+    Thu
+    24 | Dec | 13:00 – 14:30 | Client review
+    28 | Mon | 10:00 – 11:30 | Year in review
+    Dec
+    4 | Mon | 9:00 – 10:00 | Weekly planning | repeat
+    Jan
+ask Family
+    Show Calendar | Show Only This Calendar | Show All Calendars
+take Show Calendar
+ask Studio
+    Hide Calendar | Show Only This Calendar | Show All Calendars
+take Show All Calendars
+ask Studio
+    Hide Calendar | Show Only This Calendar
+look side
+
+    mail | Mail | calendar | Calendar
+    December 2026 | left | right
+    S | M | T | W | T | F | S
+    29 | 30 | 1 | 2 | 3 | 4 | 5
+    6 | 7 | 8 | 9 | 10 | 11 | 12
+    13 | 14 | 15 | 16 | 17 | 18 | 19
+    20 | 21 | 22 | 23 | 24 | 25 | 26
+    27 | 28 | 29 | 30 | 31 | 1 | 2
+    down | demo@swiftmail.example
+    check | Studio
+    check | Holidays | lock
+    check | Team
+    down | ada.home@example.com
+    check | Personal
+    check | Family
+    check | Birthdays | lock
+    Up next
+    Lunch at Mom’s
+    13:00
+    Call with Priya
+    16:00
+    Demo User | gear
+    demo@swiftmail.ex…
+ask Lunch at Mom’s
+    Open

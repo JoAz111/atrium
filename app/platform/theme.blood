@@ -1,15 +1,21 @@
 /// Whether this computer is set to dark windows. Blood does not say, so each system is asked in
-/// its own way.
+/// its own way: macOS all the time, and the others when the app starts.
 namespace app.platform
 
 /// The window waits for the answer, so not for long.
 priv const WAIT_NS_MAX: u64 = 1_000_000_000
 
-/// Falls back to light when the system does not answer.
-pub fn is_dark() -> bool needs { std.sys.Process } {
+/// What the system says now, where it can be asked with every turn of the window.
+pub fn is_dark_now() -> Option<bool> needs { shade.System } {
+    let said = shade.System.now()
+    assert said <= shade.UNKNOWN
+    if said == shade.UNKNOWN { .None } else { .Some(said == 1) }
+}
+
+/// Asked once, before there is a window. Falls back to light when the system does not answer.
+pub fn is_dark() -> bool needs { shade.System, std.sys.Process } {
+    if is_dark_now() is .Some(is_so) { return is_so }
     match std.os.target() {
-        // The key exists only while windows are dark.
-        .MacOs => answer("defaults", ["read", "-g", "AppleInterfaceStyle"]).contains("Dark")
         .Windows => answer("reg", [
             "query",
             "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",

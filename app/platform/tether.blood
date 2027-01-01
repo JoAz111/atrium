@@ -1,0 +1,44 @@
+/// A connection that stays open, as a service that a scenario can answer by itself.
+namespace app.platform
+
+pub enum Heard {
+    Text { text: str }
+    /// For as long as somebody wanted to wait.
+    Nothing
+    Over
+    /// Somebody else wants something.
+    Woken
+}
+
+/// There is one connection at a time.
+pub shareable service Tether {
+    /// Whether this system can do that.
+    fn is_there() -> bool
+    fn open(host: str, port: u16)
+    fn say(text: str)
+    fn hear(wait_ms: u64) -> Heard
+    /// Ends the wait of whoever hears, or else the next one.
+    fn wake()
+    fn close()
+}
+
+priv const PIECE_BYTES_MAX_HEARD: u64 = 16_384
+
+pub layer Tether.System: Tether needs { tether.Line } {
+    fn is_there() -> bool { tether.Line.is_there() != 0 }
+    fn open(host: str, port: u16) { tether.Line.open(std.bytes.of_str(host), port) }
+    fn say(text: str) { tether.Line.say(std.bytes.of_str(text)) }
+    fn hear(wait_ms: u64) -> Heard {
+        let bytes = Vec.filled(PIECE_BYTES_MAX_HEARD, 0u8)
+        let found = tether.Line.hear(mut bytes, wait_ms)
+        if found == tether.NOTHING { return .Nothing }
+        if found == tether.OVER { return .Over }
+        if found == tether.WOKEN { return .Woken }
+        assert found > 0
+        assert found.to_u64() <= PIECE_BYTES_MAX_HEARD
+        bytes.truncate(found.to_u64())
+        .Text { text: std.text.from_utf8_lossy(bytes) }
+    }
+    fn wake() { tether.Line.wake() }
+    fn close() { tether.Line.close() }
+}

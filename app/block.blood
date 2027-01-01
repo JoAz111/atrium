@@ -30,12 +30,11 @@ priv fn block(
     v.row("block", ui.Box { h: .Fill, style }) { mut v =>
         v.on_click(turn(.Open { event: e.id }))
         if desk.state.plan.can_pull(e) { v.on_drag({ ev => pulling(ev, e, hold) }) }
-        let bar = v.style(ui.Style { bg: .Some(t.bar.color()) })
-        v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
         // Thin ones are only a color. Their words come with a click.
         if width < 26.0 { return }
-        block_words(mut v, desk, e, t, width - 3.0, height)
+        block_words(mut v, desk, e, t, width, height)
     }
+    offers(mut v, .Event { event: e.id })
 }
 
 priv fn block_words(

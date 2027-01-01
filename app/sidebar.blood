@@ -78,6 +78,7 @@ priv fn mailbox_row(mut v: ui.View<core.state.Msg>, desk: Desk, mailbox: core.ma
         }
         if mailbox is .Inbox { count(mut v, look, desk.state.unread_count) }
     }
+    offers(mut v, .Ground { source: .Some(.Mailbox { mailbox }) })
 }
 
 priv fn label_row(mut v: ui.View<core.state.Msg>, desk: Desk, label: core.mail.Label) {
@@ -92,6 +93,34 @@ priv fn label_row(mut v: ui.View<core.state.Msg>, desk: Desk, label: core.mail.L
             line(mut v, "text", label.name, width, font(13.0), look.text)
         }
         count(mut v, look, label.unread_count)
+    }
+    offers(mut v, .Ground { source: .Some(.Label { label: label.id }) })
+}
+
+/// All labels, below a heading that folds them away.
+priv fn labels(mut v: ui.View<core.state.Msg>, desk: Desk) {
+    let look = desk.look
+    let is_open = !desk.state.settings.folds_labels
+    let swing = v.spring("labels", if is_open { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    let part = std.num.clamp(swing, 0.0, 1.0)
+    v.spacer("gap", .Fill, .Fixed(8.0))
+    nav_row(mut v, look, "Labels", false, tune(.FoldLabels)) { mut v =>
+        v.describe(if is_open { ui.EXPANDED } else { 0 }, "")
+        v.spacer("before", .Fixed(5.0), .Fill)
+        let style = ink(mut v, font(12.0, app.look.SEMIBOLD), look.text_muted)
+        v.text("text", "Labels", style)
+        v.describe_heading()
+        v.space()
+        app.icons.draw_fold(mut v, "fold", part, 20.0, 10.0, look.text_muted.color())
+    }
+    if part == 0.0 { return }
+    // The rows stay where they are, and the edge below them moves up.
+    let height = desk.state.labels.len().to_f32() * NAV_HEIGHT * part
+    let cut = v.style(ui.Style { clip_children: true })
+    v.stack("rows", ui.Box { h: .Fixed(height), style: cut }) { mut v =>
+        v.col("all", ui.Box { h: .Hug }) { mut v =>
+            for label in desk.state.labels { label_row(mut v, desk, label) }
+        }
     }
 }
 
@@ -134,13 +163,12 @@ priv fn sidebar(mut v: ui.View<core.state.Msg>, desk: Desk) {
                 mailbox_row(mut v, desk, entry.0)
                 v.spacer("after${entry.1}", .Fill, .Fixed(1.0))
             }
-            if !desk.state.labels.is_empty() {
-                v.spacer("gap", .Fill, .Fixed(8.0))
-                heading(mut v, look, "Labels")
-                for label in desk.state.labels { label_row(mut v, desk, label) }
-            }
+            if !desk.state.labels.is_empty() { labels(mut v, desk) }
         }
         account(mut v, desk)
+    }
+    if desk.state.tab is .Mail { offers(mut v, .Ground { source: .None }) } else {
+        v.on_input({ move e => bar_pressed(e) })
     }
 }
 
@@ -148,46 +176,19 @@ priv fn account(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let look = desk.look
     let owner = desk.state.owner
     rule(mut v, "rule", look.line)
-    if desk.state.is_leaving { leaving(mut v, look) }
-    v.row("account", ui.Box { align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 13.0) }) { mut v =>
+    v.row("account", ui.Box {
+        align: .Center, gap: 10.0, pad: spread(14.0, 13.0, 8.0, 13.0),
+    }) { mut v =>
         if owner.address.is_empty() { return }
-        v.on_click(.ToggleLeaving)
+        v.on_click(tune(.Show { part: .Account }))
         avatar(mut v, desk, owner.name, owner.address, 26.0)
-        v.col("names", ui.Box { gap: 1.0 }) { mut v =>
-            let width = app.look.SIDEBAR_WIDTH - 64.0
+        let width = app.look.SIDEBAR_WIDTH - 98.0
+        v.col("names", ui.Box { w: .Fixed(width), gap: 1.0 }) { mut v =>
             line(mut v, "name", owner.name, width, font(12.0, app.look.SEMIBOLD), look.text)
             line(mut v, "address", owner.address, width, font(12.0), look.text_muted)
         }
+        let gear = Face { symbol: .Gear, label: "Settings", side: 28.0 }
+        icon_button(mut v, look, "settings", gear, look.text_muted, tune(.Toggle))
     }
-}
-
-/// Asks before signing out, because the mail on this computer goes with it.
-priv fn leaving(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
-    v.col("leaving", ui.Box { gap: 8.0, pad: spread(14.0, 12.0, 14.0, 0.0) }) { mut v =>
-        let quiet = ink(mut v, font(12.0), look.text_second)
-        v.text("why", "Sign out, and remove the mail from this computer?", quiet)
-        v.row("choice", ui.Box { gap: 8.0 }) { mut v =>
-            small_button(mut v, look, "Sign out", look.error, .SignOut)
-            small_button(mut v, look, "Cancel", look.text, .ToggleLeaving)
-        }
-    }
-}
-
-priv fn small_button(
-    mut v: ui.View<core.state.Msg>,
-    look: app.look.Palette,
-    text: str,
-    color: app.look.Ink,
-    move msg: core.state.Msg,
-) {
-    let face = font(12.0, app.look.MEDIUM)
-    let style = v.style(ui.Style {
-        font: ui.Font.aligned(12.0, app.look.MEDIUM, .Center),
-        color: .Some(color.color()),
-        radius: 6.5,
-        bg: .Some(look.sidebar.under(look.nav_active).color()),
-        hover_bg: .Some(look.sidebar.under(look.active).color()),
-    })
-    let width = v.measure_text(text, face) + 24.0
-    v.button_box(text, text, .Fixed(width), .Fixed(26.0), style, msg)
+    offers(mut v, .Account)
 }

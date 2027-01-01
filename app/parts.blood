@@ -7,7 +7,10 @@ priv struct Portrait { address: str, image: ui.ImageId }
 /// What is drawn: the state, and what only the window knows.
 pub struct Desk {
     pub state: core.state.State
-    pub look: app.look.Palette
+    /// Whether the system has dark windows now.
+    pub is_system_dark: bool = false
+    /// Follows from that and the settings. See [[Desk.settle_look]].
+    pub look: app.look.Palette = app.look.LIGHT
     /// Which time the clock on the wall has, such as `CET`.
     pub zone: str = ""
     /// Whether this window can hold a web view.
@@ -21,15 +24,23 @@ pub struct Desk {
     pub list_top: f32 = 0.0
     /// Whether it still has to move to the conversation that is selected.
     pub wants_row: bool = false
+    /// The rows that are on their way back or out.
+    pub sweeps: Vec<Sweep> = []
+    /// Whether the trackpad still has to say that letting go counts now, or no longer does.
+    pub wants_tick: bool = false
     /// Whether the hours still have to move to where the day is.
     pub wants_hours: bool = false
     /// How large the window opens.
     pub size: ui.app.Size = ui.app.Size { w: app.window.WIDTH, h: app.window.HEIGHT }
+    /// Whether the system shows menus for the other button.
+    pub has_menus: bool = false
     /// Scenarios have a window that never comes onto the screen.
     pub is_hidden: bool = false
     portraits: Vec<Portrait> = []
     /// Only a window without mail shows these.
     pub logo: Option<ui.ImageId> = .None
+    /// Whether that is the one for a dark window.
+    pub has_dark_logo: bool = false
     pub google: Option<ui.ImageId> = .None
 }
 
@@ -41,10 +52,19 @@ pub fn Desk.hang(mut desk: Desk, address: str, image: ui.ImageId) {
     desk.portraits.push(Portrait { address: address.clone(), image })
 }
 
+/// Makes the window dark or light. Returns whether that changed it.
+pub fn Desk.settle_look(mut desk: Desk) -> bool {
+    let is_dark = desk.state.settings.theme.is_dark(desk.is_system_dark)
+    if desk.look.is_dark == is_dark { return false }
+    desk.look = if is_dark { app.look.DARK } else { app.look.LIGHT }
+    true
+}
+
 /// Somebody's own picture, or else the emblem of the company that they write for.
 priv fn Desk.portrait(desk: Desk, name: str, address: str) -> Option<ui.ImageId> {
     if desk.portraits.is_empty() { return .None }
     for p in desk.portraits { if p.address == address { return .Some(p.image) } }
+    if !desk.state.settings.shows_emblems { return .None }
     let company = core.company.from_sender(name, address)?
     for p in desk.portraits { if p.address == company { return .Some(p.image) } }
     .None

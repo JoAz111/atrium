@@ -23,7 +23,7 @@ priv const FOLDER: str = "goldens/window"
 
 /// Compare the drawings and each script against their answers unless explicitly updating them.
 priv fn run_all(o: Options) -> u8 needs {
-    app.platform.Rope, hand.Hand, page.Engine, seal.Chip, stay.App,
+    app.platform.Rope, hand.Hand, menu.Panel, page.Engine, seal.Chip, stay.App,
     std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Stdio,
     std.tasks.Tasks, ui.WindowHost
 } fails { std.sys.IoError, std.Malformed, Wrong } {
@@ -71,6 +71,7 @@ pub fn main() -> u8 {
     provide {
         app.platform.Rope,
         hand.Hand,
+        menu.Panel,
         page.Engine,
         seal.Chip,
         stay.App,

@@ -1,0 +1,153 @@
+press cmd+,
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":true,"shows_emblems":true,"shows_alerts":true,"undo_s":10,"folds_labels":false,"listens":false}
+    General
+    Mail
+    Load pictures from the internet
+    Senders then learn when you open a mail, and roughly where you are.
+    Show company logos
+    They come from Google, which learns the domain of a company, never the mail.
+    Undo send
+    Off | 5 s | 10 s | 20 s
+    How long a mail waits after Send, so that you can take it back.
+    Notifications
+    New mail
+    Shows a notification when mail comes in.
+picture settings
+click 2 Load pictures from the internet
+click 1 20 s
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    General
+    Mail
+    Load pictures from the internet
+    Senders then learn when you open a mail, and roughly where you are.
+    Show company logos
+    They come from Google, which learns the domain of a company, never the mail.
+    Undo send
+    Off | 5 s | 10 s | 20 s
+    How long a mail waits after Send, so that you can take it back.
+    Notifications
+    New mail
+    Shows a notification when mail comes in.
+click Appearance
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Appearance
+    System | Light | Dark
+    Mail
+    Dark mail
+    In a dark window, mail that was made for white paper gets dark as well.
+picture settings-appearance
+click Dark
+look
+    chosen: {"theme":"Dark","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Appearance
+    System | Light | Dark
+    Mail
+    Dark mail
+    In a dark window, mail that was made for white paper gets dark as well.
+picture settings-appearance-dark
+system dark
+click System
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Appearance
+    System | Light | Dark
+    Mail
+    Dark mail
+    In a dark window, mail that was made for white paper gets dark as well.
+system light
+picture settings-appearance-system
+click Shortcuts
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Shortcuts
+    Everywhere
+    Search mail and commands | ⌘K
+    Settings | ⌘,
+    Show or hide the sidebar | ⌘S
+    Mail | ⌘1
+    Calendar | ⌘2
+    Next conversation | J
+    Previous conversation | K
+    Open | ↩
+    Back | Esc
+    Next tab of the inbox | Tab
+    Take back what was sent | ⌘Z
+    With a conversation
+    Archive | E
+    Mark read or unread | U
+    Star | S
+    Move to Trash | #
+picture settings-shortcuts
+click Account
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Account
+    Signed in
+    Demo User
+    demo@swiftmail.example · Google
+    Sign out
+    Sign out…
+    Removes your mail from this computer. At Google, everything stays.
+picture settings-account
+click Sign out…
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Account
+    Signed in
+    Demo User
+    demo@swiftmail.example · Google
+    Sign out
+    Cancel | Sign out
+    Sign out, and remove the mail from this computer?
+click Cancel
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":false,"shows_emblems":true,"shows_alerts":true,"undo_s":20,"folds_labels":false,"listens":false}
+    Account
+    Signed in
+    Demo User
+    demo@swiftmail.example · Google
+    Sign out
+    Sign out…
+    Removes your mail from this computer. At Google, everything stays.
+press escape
+look side
+
+    mail | Mail | calendar | Calendar
+    search | Search mail | ⌘K
+    Mailboxes
+    inbox_selected | Inbox | 9
+    snoozed | Snoozed
+    sent | Sent
+    star | Starred
+    archive | All Mail
+    drafts | Drafts
+    spam | Spam
+    trash | Trash
+    Labels
+    Projects | 3
+    Receipts | 25
+    User feedback | 36
+    Legal | 3
+    Team | 16
+    Wedding | 1
+    Notifications
+    Newsletters
+    Demo User
+    demo@swiftmail.ex… | gear
+click Settings
+press cmd+,
+press cmd+k
+type settings
+look
+    picked: row 1 of 1
+    search | settings | clear
+    Commands
+    gear | Open settings
+press enter
+click Appearance
+click Dark
+press escape
+picture settings-left

@@ -77,11 +77,34 @@ static bool leave(NSWindow *window) {
 @interface AtriumWebView : WKWebView
 @property(nonatomic) bool is_editor;
 @end
+// Where somebody wants a menu that is ours.
+static __weak AtriumWebView *asked;
 @implementation AtriumWebView
 - (void)keyDown:(NSEvent *)event {
     bool is_command = event.modifierFlags & NSEventModifierFlagCommand;
     if (is_command || self.is_editor) { [super keyDown:event]; return; }
     if (leave(self.window)) [NSApp postEvent:event atStart:YES];
+}
+- (void)willOpenMenu:(NSMenu *)menu withEvent:(NSEvent *)event {
+    [super willOpenMenu:menu withEvent:event];
+    // What a browser offers, and a mail has no use for.
+    NSArray<NSString *> *needless = @[
+        @"GoBack", @"GoForward", @"Reload", @"Stop", @"OpenLinkInNewWindow", @"DownloadLinkedFile",
+        @"OpenImageInNewWindow", @"DownloadImage", @"OpenMediaInNewWindow", @"DownloadMedia",
+        @"OpenFrameInNewWindow", @"InspectElement",
+    ];
+    for (NSMenuItem *item in menu.itemArray.copy) {
+        NSString *name = [item.identifier stringByReplacingOccurrencesOfString:
+            @"WKMenuItemIdentifier" withString:@""];
+        if (name && [needless containsObject:name]) [menu removeItem:item];
+    }
+    bool is_useful = false;
+    for (NSMenuItem *item in menu.itemArray) if (!item.isSeparatorItem) is_useful = true;
+    if (is_useful) return;
+    // Between the words, it is the mail that was meant, and the app knows what to do with one.
+    [menu removeAllItems];
+    asked = self;
+    wake();
 }
 @end
 
@@ -480,6 +503,16 @@ size_t atrium_page_link(uint8_t *address, size_t address_len) {
     if (next.length > address_len) return 0;
     memcpy(address, next.bytes, next.length);
     return next.length;
+}
+
+uint64_t atrium_page_asked(void) {
+    AtriumWebView *view = asked;
+    asked = nil;
+    if (!view) return 0;
+    for (NSNumber *key in pages) {
+        if (((AtriumPage *)pages[key]).view == view) return key.unsignedLongLongValue;
+    }
+    return 0;
 }
 
 void atrium_page_seen(uint64_t key, float *place, size_t place_len) {

@@ -19,7 +19,15 @@ pub enum Reach {
 
 /// What can be done from the panel.
 @derive(Copy, Eq, Show)
-pub enum Command { Go { mailbox: core.mail.Mailbox }, GoToCalendar, Compose, Archive, MarkUnread }
+pub enum Command {
+    Go { mailbox: core.mail.Mailbox }
+    GoToCalendar
+    Compose
+    /// Opens the settings.
+    Tune
+    Archive
+    MarkUnread
+}
 
 /// A row of the panel.
 @derive(Copy, Eq, Show)
@@ -77,6 +85,7 @@ pub fn Command.title(command: Command) -> str {
         .Compose => "Compose"
         .Archive => "Archive conversation"
         .MarkUnread => "Mark conversation unread"
+        .Tune => "Open settings"
     }
     assert !title.is_empty()
     // Longer ones would not fit on a row.
@@ -97,7 +106,7 @@ pub fn State.commands(s: State) -> Vec<Command> {
     let .Some(h) = s.search else { return [] }
     let all = [Command.Go { mailbox: entry.0 } for entry in core.mail.MAILBOXES]
     if s.tab is .Mail { all.push(.GoToCalendar) }
-    all.push(.Compose)
+    all.append_move([.Compose, .Tune])
     if s.tab is .Calendar { return [c for c in all if c.is_meant(h.text)] }
     if current(s) is .Some(at) {
         if s.threads[at].place is .Inbox | .Snoozed { all.push(.Archive) }
@@ -247,6 +256,7 @@ priv fn run(mut s: State, command: Command) {
         .Compose => write(mut s, .New)
         .Archive => if thread is .Some(id) { act(mut s, id, .Archive) }
         .MarkUnread => if thread is .Some(id) { act(mut s, id, .Unread) }
+        .Tune => toggle_settings(mut s)
     }
     assert s.outbox.len() <= OUTBOX_COUNT_MAX
 }

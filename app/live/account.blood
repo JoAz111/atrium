@@ -19,12 +19,14 @@ priv fn enter(mut desk: Desk, ways: Ways, grant: Grant, pass: Pass) needs { Room
     desk.planned = .None
     let owner = core.state.Owner {
         name: grant.name.clone(), address: grant.address.clone(), service: grant.service(),
+        listening: listening_of(grant),
     }
     tell(ways, .Account { owner })
     try { tell_unsent(ways, account)? } catch {
         e => complain(mut desk, ways, "The mail on this computer cannot be read: $e")
     }
     let _ = ways.nudges.send(.Start { grant: grant.clone() })
+    settle_watch(mut desk, ways)
     // Somebody may have looked at the calendar before.
     if desk.days is .Some(days) { let _ = ways.nudges.send(.Look { window: window_of(days) }) }
 }
@@ -41,6 +43,7 @@ priv fn start_engine(
 }
 
 priv fn sign_in(mut desk: Desk, ways: Ways, attempt: Try, code: str) needs { Room } {
+    if !attempt.known.is_empty() { return widen(ways, attempt, code) }
     let name = attempt.service.shown()
     let made = try { exchange(attempt, code, now_ms())? } catch {
         sync.Trouble.Refused { why } => return leave(mut desk, ways, attempt.client, why)
@@ -60,13 +63,16 @@ priv fn sign_in(mut desk: Desk, ways: Ways, attempt: Try, code: str) needs { Roo
 
 /// Stops, and leaves the mail where it is. What was decided meanwhile goes out after the next
 /// sign-in with the same address.
-priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs { app.platform.Rope } {
+priv fn leave(mut desk: Desk, ways: Ways, client: str, why: str) needs {
+    app.platform.Rope, app.platform.Tether
+} {
     ways.book.with { mut b =>
         b.grant = .None
         b.pass = Pass {}
         b.is_newer = false
     }
     let _ = ways.nudges.send(.Stop)
+    settle_watch(mut desk, ways)
     desk.engine = .None
     desk.waiting = []
     desk.viewed = .None

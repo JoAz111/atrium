@@ -1,0 +1,41 @@
+press cmd+k
+type new shape
+click The new shape of product work
+mails
+    1228 tall, seen at 245, 195, 431 by 224
+picture meanwhile-light
+system dark
+mails
+    1228 tall, seen at 245, 195, 431 by 224
+picture meanwhile-dark
+press cmd+,
+click Appearance
+click Dark mail
+press escape
+mails
+    1228 tall, seen at 245, 195, 431 by 224
+picture meanwhile-paper
+press r
+mail type Thanks!
+system light
+mail type  See you.
+look
+    selected: The new shape of product work
+    left | Inbox | star | archive | unread | trash | reply
+    reply | to Studio Newsletter | down | down
+    more | Show quoted message
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
+    written: Thanks! See you.
+    marks: 
+picture meanwhile-writing
+system dark
+mail type  Soon.
+look
+    selected: The new shape of product work
+    left | Inbox | star | archive | unread | trash | reply
+    reply | to Studio Newsletter | down | down
+    more | Show quoted message
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
+    written: Thanks! See you. Soon.
+    marks: 
+picture meanwhile-writing-dark

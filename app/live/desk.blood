@@ -14,7 +14,8 @@ pub enum Order {
     Do { thread: u64, deed: core.replay.Deed, number: u64 }
     /// The service led back here.
     SignIn { attempt: Try, code: str }
-    SignInFailed { client: str, why: str }
+    /// `known` is who stays signed in all the same, or empty.
+    SignInFailed { client: str, known: str, why: str }
     SignOut
     Write(Paper)
     Fetch { file: u64, keeps: bool }
@@ -27,6 +28,8 @@ pub enum Order {
     Event { event: u64 }
     /// Somebody writes or changes an event.
     Book(Deed)
+    /// Somebody chose something else in the settings.
+    Keep { settings: core.state.Settings }
     Heard(Vec<sync.Notice>)
     /// The database failed.
     Broken { why: str }
@@ -80,6 +83,9 @@ priv struct Desk {
     planned: Option<core.state.Known> = .None
     /// Whose emblems were asked for.
     companies: Vec<str> = []
+    settings: core.state.Settings = core.state.Settings {}
+    /// Whose inbox [[keep_watch]] listens to, or empty.
+    watched: str = ""
 }
 
 /// The ways between the desk and the others.
@@ -87,6 +93,7 @@ pub struct Ways {
     pub orders: std.sync.Channel<Order>
     pub nudges: std.sync.Channel<Nudge>
     pub companies: std.sync.Channel<Vec<str>>
+    pub vigils: std.sync.Channel<Vigil>
     pub box: std.sync.Channel<app.Parcel>
     pub bell: Bell
     pub book: Mutex<Book>
@@ -98,6 +105,7 @@ pub fn Ways.open(move folders: Folders) -> Ways {
         orders: std.sync.Channel.new<Order>(ORDERS_COUNT_MAX),
         nudges: std.sync.Channel.new<Nudge>(NUDGES_COUNT_MAX),
         companies: std.sync.Channel.new<Vec<str>>(COMPANIES_LISTS_COUNT_MAX),
+        vigils: std.sync.Channel.new<Vigil>(VIGILS_COUNT_MAX),
         box: std.sync.Channel.new<app.Parcel>(PARCELS_COUNT_MAX),
         bell: Bell.new(),
         book: Mutex.new(Book {}),
@@ -118,10 +126,11 @@ pub fn Ways.shut_pump(ways: Ways) { ways.nudges.close() }
 
 /// Call it once the threads are gone.
 pub fn Ways.close(move ways: Ways) {
-    let Ways { orders, nudges, companies, box, bell, book, .. } = move ways
+    let Ways { orders, nudges, companies, vigils, box, bell, book, .. } = move ways
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move nudges)
     std.sync.Channel.release(move companies)
+    std.sync.Channel.release(move vigils)
     std.sync.Channel.release(move box)
     bell.close()
     let _ = Mutex.into_inner(move book)
@@ -131,6 +140,7 @@ pub fn Ways.close(move ways: Ways) {
 pub bundle Room = {
     app.platform.Files,
     app.platform.Rope,
+    app.platform.Tether,
     app.platform.Vault,
     app.platform.Zone,
     wire.Keys,
@@ -149,7 +159,7 @@ priv fn tell(ways: Ways, move news: core.state.News) needs { app.platform.Rope }
 /// Runs until its channel is closed. `client` is used when nobody signed in before. `note` is what
 /// somebody should know about the start.
 pub fn attend(ways: Ways, client: str, note: str) needs { Room } {
-    let desk = Desk {}
+    let desk = Desk { settings: settings() }
     tidy_files(ways)
     // What was open when the app ended is not needed any more.
     defer { let _ = forget_all(ways.folders.opened) }
@@ -216,7 +226,9 @@ priv fn obey(
             if is_new { let _ = ways.nudges.send(.Hurry) }
         }
         .SignIn { attempt, code } => sign_in(mut desk, ways, attempt, code)
-        .SignInFailed { client, why } => leave(mut desk, ways, client, why)
+        .SignInFailed { client, known, why } => if known.is_empty() {
+            leave(mut desk, ways, client, why)
+        } else { tell(ways, .NotListening { why: "$why." }) }
         .SignOut => sign_out(mut desk, ways)?
         .Write(paper) => write(mut desk, ways, paper)?
         .Fetch { file, keeps } => want_file(mut desk, ways, file, keeps)?
@@ -227,6 +239,7 @@ priv fn obey(
         .ShowSource { source, is_shown } => show_source(mut desk, ways, source, is_shown)?
         .Event { event } => show_event(ways, event)?
         .Book(deed) => book(mut desk, ways, deed)?
+        .Keep { settings } => keep_settings(mut desk, ways, settings)?
         .Heard(notices) => for notice in notices { hear(mut desk, ways, notice)? }
         .Broken { why } => complain(mut desk, ways, "The mail cannot be stored: $why")
     }

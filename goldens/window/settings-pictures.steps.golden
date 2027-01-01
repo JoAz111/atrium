@@ -1,0 +1,41 @@
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+press cmd+,
+click Load pictures from the internet
+press escape
+newsletter Our spring sale
+front
+wait Our spring sale
+rest
+click Our spring sale
+wait Load pictures
+heard 0
+    1 in the web engine, and its sender heard: nothing
+look
+    selected: Our spring sale
+    left | Inbox | star | archive | unread | trash | reply
+    Our spring sale
+    image | Pictures from the internet were not loaded. | Load pictures
+    Shop | news@shop.example
+    publication | 20 Dec at 12:00
+    to Ada Example
+    reply | Reply | reply_all | Reply All | forward | Forward
+picture pictures-held
+click Load pictures
+heard 5
+    1 in the web engine, and its sender heard: /cell /large /open.gif?who=ada /sheet /table
+look
+    selected: Our spring sale
+    left | Inbox | star | archive | unread | trash | reply
+    Our spring sale
+    Shop | news@shop.example
+    publication | 20 Dec at 12:00
+    to Ada Example
+    reply | Reply | reply_all | Reply All | forward | Forward
+press escape
+click Our spring sale
+wait Load pictures

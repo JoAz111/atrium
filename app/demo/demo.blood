@@ -102,15 +102,18 @@ priv fn answer(effect: core.state.Effect, mut m: Memory) -> Vec<core.state.News>
             .Some(s) => [.Thread { visit, messages: conversation(thread, s) }]
             .None => [.ThreadFailed { visit }]
         }
+        // They last as long as the window.
+        .Keep { .. } => []
         // An invented mail leads nowhere, and nobody has to sign in for it.
         .Copy { .. } => []
-        .OpenAddress { .. } | .Scroll { .. } | .Do { .. } | .SignIn { .. } | .SignOut => []
+        .OpenAddress { .. } | .Scroll { .. } | .Do { .. } | .SignIn { .. } | .SignOut
+            | .AskToListen => []
         .StartDraft { kind, thread } => {
             let fresh = started(kind, thread)
             if fresh.id != m.last.id { m.last = fresh }
             [.Draft { draft: m.last.clone() }]
         }
-        .SaveDraft { draft } | .SendDraft { draft } => {
+        .SaveDraft { draft } | .SendDraft { draft, .. } => {
             m.last = draft.clone()
             []
         }
@@ -138,7 +141,8 @@ priv fn answer(effect: core.state.Effect, mut m: Memory) -> Vec<core.state.News>
         .LoadPlan { .. } | .LoadEvent { .. } | .SaveEvent { .. } | .DeleteEvent { .. }
         | .MoveEvent { .. } | .AnswerEvent { .. } | .ShowSource { .. } => m.answer_plan(effect)
         .FocusForm => []
-        .FocusSearch | .FocusPlanSearch | .Focus { .. } | .Format { .. } | .MakeLink { .. } => []
+        .Fill | .FocusSearch | .FocusPlanSearch | .Focus { .. } | .Format { .. }
+            | .MakeLink { .. } => []
     }
 }
 

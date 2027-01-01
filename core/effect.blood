@@ -1,0 +1,86 @@
+/// What the state asks of everything outside it.
+namespace core.state
+
+/// What the outside is asked to do.
+@derive(Eq, Show)
+pub enum Effect {
+    /// The newest conversations of a list, and all labels.
+    /// `is_first` when nothing is known yet.
+    LoadMail {
+        source: Source
+        filter: core.mail.Filter
+        count_max: u64
+        deed_number: u64
+        is_first: bool
+    }
+    /// What was decided. Each has a number, one more than the last.
+    Do { thread: u64, deed: core.replay.Deed, number: u64 }
+    /// `listens` when new mail should come at once, for which Google has to allow more.
+    SignIn { client: str, listens: bool }
+    /// Asks for that from somebody who is signed in. Brings [[News.Listening]] or
+    /// [[News.NotListening]].
+    AskToListen
+    SignOut
+    /// `is_here` when the window has it already.
+    LoadThread { thread: u64, visit: u64, is_here: bool }
+    /// Brings [[News.Ready]], as somebody may open this one next.
+    Prepare { thread: u64 }
+    Scroll { is_down: bool }
+    /// Makes the window as large as the screen allows, or as it was before.
+    Fill
+    /// In the browser.
+    OpenAddress { address: str }
+    /// Brings [[News.Copied]].
+    Copy { text: str }
+    /// Brings [[News.Draft]]: the one that was left last, or a new one.
+    StartDraft { kind: core.draft.Kind, thread: Option<u64> }
+    SaveDraft { draft: core.draft.Draft }
+    DropDraft { draft: u64 }
+    /// It goes out after `undo_s` seconds.
+    SendDraft { draft: core.draft.Draft, undo_s: u64 }
+    /// Takes a mail back to go on writing it.
+    Unsend { draft: u64 }
+    /// People whose name or address has `text` in it.
+    Suggest { text: str }
+    /// Asks which files to add.
+    Attach { draft: u64 }
+    DropFile { draft: u64, file: u64 }
+    /// Brings [[News.File]], with a copy among the downloads when it `keeps` it.
+    Fetch { file: u64, keeps: bool }
+    /// Shows a file above the window, or where it is in its folder.
+    Preview { path: str }
+    Reveal { path: str }
+    /// Brings [[News.Found]] with what is on this computer. An empty text ends the search.
+    Search { text: str }
+    /// Brings it once more with what the server found, and each time after that with more.
+    SearchServer { text: str }
+    Alert(Alert)
+    /// The number on the icon of the app, or none when it is 0.
+    Badge { count: u64 }
+    /// Asks the server at once what is new.
+    Refresh
+    /// Brings [[News.Plan]] with what is between two midnights.
+    LoadPlan { from: core.day.Minute, to: core.day.Minute }
+    ShowSource { source: u64, is_shown: bool }
+    /// Brings [[News.Event]].
+    LoadEvent { event: u64 }
+    /// Changes the event of the form, or makes a new one.
+    SaveEvent { form: Form, reach: core.calendar.Reach }
+    DeleteEvent { event: u64, reach: core.calendar.Reach }
+    AnswerEvent { event: u64, reply: core.calendar.Reply, reach: core.calendar.Reach }
+    MoveEvent {
+        event: u64
+        start: core.day.Minute
+        end: core.day.Minute
+        reach: core.calendar.Reach
+    }
+    /// Remembers what somebody chose.
+    Keep { settings: Settings }
+    /// These are for the window itself.
+    FocusForm
+    FocusSearch
+    FocusPlanSearch
+    Focus { draft: u64, field: Field }
+    Format { draft: u64, mark: Mark }
+    MakeLink { draft: u64, address: str }
+}

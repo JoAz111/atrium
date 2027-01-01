@@ -1,0 +1,142 @@
+/// What somebody chose for this computer, whoever is signed in, and the page where they do that.
+namespace core.state
+
+/// How long a mail can be taken back. With 0, it goes out at once.
+pub const UNDO_CHOICES_S: [u64; 4] = [0, 5, 10, 20]
+
+@derive(Copy, Eq, Show, std.Json) pub enum Theme { System, Light, Dark }
+
+/// What is here at first is what SwiftMail does.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Settings {
+    pub theme: Theme = .System
+    /// Whether a dark window makes mail dark that was made for white paper.
+    pub darkens_mail: bool = true
+    /// Whether mail may fetch pictures from the internet as soon as somebody opens it.
+    pub loads_pictures: bool = true
+    /// Whether to ask for the icons of companies.
+    pub shows_emblems: bool = true
+    pub shows_alerts: bool = true
+    /// One of [[UNDO_CHOICES_S]].
+    pub undo_s: u64 = 10
+    /// Whether the labels in the sidebar are folded away.
+    pub folds_labels: bool = false
+    /// Whether new mail comes at once, if the service allows that.
+    pub listens: bool = false
+}
+
+/// A part of the page.
+@derive(Copy, Eq, Show) pub enum Part { General, Appearance, Account, Shortcuts }
+
+/// What is done on the page, and what else is remembered like it.
+@derive(Copy, Eq, Show)
+pub enum Tune {
+    /// Opens the page, or closes it.
+    Toggle
+    /// Opens it there, or goes there.
+    Show { part: Part }
+    Dress { theme: Theme }
+    DarkenMail
+    LoadPictures
+    ShowEmblems
+    ShowAlerts
+    Listen
+    WaitFor { undo_s: u64 }
+    /// In the sidebar.
+    FoldLabels
+}
+
+pub fn Theme.is_dark(theme: Theme, is_system_dark: bool) -> bool {
+    match theme { .System => is_system_dark, .Light => false, .Dark => true }
+}
+
+pub fn Settings.written(settings: Settings) -> str {
+    assert is_undo_choice(settings.undo_s)
+    let text = std.json.encode(settings)
+    assert !text.is_empty()
+    text
+}
+
+/// The other way around than [[Settings.written]]. What cannot be read is as it was at first.
+pub fn settings_from(text: str) -> Settings {
+    let settings = (try std.json.decode<Settings>(text)).ok() ?? Settings {}
+    if !is_undo_choice(settings.undo_s) { settings.undo_s = Settings {}.undo_s }
+    assert is_undo_choice(settings.undo_s)
+    assert settings.written().len() > 2
+    settings
+}
+
+pub fn is_undo_choice(undo_s: u64) -> bool { UNDO_CHOICES_S.any({ s => s == undo_s }) }
+
+priv fn tune(mut s: State, tune: Tune) {
+    let after = s.settings
+    match tune {
+        .Toggle => return toggle_settings(mut s)
+        .Show { part } => return show_part(mut s, part)
+        .Dress { theme } => after.theme = theme
+        .DarkenMail => after.darkens_mail = !after.darkens_mail
+        .LoadPictures => after.loads_pictures = !after.loads_pictures
+        .ShowEmblems => after.shows_emblems = !after.shows_emblems
+        .Listen => match s.owner.listening {
+            .Never => return
+            .Askable => return ask_to_listen(mut s)
+            .Allowed => after.listens = !after.listens
+        }
+        .ShowAlerts => after.shows_alerts = !after.shows_alerts
+        .WaitFor { undo_s } => after.undo_s = undo_s
+        .FoldLabels => after.folds_labels = !after.folds_labels
+    }
+    assert is_undo_choice(after.undo_s)
+    if after == s.settings { return }
+    s.settings = after
+    look_for_pictures(mut s)
+    send(mut s, .Keep { settings: after })
+    assert s.settings == after
+}
+
+priv fn toggle_settings(mut s: State) {
+    let was_open = s.part.is_some()
+    if was_open { close_settings(mut s) } else { show_part(mut s, .General) }
+    if was_open { assert s.part.is_none() }
+    assert !s.is_leaving
+}
+
+priv fn show_part(mut s: State, part: Part) {
+    // The panel for a new mail stands above everything, so it comes first.
+    let is_writing = if s.writing is .Some(w) { w.is_panel } else { false }
+    if is_writing || s.is_opening || !(s.access is .SignedIn) { return }
+    if s.search.is_some() { close_search(mut s) }
+    s.part = .Some(part)
+    s.is_leaving = false
+    assert s.part == .Some(part)
+    assert s.search.is_none()
+}
+
+priv fn close_settings(mut s: State) {
+    s.part = .None
+    s.is_leaving = false
+    assert s.part.is_none()
+    assert !s.is_leaving
+}
+
+/// Whether the conversation that is open has pictures that nobody allowed to load.
+priv fn look_for_pictures(mut s: State) {
+    let .Some(r) = s.reading else { return }
+    let is_held = !s.settings.loads_pictures && !r.shows_pictures
+    let lacks_pictures = is_held && r.messages.any({ m =>
+        if m.design is .Some(html) { reader.has_far_picture(html) } else { false }
+    })
+    if r.lacks_pictures == lacks_pictures { return }
+    s.reading = .Some(Reading { lacks_pictures, ..r.clone() })
+    assert s.reading.is_some()
+    assert !lacks_pictures || !s.settings.loads_pictures
+}
+
+/// Loads them for this once.
+priv fn show_pictures(mut s: State) {
+    let .Some(r) = s.reading else { return }
+    s.reading = .Some(Reading { shows_pictures: true, lacks_pictures: false, ..r.clone() })
+    look_for_pictures(mut s)
+    assert s.reading.is_some()
+    if s.reading is .Some(after) { assert !after.lacks_pictures }
+}

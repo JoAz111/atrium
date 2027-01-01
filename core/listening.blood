@@ -1,0 +1,34 @@
+/// Hearing of new mail the moment it comes, which Google only offers together with more rights.
+namespace core.state
+
+@derive(Copy, Eq, Show)
+pub enum Listening {
+    /// The service or this system cannot do it.
+    Never
+    /// Google was not asked yet.
+    Askable
+    Allowed
+}
+
+/// Whether new mail comes at once now.
+pub fn State.is_listening(s: State) -> bool {
+    s.owner.listening is .Allowed && s.settings.listens
+}
+
+priv fn ask_to_listen(mut s: State) {
+    assert s.owner.listening is .Askable
+    s.listening_note = ""
+    send(mut s, .AskToListen)
+    // Nothing is on before Google said so.
+    assert !s.is_listening()
+}
+
+priv fn start_listening(mut s: State) {
+    assert !(s.owner.listening is .Never) || !(s.access is .SignedIn)
+    if !(s.access is .SignedIn) { return }
+    s.owner.listening = .Allowed
+    s.listening_note = ""
+    s.settings.listens = true
+    send(mut s, .Keep { settings: s.settings })
+    assert s.is_listening()
+}

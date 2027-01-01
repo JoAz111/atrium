@@ -9,6 +9,9 @@ pub struct Page {
     pub height: u32 = 0
     /// How long its HTML is, which changes when its pictures arrive.
     pub size: u64 = 0
+    pub is_dark: bool = false
+    /// Whether it may fetch pictures from the internet.
+    pub has_pictures: bool = false
 }
 
 /// A conversation has no more messages, and a few mails wait to be opened.
@@ -88,14 +91,38 @@ priv fn open_or_keep(
     known: Option<app.view.Page>,
     is_held: bool,
 ) -> Option<app.view.Page> needs { page.Engine } {
-    let size = design_size(desk.state, key)
-    let is_old = if known is .Some(old) { old.size != size } else { false }
-    if is_old { page.Engine.close(key.to_u64()) }
-    if (known.is_none() || is_old) && !open_view(desk, host, key, is_held) { return .None }
+    let fresh = wanted_page(desk, key)
     let height_before: u32 = if known is .Some(old) { old.height } else { 0 }
+    // What is being written stays, with its cursor. One that is not there yet gets its colors
+    // later.
+    if known is .Some(old) && app.view.is_editor(key) && old.is_dark != fresh.is_dark {
+        if height_before == 0 { fresh.is_dark = old.is_dark } else { paint_editor(desk, key) }
+        let height = std.num.max(page.Engine.height(key.to_u64()), height_before)
+        return .Some(app.view.Page { height, ..fresh })
+    }
+    let is_old = if known is .Some(old) {
+        old != app.view.Page { height: old.height, ..fresh }
+    } else { false }
+    if is_old { page.Engine.close(key.to_u64()) }
+    if (known.is_none() || is_old) && !open_view(desk, host, fresh, is_held) { return .None }
     // Until it was measured again, it is as tall as it was.
     let measured = page.Engine.height(key.to_u64())
-    .Some(app.view.Page { key, height: if measured == 0 { height_before } else { measured }, size })
+    .Some(app.view.Page { height: if measured == 0 { height_before } else { measured }, ..fresh })
+}
+
+/// What a page has to be like now. Its height is left out.
+priv fn wanted_page(desk: app.view.Desk, key: u32) -> app.view.Page {
+    let chosen = desk.state.settings
+    if app.view.is_editor(key) { return app.view.Page { key, is_dark: desk.look.is_dark } }
+    let is_allowed = if desk.state.reading is .Some(r) && r.shows_pictures {
+        r.messages.any({ m => app.view.page_key(m.id) == key })
+    } else { false }
+    app.view.Page {
+        key,
+        size: design_size(desk.state, key),
+        is_dark: desk.look.is_dark && chosen.darkens_mail,
+        has_pictures: chosen.loads_pictures || is_allowed,
+    }
 }
 
 /// Lays out what may be opened next, one mail in each turn, and only once what is open has its
@@ -190,29 +217,27 @@ pub fn places_of(
 priv fn open_view(
     desk: app.view.Desk,
     host: u64,
-    key: u32,
+    wanted: app.view.Page,
     is_held: bool,
 ) -> bool needs { page.Engine } {
-    if app.view.is_editor(key) { return open_editor(desk, host, key) }
-    open_page(desk, host, key, is_held)
+    if app.view.is_editor(wanted.key) { return open_editor(desk, host, wanted.key) }
+    open_page(desk, host, wanted, is_held)
 }
 
-/// Returns whether the mail that `key` names is still open, and now in the window.
+/// Returns whether the mail of this page is still open, and now in the window.
 priv fn open_page(
     desk: app.view.Desk,
     host: u64,
-    key: u32,
+    wanted: app.view.Page,
     is_held: bool,
 ) -> bool needs { page.Engine } {
-    let .Some(html) = design_of(desk.state, key) else { return false }
-    // Remote pictures load by default, as in SwiftMail.
-    let is_dark = desk.look.is_dark
+    let .Some(html) = design_of(desk.state, wanted.key) else { return false }
     // The ground is white even in a dark window until the script has made the mail dark. One that
     // it cannot make dark then stays as light as its sender made it.
-    let mail = std.bytes.of_str(page.document(html, "#ffffff", true))
-    let ours = std.bytes.of_str(page.script(is_dark))
-    let dark: u32 = if is_dark { 1 } else { 0 }
-    page.Engine.open(host, key.to_u64(), mail, ours, dark, if is_held { 1 } else { 0 }) == 1
+    let mail = std.bytes.of_str(page.document(html, "#ffffff", wanted.has_pictures))
+    let ours = std.bytes.of_str(page.script(wanted.is_dark))
+    let dark: u32 = if wanted.is_dark { 1 } else { 0 }
+    page.Engine.open(host, wanted.key.to_u64(), mail, ours, dark, if is_held { 1 } else { 0 }) == 1
 }
 
 priv fn follow_links(

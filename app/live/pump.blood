@@ -19,6 +19,8 @@ pub enum Nudge {
     Hurry
     /// Somebody wants to see what is new.
     Refresh
+    /// The server said that there is something.
+    Ring
 }
 
 /// What comes after serving one account.
@@ -80,6 +82,7 @@ priv fn serve(
                 .Ok(.Look { window }) => engine.look_at(.Some(window))
                 .Ok(.Hurry) => {}
                 .Ok(.Refresh) => engine.hurry()
+                .Ok(.Ring) => engine.ring()
                 .Err(.Timeout) => break
                 .Err(.Closed) => {
                     // A mail that still could be taken back goes out now, as nobody can any more.

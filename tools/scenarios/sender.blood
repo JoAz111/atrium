@@ -13,6 +13,8 @@ background="HOST/table"><tr><td style="padding:24px;background-image:url(HOST/ce
 
 /// Nothing more comes after this long.
 priv const QUIET_MS: u64 = 700
+/// One that connects without asking for anything.
+priv const BARE: str = "a connection"
 priv const REQUEST_BYTES_MAX: u64 = 8_192
 priv const ANSWER: str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 
@@ -40,7 +42,7 @@ priv fn newsletter(
 /// Says what the sender was asked for, once at least `count` came and then nothing more. Also says
 /// how many mails the web engine has, since nothing is asked for one that it does not have.
 priv fn heard(mut stage: Stage, sender: std.os.Fd, count: u64) -> str needs {
-    app.Outside, page.Engine, std.sys.Clock, std.sys.Net, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, std.sys.Clock, std.sys.Net, ui.WindowHost
 } {
     let asked: Vec<str> = []
     let since_ns = std.sys.Clock.now()
@@ -51,6 +53,8 @@ priv fn heard(mut stage: Stage, sender: std.os.Fd, count: u64) -> str needs {
         }
         asked.len() >= count && std.sys.Clock.now() - since_ns > QUIET_MS * 1_000_000
     })
+    // A web engine that asks for something may open one connection more, just in case.
+    if asked.len() > 1 { asked = [a.clone() for a in asked if a != BARE] }
     asked.sort()
     let what = if asked.is_empty() { "nothing" } else { std.text.join(asked, " ") }
     "    ${stage.desk.pages.len()} in the web engine, and its sender heard: $what\n"
@@ -67,6 +71,6 @@ priv fn take_request(sender: std.os.Fd) -> Option<str> needs { std.sys.Net } {
         std.sys.Net.send(line, std.bytes.of_str(ANSWER))?
     }).is_ok()
     let words = std.bytes.Bytes.into_str_lossy(move bytes).split(" ")
-    if !is_read || words.len() < 2 { return .Some("a connection") }
+    if !is_read || words.len() < 2 { return .Some(BARE.clone()) }
     .Some(words[1].clone())
 }

@@ -7,16 +7,16 @@ pub enum Paper {
     Start { kind: core.draft.Kind, thread: Option<u64> }
     Save { draft: core.draft.Draft }
     Drop { draft: u64 }
-    Send { draft: core.draft.Draft }
+    Send { draft: core.draft.Draft, undo_s: u64 }
     Unsend { draft: u64 }
     Suggest { text: str }
     Add { draft: u64, paths: Vec<str> }
     DropFile { draft: u64, file: u64 }
 }
 
-/// How long a mail waits after it was sent. The window offers to take it back for a little less,
-/// so that nobody is offered what cannot be done any more.
-priv const UNDO_MS: u64 = 10_500
+/// A mail waits this much longer than the window offers to take it back, so that nobody is offered
+/// what cannot be done any more.
+priv const UNDO_MORE_MS: u64 = 500
 
 priv fn write(mut desk: Desk, ways: Ways, move paper: Paper) needs { Room } fails { sql.Error } {
     let .Some(engine) = desk.engine else { return }
@@ -28,7 +28,7 @@ priv fn write(mut desk: Desk, ways: Ways, move paper: Paper) needs { Room } fail
             sync.store.drop_draft(draft)?
             tell_unsent(ways, account)?
         }
-        .Send { draft } => send_draft(mut desk, ways, draft)?
+        .Send { draft, undo_s } => send_draft(mut desk, ways, draft, undo_s)?
         .Unsend { draft } => {
             if !sync.store.unsend(draft)? {
                 return complain(mut desk, ways, "That mail has already gone out")
@@ -156,8 +156,11 @@ priv fn send_draft(
     mut desk: Desk,
     ways: Ways,
     draft: core.draft.Draft,
+    undo_s: u64,
 ) needs { Room } fails { sql.Error } {
     assert draft.id > 0
+    assert core.state.is_undo_choice(undo_s)
+    let wait_ms = if undo_s == 0 { 0 } else { undo_s * 1_000 + UNDO_MORE_MS }
     let _ = sync.store.save_draft(draft)?
     // The window may not have heard yet that a file was lost.
     let .Some(kept) = sync.store.draft(draft.id)? else { return }
@@ -167,7 +170,7 @@ priv fn send_draft(
         let at = owner.address.find("@") ?? 0
         let name = "${std.enc.hex_str(luck)}${owner.address[at..owner.address.len()]}"
         assert name.contains("@")
-        sync.store.send_draft(draft.id, owner, name, now_ms() + UNDO_MS)?
+        sync.store.send_draft(draft.id, owner, name, now_ms() + wait_ms)?
     } else { false }
     if !is_queued { return complain(mut desk, ways, "The mail could not be sent. It is kept.") }
     let _ = ways.nudges.send(.Hurry)

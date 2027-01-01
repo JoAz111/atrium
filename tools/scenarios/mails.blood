@@ -9,7 +9,9 @@ priv const FOLLOWS_WAITS_COUNT_MAX: u64 = 1_000
 /// Once it has said so, the window needs a few turns to make room.
 priv const CALM_COUNT: u64 = 20
 
-priv fn wait_for_mails(mut stage: Stage) needs { app.Outside, page.Engine, ui.WindowHost } {
+priv fn wait_for_mails(mut stage: Stage) needs {
+    app.Outside, menu.Panel, page.Engine, ui.WindowHost
+} {
     if !stage.desk.has_pages { return }
     let calm_count: u64 = 0
     for _ in 0..WAITS_COUNT_MAX {
@@ -21,7 +23,7 @@ priv fn wait_for_mails(mut stage: Stage) needs { app.Outside, page.Engine, ui.Wi
 }
 
 /// Where each designed mail is, in whole points.
-priv fn mails(stage: Stage) -> str needs { page.Engine } {
+priv fn mails(stage: Stage) -> str needs { menu.Panel, page.Engine } {
     let out = ""
     if stage.desk.pages.is_empty() { return "    no designed mail\n" }
     for p in stage.desk.pages {
@@ -47,7 +49,7 @@ priv const COPIED_BYTES_MAX: u64 = 4_096
 /// Uses the first designed mail as a hand does, and says what came of it. Places are points into
 /// the part of the mail that can be seen.
 priv fn touch(mut stage: Stage, step: str) -> str needs {
-    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, ui.WindowHost
 } fails { Wrong } {
     if stage.desk.pages.is_empty() { fail Wrong { why: "$step: there is no designed mail" } }
     let seen = Vec.filled<f32>(4, 0.0)
@@ -84,6 +86,13 @@ priv fn touch(mut stage: Stage, step: str) -> str needs {
         for kind in [MOVE, PRESS, LET_GO] { move_hand(mut stage, kind, x, y)? }
         return follow(mut stage)
     }
+    if words[1] == "ask" && at.len() == 2 {
+        move_hand(mut stage, PRESS_OTHER, seen[0] + at[0], seen[1] + at[1])?
+        settle(mut stage)
+        let menu = shown_menu()
+        let opened = move std.mem.take(mut stage.opened)
+        return if opened is .Some(address) { "$menu    opens $address\n" } else { menu }
+    }
     if words[1] == "drag" && at.len() == 4 {
         drag(mut stage, [seen[0] + at[0], seen[1] + at[1], seen[0] + at[2], seen[1] + at[3]])?
         return ""
@@ -97,9 +106,9 @@ priv fn touch(mut stage: Stage, step: str) -> str needs {
 }
 
 priv fn move_hand(mut stage: Stage, kind: u32, x: f32, y: f32) needs {
-    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, ui.WindowHost
 } fails { Wrong } {
-    assert kind <= LET_GO
+    assert kind <= PRESS_OTHER
     hand.Hand.mouse(kind, x, y)
     turn(mut stage)
     wait_for_engine(mut stage)?
@@ -107,7 +116,7 @@ priv fn move_hand(mut stage: Stage, kind: u32, x: f32, y: f32) needs {
 
 /// The web engine works beside us, so what it was told may not have happened yet.
 priv fn wait_for_engine(mut stage: Stage) needs {
-    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, ui.WindowHost
 } fails { Wrong } {
     hand.Hand.ask()
     for _ in 0..WAITS_COUNT_MAX {
@@ -119,7 +128,7 @@ priv fn wait_for_engine(mut stage: Stage) needs {
 
 /// `line` is where it starts, and then where it ends.
 priv fn drag(mut stage: Stage, line: Vec<f32>) needs {
-    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, ui.WindowHost
 } fails { Wrong } {
     assert line.len() == 4
     move_hand(mut stage, MOVE, line[0], line[1])?
@@ -134,7 +143,7 @@ priv fn drag(mut stage: Stage, line: Vec<f32>) needs {
 
 /// Two fingers on a trackpad, which let go without a swing.
 priv fn wheel(mut stage: Stage, x: f32, y: f32, distance: u64, is_down: bool) needs {
-    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, ui.WindowHost
 } {
     let steps_count = distance / WHEEL_STEP
     assert steps_count > 0
@@ -147,7 +156,7 @@ priv fn wheel(mut stage: Stage, x: f32, y: f32, distance: u64, is_down: bool) ne
 }
 
 priv fn copy(mut stage: Stage) -> str needs {
-    app.Outside, page.Engine, hand.Hand, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, hand.Hand, ui.WindowHost
 } {
     hand.Hand.key("c".byte(0).to_u32(), 1)
     let bytes = Vec.filled<u8>(COPIED_BYTES_MAX, 0)
@@ -161,7 +170,9 @@ priv fn copy(mut stage: Stage) -> str needs {
 }
 
 /// Says which address the last click opened.
-priv fn follow(mut stage: Stage) -> str needs { app.Outside, page.Engine, ui.WindowHost } {
+priv fn follow(mut stage: Stage) -> str needs {
+    app.Outside, menu.Panel, page.Engine, ui.WindowHost
+} {
     for _ in 0..FOLLOWS_WAITS_COUNT_MAX {
         let opened = move std.mem.take(mut stage.opened)
         if opened is .Some(address) { return "    opens $address\n" }

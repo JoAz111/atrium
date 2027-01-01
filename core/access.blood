@@ -59,7 +59,7 @@ priv fn sign_in(mut s: State) {
     s.status = ""
     s.access = .SigningIn
     assert !s.client.is_empty()
-    send(mut s, .SignIn { client: s.client.clone() })
+    send(mut s, .SignIn { client: s.client.clone(), listens: s.settings.listens })
     assert s.access is .SigningIn
 }
 
@@ -87,7 +87,8 @@ priv fn sign_out(mut s: State, client: str, why: str) {
     }
     s.status = why.clone()
     s.owner = Owner {}
-    s.is_leaving = false
+    s.listening_note = ""
+    close_settings(mut s)
     s.writing = .None
     s.undoable = .None
     s.fetching = .None

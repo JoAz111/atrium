@@ -6,8 +6,11 @@ priv bundle Computer = {
     app.platform.Rope,
     preview.Panel,
     seal.Chip,
+    shade.System,
     stay.App,
+    tether.Line,
     consent.Browser,
+    menu.Panel,
     page.Engine,
     std.sys.Clock,
     std.sys.Env,
@@ -89,11 +92,14 @@ priv fn beside(
     attempt: Mutex<Option<app.live.Try>>,
 ) -> u8 needs { Computer, sql.Db } {
     let client = std.sys.Env.var_non_empty("ATRIUM_CLIENT_ID") ?? ""
+    // Read here too, so that the window never shows up in the wrong colors.
+    let settings = app.live.settings()
     provide {
         app.platform.Asking.System,
         app.platform.Clipboard.System,
         app.platform.Emblems.Curl(folder.clone()),
         app.platform.Files.System,
+        app.platform.Tether.System,
         app.platform.Vault.System,
         app.platform.Zone.System,
         wire.Web.Curl(folder.clone()),
@@ -103,11 +109,14 @@ priv fn beside(
             let desk = fork { app.live.attend(ways, client, note) }
             let pump = fork { app.live.pump(ways.nudges, ways.orders) }
             let emblems = fork { app.live.collect_emblems(ways) }
-            let code = provide { app.Outside.Live(ways, attempt) } { show(o) }
+            let watch = fork { app.live.keep_watch(ways) }
+            let code = provide { app.Outside.Live(ways, attempt) } { show(o, settings) }
             // Closed first, so that nobody waits for a window that is gone.
             ways.shut_desk()
             desk.join_ok()
             emblems.join_ok()
+            ways.shut_watch()
+            watch.join_ok()
             ways.shut_pump()
             pump.join_ok()
             code

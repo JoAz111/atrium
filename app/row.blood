@@ -1,7 +1,7 @@
-/// One conversation in the list: what it shows, how it is pushed aside, and how it leaves.
+/// One conversation in the list: what it shows, and what it hears.
 namespace app.view
 
-pub fn slide_id(thread: u64) -> ui.Id { row_id(thread).child("slide") }
+pub fn slide_id(thread: u64) -> ui.Id { row_id(thread).child("rest").child("slide") }
 
 priv fn thread_row(
     mut v: ui.View<core.state.Msg>,
@@ -25,27 +25,41 @@ priv fn thread_row(
         animate: true, fade_enter: true, transition: .Curve(ui.motion.SETTLE.enter),
     })
     let push = desk.state.swipe
-    let is_pushed = push is .Some(w) && w.thread == thread.id && w.offset() != 0.0
+    let sweep = sweep_of(desk, thread)
+    let is_pushed = sweep.is_some()
     let has_buttons = is_hovered && !is_pushed && width >= ROOMY_WIDTH
     v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(app.look.ROW_HEIGHT), style: glide }) {
         mut v =>
         v.on_click(.Open { thread: thread.id })
         v.describe(0, spoken(desk, thread))
-        if push is .Some(w) && is_pushed { promise(mut v, look, thread, w) }
+        let _ = opening(mut v, true)
+        // Nothing of the field may shine through.
+        let solid = if is_selected { look.ground.under(look.active) } else { look.ground }
         let ground = v.style(ui.Style {
-            bg: if is_pushed { .Some(look.ground.color()) } else { .None },
+            bg: if is_pushed { .Some(solid.color()) } else { .None },
         })
-        v.stack("slide", ui.Box { h: .Fill, style: ground }) { mut v =>
-            if !is_pushed {
-                v.col("below", ui.Box { h: .Fill, pad: ui.Insets.xy(9.0, 0.5) }) { mut v =>
-                    v.rect("lit", ui.Box { h: .Fill, style: lit })
-                }
+        v.stack("rest", ui.Box { h: .Fill }) { mut v =>
+            if sweep is .Some(w) { field(mut v, look, w, width, app.look.ROW_HEIGHT) }
+            v.stack("slide", ui.Box { h: .Fill, style: ground }) { mut v =>
+                if !is_pushed { row_light(mut v, lit, !is_selected, look) }
+                row_content(mut v, desk, thread, width, has_buttons)
             }
-            if !is_selected { row_edge(mut v, look) }
-            row_content(mut v, desk, thread, width, has_buttons)
         }
     }
     v.on_input({ move e => push_of(push, thread.id, e) })
+}
+
+/// What shows that a row is selected or below the pointer, and the line to the next one.
+priv fn row_light(
+    mut v: ui.View<core.state.Msg>,
+    lit: ui.StyleId,
+    has_edge: bool,
+    look: app.look.Palette,
+) {
+    v.col("below", ui.Box { h: .Fill, pad: ui.Insets.xy(9.0, 0.5) }) { mut v =>
+        v.rect("lit", ui.Box { h: .Fill, style: lit })
+    }
+    if has_edge { row_edge(mut v, look) }
 }
 
 priv fn row_edge(mut v: ui.View<core.state.Msg>, look: app.look.Palette) {
@@ -60,7 +74,7 @@ priv fn push_of(
     thread: u64,
     e: ui.InputEvent,
 ) -> ui.Reply<core.state.Msg> {
-    let .Wheel { dx, dy, precise } = e.kind else { return .Pass }
+    let .Wheel { dx, dy, precise } = e.kind else { return asked(e, .Thread { thread }) }
     if !precise { return .Pass }
     let is_across = dx.abs() > dy.abs() * 1.5
     let is_held = if swipe is .Some(w) { w.offset() != 0.0 } else { false }
@@ -70,57 +84,6 @@ priv fn push_of(
     let by = (-dx * 16.0).to_i64()
     if by == 0 && !is_end { return .Take }
     .Send(.Swipe { thread, by, at_ms: e.time_ns / 1_000_000 })
-}
-
-/// What letting go would do, on the ground that the row leaves free. It stands out once that is so.
-priv fn promise(
-    mut v: ui.View<core.state.Msg>,
-    look: app.look.Palette,
-    thread: core.mail.Thread,
-    push: core.state.Swipe,
-) {
-    let is_left = push.offset() < 0.0
-    let is_ready = push.action().is_some()
-    let ground = look.ground.under(if is_ready { look.nav_active } else { look.hover })
-    let style = v.style(ui.Style { bg: .Some(ground.color()), animate: true })
-    let name: app.icons.Icon = if is_left { .Check } else if thread.is_unread { .Read } else {
-        .Unread
-    }
-    let grown = v.style(ui.Style {
-        scale: if is_ready { 1.0 } else { 0.8 }, transition: .Curve(ui.motion.POP.enter),
-    })
-    v.row("promise", ui.Box {
-        h: .Fill,
-        align: .Center,
-        justify: if is_left { .End } else { .Start },
-        pad: ui.Insets.xy(26.0, 0.0),
-        style,
-    }) { mut v =>
-        v.decorative()
-        v.row("grown", ui.Box { w: .Hug, style: grown }) { mut v =>
-            symbol(mut v, "symbol", name, 24.0, 16.0, if is_ready { look.text } else {
-                look.text_muted
-            })
-        }
-    }
-}
-
-/// One that is on its way out. It takes no room, so the others glide together below it.
-priv fn leaving_row(
-    mut v: ui.View<core.state.Msg>,
-    desk: Desk,
-    thread: core.mail.Thread,
-    width: f32,
-) {
-    let style = v.style(ui.Style {
-        opacity: 0.0, animate: true, transition: .Curve(ui.motion.SNAP.enter),
-    })
-    v.stack(row_key(thread.id), ui.Box { w: .Fixed(width), h: .Fixed(0.0), style }) { mut v =>
-        v.decorative()
-        v.stack("slide", ui.Box { h: .Fixed(app.look.ROW_HEIGHT) }) { mut v =>
-            row_content(mut v, desk, thread, width, false)
-        }
-    }
 }
 
 /// The row as a screen reader says it.

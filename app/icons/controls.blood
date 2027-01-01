@@ -1,12 +1,13 @@
 /// Navigation and commands. The light, open shapes need more ink than a closed outline.
 namespace app.icons
 
-/// (x,y) points towards the tip. Across it the two arms sit equidistant from the centre.
+/// (x,y) points towards the tip, and is one unit long. Across it the two arms sit equidistant from
+/// the centre.
 priv fn chevron(mut c: ui.canvas.Ctx, pen: Pen, x: f32, y: f32) {
     let p = Pen { weight: 2.15, ..pen }
     let (u, v) = (12.0 - 3.3 * x, 12.0 - 3.3 * y)
     for d in [-6.8f32, 6.8] {
-        line(mut c, p, u + d * y, v + d * x, 12.0 + 3.5 * x, 12.0 + 3.5 * y)
+        line(mut c, p, u - d * y, v + d * x, 12.0 + 3.5 * x, 12.0 + 3.5 * y)
     }
 }
 

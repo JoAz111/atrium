@@ -53,6 +53,10 @@ void atrium_page_focus(uint64_t key);
 // for it, it stays the next one.
 size_t atrium_page_said(uint64_t key, uint8_t *text, size_t text_len);
 
+// The mail where the other button was pressed beside everything that the web engine has a menu for.
+// Returns its key once, or 0 without one.
+uint64_t atrium_page_asked(void);
+
 // For the scenarios: writes x, y, width and height of what can be seen of a mail, as the system
 // has it.
 void atrium_page_seen(uint64_t key, float *place, size_t place_len);

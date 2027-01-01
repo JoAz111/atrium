@@ -33,10 +33,19 @@ pub fn Swipe.action(w: Swipe) -> Option<Action> {
     }
 }
 
-/// How far the row is from its place, in points.
+/// How far the row is from its place, in points. It sets off from there, without a jump.
 pub fn Swipe.offset(w: Swipe) -> f32 {
     assert w.moved.abs() <= MOVED_MAX
-    if w.is_over || w.moved.abs() < START { 0.0 } else { w.moved.to_f32() / 16.0 }
+    if w.is_over || w.moved.abs() < START { return 0.0 }
+    let start = if w.moved < 0 { -START } else { START }
+    (w.moved - start).to_f32() / 16.0
+}
+
+/// How much of the way is done to where letting go counts, from 0 to 1.
+pub fn Swipe.progress(w: Swipe) -> f32 ensures { r => r <= 1.0 } {
+    let part = w.offset().abs() * 16.0 / (REACH - START).to_f32()
+    assert part >= 0.0
+    std.num.min(part, 1.0)
 }
 
 /// The fingers moved by `by`, or left when that is nothing. `thread` is what is below them, and

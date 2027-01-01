@@ -1,0 +1,26 @@
+real
+account
+click Continue with Google
+click 1234-abcd.apps.googleusercontent.com
+type 98765-ada.apps.googleusercontent.com
+click Continue with Google
+wait Lunch on Friday
+wait Rent
+press cmd+,
+click Load pictures from the internet
+press escape
+newsletter Our spring sale
+front
+wait Our spring sale
+rest
+click Our spring sale
+wait Load pictures
+heard 0
+look
+picture pictures-held
+click Load pictures
+heard 5
+look
+press escape
+click Our spring sale
+wait Load pictures

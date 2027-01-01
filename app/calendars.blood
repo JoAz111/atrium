@@ -159,6 +159,7 @@ priv fn small_day(mut v: ui.View<core.state.Msg>, desk: Desk, day: core.day.Minu
         let side = SMALL_DAY_HEIGHT
         v.button_box("hit", "${date.day}", .Fixed(side), .Fixed(side), style, turn(.GoTo { day }))
     }
+    offers(mut v, .Day { day })
 }
 
 /// An account, which folds its calendars away.
@@ -200,6 +201,7 @@ priv fn source_row(
         }
         if !source.is_writable { symbol(mut v, "lock", .Lock, 16.0, 11.0, look.text_muted) }
     }
+    offers(mut v, .Calendar { source: source.id })
 }
 
 priv fn coming_row(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.Event) {
@@ -214,10 +216,9 @@ priv fn coming_row(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.
         h: .Fixed(42.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0), style: lit,
     }) { mut v =>
         v.on_click(turn(.Visit { event: e.id, day: e.start }))
-        let bar = v.style(ui.Style { radius: 1.5, bg: .Some(t.bar.color()) })
-        v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(30.0), style: bar })
+        dot(mut v, t.bar, 9.0, 9.0)
         v.col("words", ui.Box { gap: 1.0 }) { mut v =>
-            let width = SMALL_WIDTH - 29.0
+            let width = SMALL_WIDTH - 35.0
             line(mut v, "title", e.name(), width, font(13.0, app.look.MEDIUM), look.text)
             let when = if e.is_all_day { "All day" } else if e.start <= desk.state.now {
                 "Now, until ${core.day.time(e.end)}"
@@ -225,4 +226,5 @@ priv fn coming_row(mut v: ui.View<core.state.Msg>, desk: Desk, e: core.calendar.
             line(mut v, "hours", when, width, font(12.0), look.text_muted)
         }
     }
+    offers(mut v, .Event { event: e.id })
 }

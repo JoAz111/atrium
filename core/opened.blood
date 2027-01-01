@@ -1,0 +1,75 @@
+/// The event that is open: what is known about it, and where its links lead.
+namespace core.state
+
+/// What needs to know all about an event first.
+@derive(Copy, Eq, Show) pub enum Errand { Edit, Join }
+
+priv fn open_event(mut s: State, event: u64) {
+    assert s.plan.find(event).is_some()
+    s.plan.open = .Some(event)
+    s.plan.errand = .None
+    s.plan.details = .None
+    s.plan.question = .None
+    s.plan.pull = .None
+    send(mut s, .LoadEvent { event })
+    assert !s.outbox.is_empty()
+}
+
+/// Right after a drag, a click can still reach what is under the question.
+priv fn click_event(mut s: State, event: u64) {
+    assert event > 0
+    if s.plan.question.is_some() || s.plan.find(event).is_none() { return }
+    open_event(mut s, event)
+    assert s.plan.open == .Some(event)
+}
+
+/// Opens an event without showing it. What it is opened for happens once all about it is known.
+priv fn run_errand(mut s: State, event: u64, errand: Errand) {
+    if s.plan.question.is_some() || s.plan.find(event).is_none() { return }
+    open_event(mut s, event)
+    s.plan.errand = .Some(errand)
+    assert s.plan.open == .Some(event)
+    assert s.plan.details.is_none()
+}
+
+priv fn visit(mut s: State, address: str) {
+    if !reader.is_safe_link(address) { return }
+    assert !address.is_empty()
+    send(mut s, .OpenAddress { address: address.clone() })
+    assert !s.outbox.is_empty()
+}
+
+/// A link in the notes of the open event.
+priv fn follow_note(mut s: State, link: u64) {
+    let .Some(d) = s.plan.details else { return }
+    assert d.notes.is_sound()
+    if link >= d.notes.links.len() { return }
+    assert s.plan.open == .Some(d.event)
+    visit(mut s, d.notes.links[link])
+}
+
+/// Answers [[Effect.LoadEvent]], unless somebody closed it meanwhile.
+priv fn take_details(mut s: State, move details: core.calendar.Details) {
+    assert details.event > 0
+    if s.plan.open != .Some(details.event) { return }
+    s.plan.details = .Some(details.clone())
+    let .Some(errand) = move std.mem.take(mut s.plan.errand) else { return }
+    match errand {
+        .Edit => edit_event(mut s)
+        .Join => {
+            visit(mut s, details.meeting)
+            close_event(mut s)
+        }
+    }
+    assert s.plan.errand.is_none()
+}
+
+priv fn close_event(mut s: State) {
+    s.plan.open = .None
+    s.plan.errand = .None
+    s.plan.details = .None
+    s.plan.question = .None
+    s.plan.pull = .None
+    assert s.plan.pulled().is_none()
+    assert s.is_sound()
+}

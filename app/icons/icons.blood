@@ -9,7 +9,7 @@ pub enum Icon {
     Bold, Italic, Underline, Link, Bullets, Numbers, Undo, Refresh, ExternalLink, SignOut,
     Mail, Calendar, Repeat, Lock, Clock, Notes,
     Bell, BellOff, Gear, Tag, Person, People, Filter, Folder, Shield, Sidebar, Moon,
-    Sun, VideoCamera, MapPin, Image, File, Eye, EyeOff,
+    Sun, VideoCamera, MapPin, Image, File, Eye, EyeOff, Keyboard,
 }
 
 /// A single leaf, even for a complex drawing. Its description stays on the canvas so a scenario
@@ -31,6 +31,26 @@ pub fn draw(
         assert c.len() > 0
     }
     v.describe(0, icon.name())
+}
+
+/// Says whether what is below a heading is there. It turns from pointing right to pointing down as
+/// `part` goes from 0 to 1.
+pub fn draw_fold(
+    mut v: ui.View<core.state.Msg>,
+    key: str,
+    part: f32,
+    side: f32,
+    size: f32,
+    ink: ui.Color,
+) {
+    assert size > 0.0
+    assert size <= side
+    let pen = Pen { middle: side / 2.0, step: size / 20.0, ink }
+    let angle = part * std.f32.PI / 2.0
+    v.canvas(key, ui.Size { w: side, h: side }) { mut c, _time =>
+        chevron(mut c, pen, std.f32.cos(angle), std.f32.sin(angle))
+        assert c.dropped() == 0
+    }
 }
 
 /// Every new meaning needs a drawing. Pairs share their geometry so they register exactly.
@@ -101,5 +121,6 @@ priv fn paint(mut c: ui.canvas.Ctx, p: Pen, icon: Icon) {
         .File => file(mut c, p)
         .Eye => eye(mut c, p, false)
         .EyeOff => eye(mut c, p, true)
+        .Keyboard => keyboard(mut c, p)
     }
 }

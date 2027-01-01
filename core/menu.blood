@@ -1,0 +1,275 @@
+/// What a click with the other button offers, for everything in the window that can be used.
+namespace core.state
+
+/// What was clicked.
+@derive(Copy, Eq, Show)
+pub enum Spot {
+    /// The sidebar or the list of mail itself, or one of the lists that the sidebar names.
+    Ground { source: Option<Source> }
+    Thread { thread: u64 }
+    /// A message of the open conversation, by its place there.
+    Message { message: u64 }
+    File { file: u64 }
+    Account
+    Event { event: u64 }
+    /// A free moment, and a day as a whole.
+    Hour { minute: core.day.Minute }
+    Day { day: core.day.Minute }
+    /// One of the calendars.
+    Calendar { source: u64 }
+    /// A field where somebody types. The system itself knows what to do with words.
+    Words
+}
+
+@derive(Eq, Show)
+pub struct Offer {
+    pub title: str
+    /// Everything that it does, in order.
+    pub steps: Vec<Msg>
+    pub is_on: bool = false
+    /// Whether a line sets it apart from those above.
+    pub is_apart: bool = false
+}
+
+@derive(Eq, Show) pub enum Menu { Offers(Vec<Offer>), Words }
+
+priv const OFFERS_COUNT_MAX: u64 = 12
+/// A new event of a whole day's menu starts this late.
+priv const MORNING_MINUTES: u64 = 9 * 60
+
+/// Hands over the menu, which is closed from then on.
+pub fn take_menu(mut s: State) -> Option<Menu> {
+    let menu = move std.mem.take(mut s.menu)
+    assert s.menu.is_none()
+    menu
+}
+
+priv fn ask_menu(mut s: State, spot: Spot) {
+    let offers = match spot {
+        .Words => {
+            s.menu = .Some(.Words)
+            return
+        }
+        .Ground { source } => ground_menu(s, source)
+        .Thread { thread } => thread_menu(s, thread)
+        .Message { message } => message_menu(s, message)
+        .File { file } => file_menu(file)
+        .Account => account_menu(s)
+        .Event { event } => event_menu(s.plan, event)
+        .Hour { minute } => hour_menu(s.plan, minute)
+        .Day { day } => day_menu(s.plan, day)
+        .Calendar { source } => calendar_menu(s.plan, source)
+    }
+    // Nobody reads a longer one.
+    assert offers.len() <= OFFERS_COUNT_MAX
+    s.menu = if offers.is_empty() { .None } else { .Some(.Offers(offers)) }
+    if s.menu is .Some(.Offers(shown)) { assert !shown.is_empty() }
+}
+
+priv fn offer(title: str, move steps: Vec<Msg>) -> Offer {
+    assert !title.is_empty()
+    assert !steps.is_empty()
+    assert !title.contains("\n")
+    Offer { title: title.clone(), steps }
+}
+
+/// The first one below a line.
+priv fn apart(title: str, move steps: Vec<Msg>) -> Offer ensures { r => r.is_apart } {
+    Offer { is_apart: true, ..offer(title, move steps) }
+}
+
+priv fn ground_menu(s: State, source: Option<Source>) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    if source is .Some(there) && there != s.source {
+        out.push(offer("Open", [match there {
+            .Mailbox { mailbox } => Msg.ShowMailbox { mailbox }
+            .Label { label } => Msg.ShowLabel { label }
+        }]))
+    }
+    out.push(apart("New Message", [.Write { pen: .New }]))
+    out.push(offer("Search…", [.Find { seek: .Toggle }]))
+    if s.has_sidebar && !s.labels.is_empty() {
+        let title = if s.settings.folds_labels { "Show Labels" } else { "Hide Labels" }
+        out.push(apart(title, [.Tune { tune: .FoldLabels }]))
+    }
+    out.push(Offer {
+        is_apart: !s.has_sidebar || s.labels.is_empty(),
+        ..offer(if s.has_sidebar { "Hide Sidebar" } else { "Show Sidebar" }, [.ToggleSidebar])
+    })
+    assert out.len() >= 3
+    assert out[0].title == "Open" || source.is_none() || source == .Some(s.source)
+    out
+}
+
+priv fn file_menu(file: u64) -> Vec<Offer> {
+    assert file > 0
+    [
+        offer("Open", [.Fetch { file, keeps: false }]),
+        offer("Save to Downloads", [.Fetch { file, keeps: true }]),
+    ]
+}
+
+priv fn account_menu(s: State) -> Vec<Offer> {
+    if s.owner.address.is_empty() { return [] }
+    assert s.access is .SignedIn
+    [
+        offer("Settings…", [.Tune { tune: .Show { part: .General } }]),
+        offer("Copy Address", [.CopyAddress { address: s.owner.address.clone() }]),
+        // It only asks, as the button in the settings does.
+        apart("Sign Out…", [.Tune { tune: .Show { part: .Account } }, .ToggleLeaving]),
+    ]
+}
+
+priv fn thread_menu(s: State, thread: u64) -> Vec<Offer> {
+    let .Some(at) = s.find(thread) else { return [] }
+    let t = s.threads[at]
+    assert t.id == thread
+    let is_open = if s.reading is .Some(r) { r.thread == thread } else { false }
+    let out: Vec<Offer> = []
+    if !is_open { out.push(offer("Open", [.Open { thread }])) }
+    let answers: [(str, core.draft.Kind); 3] = [
+        ("Reply", .Reply), ("Reply All", .ReplyAll), ("Forward", .Forward),
+    ]
+    for (title, kind) in answers {
+        let steps: Vec<Msg> = if is_open { [] } else { [.Open { thread }] }
+        steps.push(.Write { pen: .Answer { kind } })
+        out.push(Offer { is_apart: kind is .Reply, ..offer(title, steps) })
+    }
+    out.append_move(keeping(t))
+    // Opening it again would do nothing.
+    assert is_open == (out[0].title == "Reply")
+    assert out.len() >= 5
+    out
+}
+
+/// What becomes of a conversation, without opening it.
+priv fn keeping(t: core.mail.Thread) -> Vec<Offer> {
+    let out: Vec<Offer> = [
+        apart(if t.is_unread { "Mark as Read" } else { "Mark as Unread" }, acting(t.id, .Unread)),
+        offer(if t.is_starred { "Remove Star" } else { "Add Star" }, acting(t.id, .Star)),
+    ]
+    assert t.id > 0
+    let can_archive = t.place is .Inbox | .Snoozed
+    if can_archive { out.push(apart("Archive", acting(t.id, .Archive))) }
+    if t.place != .Trash {
+        out.push(Offer { is_apart: !can_archive, ..offer("Move to Trash", acting(t.id, .Trash)) })
+    }
+    if !t.address.is_empty() { out.push(copying(t.address)) }
+    assert out.len() >= 2
+    out
+}
+
+priv fn acting(thread: u64, action: Action) -> Vec<Msg> requires thread > 0 {
+    [.ActOn { thread, action }]
+}
+
+priv fn copying(address: str) -> Offer requires !address.is_empty() {
+    apart("Copy Sender’s Address", [.CopyAddress { address: address.clone() }])
+}
+
+priv fn message_menu(s: State, message: u64) -> Vec<Offer> {
+    let .Some(r) = s.reading else { return [] }
+    assert r.unfolded.len() == r.messages.len()
+    if message >= r.messages.len() { return thread_menu(s, r.thread) }
+    // An answer goes to the last message, so the others have none.
+    if message + 1 == r.messages.len() { return thread_menu(s, r.thread) }
+    assert r.messages.len() > 1
+    let out: Vec<Offer> = [offer(if r.unfolded[message] { "Collapse" } else { "Expand" }, [
+        .Unfold { message },
+    ])]
+    let address = r.messages[message].address
+    if !address.is_empty() { out.push(copying(address)) }
+    assert !out.is_empty()
+    out
+}
+
+priv fn event_menu(p: Plan, event: u64) -> Vec<Offer> {
+    let .Some(at) = p.find(event) else {
+        // One of today, while other days are shown.
+        let .Some(e) = p.coming.find({ e => e.id == event }) else { return [] }
+        return [offer("Open", [.Plan { turn: .Visit { event, day: e.start } }])]
+    }
+    let e = p.events[at]
+    assert e.id == event
+    assert e.start < e.end
+    let show = Msg.Plan { turn: .Open { event } }
+    let out: Vec<Offer> = [offer("Open", [show.clone()])]
+    if e.has_meeting {
+        out.push(offer("Join Meeting", [.Plan { turn: .Run { event, errand: .Join } }]))
+    }
+    // Until the server knows of the last change, there is no other.
+    if e.is_pending { return out }
+    if e.is_editable {
+        out.push(offer("Edit…", [.Plan { turn: .Run { event, errand: .Edit } }]))
+    }
+    if e.reply is .Some(reply) {
+        let replies: [(str, core.calendar.Reply); 3] = [
+            ("Accept", .Yes), ("Maybe", .Maybe), ("Decline", .No),
+        ]
+        for (title, wanted) in replies {
+            let steps: Vec<Msg> = [show.clone(), .Plan { turn: .Answer { reply: wanted } }]
+            // Otherwise the event stays open and asks which ones are meant.
+            if !e.is_repeated { steps.push(.Plan { turn: .Close }) }
+            let is_on = reply == wanted
+            out.push(Offer { is_on, is_apart: wanted is .Yes, ..offer(title, steps) })
+        }
+    }
+    if e.is_editable { out.push(apart("Delete…", [show, .Plan { turn: .AskDelete }])) }
+    assert out.len() >= 1
+    out
+}
+
+priv fn hour_menu(p: Plan, minute: core.day.Minute) -> Vec<Offer> {
+    let start = core.day.Minute(minute - minute % CLICK_MINUTES)
+    assert start <= minute
+    assert start + CLICK_MINUTES > minute
+    let out: Vec<Offer> = []
+    if p.home_source().is_some() {
+        let title = "New Event at ${core.day.time(start)}"
+        out.push(offer(title, [.Plan { turn: .NewAt { minute: start } }]))
+    }
+    out.append_move(going(p, core.day.midnight(minute)))
+    assert !out.is_empty()
+    out
+}
+
+priv fn day_menu(p: Plan, day: core.day.Minute) -> Vec<Offer> {
+    assert day % core.day.MINUTES == 0
+    let out: Vec<Offer> = []
+    if p.home_source().is_some() {
+        let minute = core.day.Minute(day + MORNING_MINUTES)
+        out.push(offer("New Event", [.Plan { turn: .NewAt { minute } }]))
+    }
+    out.append_move(going(p, day))
+    assert !out.is_empty()
+    out
+}
+
+priv fn going(p: Plan, day: core.day.Minute) -> Vec<Offer> {
+    assert day % core.day.MINUTES == 0
+    let out: Vec<Offer> = [apart("Go to Today", [.Plan { turn: .Today }])]
+    let is_alone = p.span is .Day && p.day == day
+    if !is_alone { out.push(offer("Show This Day", [.Plan { turn: .ShowDay { day } }])) }
+    assert !out.is_empty()
+    out
+}
+
+priv fn calendar_menu(p: Plan, source: u64) -> Vec<Offer> {
+    assert source > 0
+    let .Some(known) = p.source(source) else { return [] }
+    let title = if known.is_shown { "Hide Calendar" } else { "Show Calendar" }
+    let out: Vec<Offer> = [offer(title, [.Plan { turn: .Toggle { source } }])]
+    let steps: Vec<Msg> = []
+    for other in p.sources {
+        if other.is_shown == (other.id == source) { continue }
+        steps.push(.Plan { turn: .Toggle { source: other.id } })
+    }
+    assert steps.len() <= p.sources.len()
+    if !steps.is_empty() { out.push(offer("Show Only This Calendar", steps)) }
+    let hidden: Vec<Msg> = [
+        .Plan { turn: .Toggle { source: other.id } } for other in p.sources if !other.is_shown
+    ]
+    if !hidden.is_empty() { out.push(offer("Show All Calendars", hidden)) }
+    assert out.len() <= 3
+    out
+}

@@ -8,7 +8,7 @@ priv const TOAST_GAP: f32 = 20.0
 priv fn toast(mut v: ui.View<core.state.Msg>, desk: Desk) {
     let s = desk.state
     if s.undoable is .Some(_) {
-        let left = s.undo_s.to_f32() / core.state.UNDO_S.to_f32()
+        let left = s.undo_s.to_f32() / s.undo_s_max.to_f32()
         return card(mut v, desk, "Message queued", "Your message will send shortly.") { mut v =>
             plain_button(mut v, desk.look, "undo", "Undo", pen(.Undo))
             time_left(mut v, desk.look, left)

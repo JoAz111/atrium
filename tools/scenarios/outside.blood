@@ -1,6 +1,8 @@
 /// What this computer does for an account in a scenario: its clock, pages and files.
 namespace scenarios
 
+priv const HEAR_EVERY_MS: u64 = 2
+
 pub layer std.sys.Clock.FromNoon(start: std.time.Timestamp): std.sys.Clock needs {
     std.sys.Clock
 } {
@@ -25,7 +27,11 @@ pub layer app.platform.Asking.Willing(
         let state = (try std.url.query_param(query, "state")).ok() ?? ""
         let back = (try std.url.query_param(query, "redirect_uri")).ok() ?? ""
         assert back.starts_with("$scheme:")
-        server.with { mut g => g.code = "code1" }
+        let scope = (try std.url.query_param(query, "scope")).ok() ?? ""
+        server.with { mut g =>
+            g.code = "code1"
+            g.is_wide = g.gives_all && scope.contains("https://mail.google.com/")
+        }
         answer.with { mut a => a = "$back?state=$state&code=code1&scope=email" }
         true
     }
@@ -33,6 +39,34 @@ pub layer app.platform.Asking.Willing(
         let text = answer.with { mut a => std.mem.replace(mut a, "") }
         if text.is_empty() { .NotYet } else { .Address { text } }
     }
+}
+
+/// A connection to the server that exists only here.
+pub layer app.platform.Tether.Pretended(
+    server: Mutex<pretend.Server>,
+): app.platform.Tether needs { std.sys.Clock } {
+    fn is_there() -> bool { true }
+    fn open(host: str, port: u16) {
+        assert host == "imap.gmail.com"
+        assert port == 993
+        server.with { mut g => g.pick_up() }
+    }
+    fn say(text: str) { server.with { mut g => g.listen_to(text) } }
+    fn hear(wait_ms: u64) -> app.platform.Heard {
+        for _ in 0..wait_ms / HEAR_EVERY_MS {
+            let is_woken = server.with { mut g => std.mem.replace(mut g.is_woken, false) }
+            if is_woken { return .Woken }
+            let said = server.with { mut g => g.speak() }
+            match said {
+                .None => return .Over
+                .Some(text) => if !text.is_empty() { return .Text { text } }
+            }
+            std.sys.Clock.sleep(std.time.millis(HEAR_EVERY_MS.to_i64()))
+        }
+        .Nothing
+    }
+    fn wake() { server.with { mut g => g.is_woken = true } }
+    fn close() { server.with { mut g => g.hang_up() } }
 }
 
 /// What the next paste would give, written down.

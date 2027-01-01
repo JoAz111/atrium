@@ -35,7 +35,7 @@ priv fn alert_text(text: str) -> str {
 }
 
 priv fn announce(mut s: State, arrivals: Vec<Arrival>) {
-    if arrivals.is_empty() || !(s.access is .SignedIn) { return }
+    if arrivals.is_empty() || !s.settings.shows_alerts || !(s.access is .SignedIn) { return }
     let names = [name_of(a) for a in arrivals]
     if arrivals.len() > ALERTS_COUNT_MAX {
         let senders: Vec<str> = []
@@ -69,6 +69,7 @@ priv fn name_of(a: Arrival) -> str {
 priv fn answer_call(mut s: State, thread: Option<core.mail.Thread>) {
     if !(s.access is .SignedIn) { return }
     if s.search.is_some() { close_search(mut s) }
+    close_settings(mut s)
     match thread {
         .Some(t) => open_found(mut s, t)
         .None => show(mut s, .Mailbox { mailbox: .Inbox })

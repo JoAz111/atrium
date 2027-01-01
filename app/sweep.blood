@@ -1,0 +1,128 @@
+/// A row of the list that goes aside, pushed by two fingers or by a key: the field behind it, and
+/// how it leaves.
+namespace app.view
+
+/// How a row stands while it is pushed, or stood when it was let go.
+@derive(Copy)
+pub struct Sweep {
+    pub thread: u64
+    /// How far it is from its place, and how much of the way is done to where that counts.
+    pub offset: f32
+    pub progress: f32
+    /// Whether letting go does it, or did.
+    pub is_ready: bool
+    pub symbol: app.icons.Icon
+}
+
+/// The edge of the row and the symbol behind it stay this far apart.
+priv const SYMBOL_GAP: f32 = 32.0
+priv const SYMBOL_SIDE: f32 = 24.0
+/// The others glide with the same motion, so that no gap opens between them and the field.
+priv const CLOSE: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.SETTLE.enter, exit: ui.motion.SETTLE.enter,
+}
+
+pub fn sweep_from(push: core.state.Swipe, is_unread: bool) -> Sweep {
+    let offset = push.offset()
+    let marks: app.icons.Icon = if is_unread { .Read } else { .Unread }
+    Sweep {
+        thread: push.thread,
+        offset,
+        progress: push.progress(),
+        is_ready: push.action().is_some(),
+        symbol: if offset < 0.0 { .Check } else { marks },
+    }
+}
+
+/// One that a key or a button sent away, as if it had been pushed there.
+pub fn sweep_out(thread: u64, is_trash: bool) -> Sweep {
+    Sweep {
+        thread,
+        offset: -2.0 * SYMBOL_GAP,
+        progress: 1.0,
+        is_ready: true,
+        symbol: if is_trash { .Trash } else { .Check },
+    }
+}
+
+/// The row below the fingers comes first, and then those that they left.
+priv fn sweep_of(desk: Desk, thread: core.mail.Thread) -> Option<Sweep> {
+    if desk.state.swipe is .Some(w) && w.thread == thread.id && w.offset() != 0.0 {
+        return .Some(sweep_from(w, thread.is_unread))
+    }
+    for w in desk.sweeps { if w.thread == thread.id { return .Some(w) } }
+    .None
+}
+
+/// What the row leaves free. It is grey until letting go counts, and then it has the color of what
+/// happens. The symbol follows the edge of the row.
+priv fn field(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    w: Sweep,
+    width: f32,
+    height: f32,
+) {
+    let is_left = w.offset < 0.0
+    let target: f32 = if w.is_ready { 1.0 } else { 0.0 }
+    let part = std.num.clamp(v.spring("color", target, ui.motion.SNAP), 0.0, 1.0)
+    let swell = v.spring("swell", target, ui.motion.POP)
+    let color = if w.symbol is .Check { look.done } else if w.symbol is .Trash { look.gone } else {
+        look.mark
+    }
+    let rest = look.ground.under(look.active)
+    let style = v.style(ui.Style {
+        bg: .Some(rest.under(app.look.Ink { alpha: part, ..color }).color()),
+        clip_children: true,
+    })
+    let free = w.offset.abs()
+    let from_edge = std.num.min(free / 2.0, SYMBOL_GAP)
+    let middle = if is_left { width - free + from_edge } else { free - from_edge }
+    let grown = v.style(ui.Style {
+        scale: 0.6 + 0.4 * w.progress + 0.15 * swell, opacity: w.progress,
+    })
+    let white = app.look.Ink { rgb: 0xffffff, alpha: part }
+    v.row("field", ui.Box {
+        w: .Fixed(width),
+        h: .Fixed(height),
+        pad: spread(std.num.max(middle - SYMBOL_SIDE / 2.0, 0.0), 0.0, 0.0, 0.0),
+        style,
+    }) { mut v =>
+        v.decorative()
+        v.row("grown", ui.Box {
+            w: .Fixed(SYMBOL_SIDE), h: .Fixed(app.look.ROW_HEIGHT), align: .Center, style: grown,
+        }) { mut v =>
+            let shade = look.text_muted.under(white)
+            symbol(mut v, "symbol", w.symbol, SYMBOL_SIDE, 16.0, shade)
+        }
+    }
+}
+
+/// How much of a row is there, from 0 to 1. Each row asks for it while it stays, so that it can
+/// close from there. Call it within the row.
+priv fn opening(mut v: ui.View<core.state.Msg>, stays: bool) -> f32 {
+    std.num.max(v.spring("open", if stays { 1.0 } else { 0.0 }, CLOSE), 0.0)
+}
+
+/// One that is on its way out. It takes no room, so the others glide together below it. One that
+/// was pushed leaves its field behind, which closes as they do.
+priv fn leaving_row(
+    mut v: ui.View<core.state.Msg>,
+    desk: Desk,
+    thread: core.mail.Thread,
+    width: f32,
+) {
+    let sweep = sweep_of(desk, thread)
+    v.stack(row_key(thread.id), ui.Box { w: .Fixed(width), h: .Fixed(0.0) }) { mut v =>
+        v.decorative()
+        let height = app.look.ROW_HEIGHT * opening(mut v, false)
+        let cut = v.style(ui.Style { clip_children: true })
+        let ground = v.style(ui.Style { bg: .Some(desk.look.ground.color()) })
+        v.stack("rest", ui.Box { h: .Fixed(height), style: cut }) { mut v =>
+            if sweep is .Some(w) { field(mut v, desk.look, w, width, height) }
+            v.stack("slide", ui.Box { h: .Fixed(app.look.ROW_HEIGHT), style: ground }) { mut v =>
+                row_content(mut v, desk, thread, width, false)
+            }
+        }
+    }
+}

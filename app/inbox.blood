@@ -29,6 +29,7 @@ priv fn inbox(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
             if desk.state.has_more { older(mut v, desk, width) }
         }
     }
+    offers(mut v, .Ground { source: .None })
 }
 
 /// What is wrong at the moment, above the list.

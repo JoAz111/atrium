@@ -85,6 +85,7 @@ priv fn file_button(
             }
         }
     }
+    offers(mut v, .File { file: file.id })
 }
 
 /// Show the kind from the same safe name that the buttons announce.

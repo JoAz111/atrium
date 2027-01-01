@@ -25,14 +25,20 @@ pub fn lines(s: core.state.State) -> Vec<Line> {
     let day_above = std.u64.MAX
     for at in shown {
         let (id, minute) = (s.threads[at].id, s.threads[at].minute)
+        let day = minute / core.day.MINUTES
+        let has_head = day == day_above
         for i in 0..gone.len() {
             let is_above = gone[i].minute > minute || (gone[i].minute == minute && gone[i].id > id)
             if !left[i] || !is_above { continue }
             left[i] = false
+            // The first one of a day leaves from below its heading.
+            if !has_head && gone[i].minute / core.day.MINUTES == day {
+                has_head = true
+                out.push(.Day { at })
+            }
             out.push(.Leaving { at: i })
         }
-        let day = minute / core.day.MINUTES
-        if day != day_above { out.push(.Day { at }) }
+        if !has_head { out.push(.Day { at }) }
         day_above = day
         out.push(.Row { at })
     }

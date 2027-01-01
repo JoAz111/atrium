@@ -7,24 +7,23 @@ namespace app
 priv struct Options {
     @cli.Command(help: "Shows invented mail, and touches no account")
     demo: bool,
-    @cli.Command(help: "Dark, whatever the system says")
+    @cli.Command(help: "As if the system had dark windows")
     dark: bool,
-    @cli.Command(help: "Light, whatever the system says")
+    @cli.Command(help: "As if the system had light windows")
     light: bool,
 }
 
-priv fn look_for(o: Options) -> app.look.Palette needs { std.sys.Process } {
-    if o.light { return app.look.LIGHT }
-    if o.dark || app.platform.is_dark() { app.look.DARK } else { app.look.LIGHT }
-}
-
 /// Shows the window until it closes. Returns the exit status.
-priv fn show(
-    o: Options,
-) -> u8 needs { app.Outside, page.Engine, std.sys.Process, std.sys.Stdio, ui.WindowHost } {
+priv fn show(o: Options, settings: core.state.Settings) -> u8 needs {
+    app.Outside, menu.Panel, page.Engine, shade.System, std.sys.Process, std.sys.Stdio,
+    ui.WindowHost
+} {
+    let is_told = o.light || o.dark
+    let state = core.state.State.start(app.Outside.minute())
+    state.settings = settings
     let desk = app.view.Desk {
-        state: core.state.State.start(app.Outside.minute()),
-        look: look_for(o),
+        state,
+        is_system_dark: if is_told { o.dark && !o.light } else { app.platform.is_dark() },
         has_pages: app.platform.has_pages(),
     }
     let r = ui.app.Runner.open<ui.app.Main, core.state.Msg>()
@@ -32,6 +31,7 @@ priv fn show(
     let is_warm = !desk.has_pages
     // Ends: when the window closes.
     while app.window.turn(mut desk, mut r) {
+        if !is_told && app.platform.is_dark_now() is .Some(is_so) { desk.is_system_dark = is_so }
         // It takes a moment, so the list is there first.
         if is_warm || desk.state.load != .Ready { continue }
         is_warm = true
@@ -51,10 +51,13 @@ pub fn main() -> u8 {
     provide {
         app.platform.Rope,
         consent.Browser,
+        menu.Panel,
         page.Engine,
         preview.Panel,
         seal.Chip,
+        shade.System,
         stay.App,
+        tether.Line,
         std.sys.Host,
         std.tasks.PoolTasks,
         ui.WindowHost,
@@ -76,11 +79,13 @@ priv fn demo(
     box: std.sync.Channel<app.Parcel>,
     memory: Mutex<app.demo.Memory>,
 ) -> u8 needs {
+    menu.Panel
     page.Engine
+    shade.System
     std.sys.Fs
     std.sys.Process
     std.sys.Stdio
     ui.WindowHost
 } {
-    provide { app.Outside.Demo(box, memory) } { show(o) }
+    provide { app.Outside.Demo(box, memory) } { show(o, core.state.Settings {}) }
 }

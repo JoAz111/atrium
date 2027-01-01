@@ -55,7 +55,12 @@ priv fn pulling(ev: ui.DragEvent, e: core.calendar.Event, hold: Hold) -> Option<
 
 /// The minute of `day` at this height in the window.
 priv fn minute_at(ev: ui.DragEvent, day: core.day.Minute, y: f32) -> core.day.Minute {
-    let height = std.num.max(y - ev.rect.y - HOURS_TOP, 0.0)
+    minute_down(day, y - ev.rect.y)
+}
+
+/// The minute of `day` that is `y` points below the start of its column.
+priv fn minute_down(day: core.day.Minute, y: f32) -> core.day.Minute {
+    let height = std.num.max(y - HOURS_TOP, 0.0)
     core.day.Minute(day + std.num.min(minutes_of(height).to_u64(), core.day.MINUTES - 1))
 }
 
@@ -100,9 +105,7 @@ priv fn ghost(mut v: ui.View<core.state.Msg>, desk: Desk, grid: Grid) {
         })
         place(mut v, "ghost$i", r) { mut v =>
             v.row("block", ui.Box { h: .Fill, style }) { mut v =>
-                let bar = v.style(ui.Style { bg: .Some(t.bar.color()) })
-                v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
-                if r.w >= 26.0 { block_words(mut v, desk, e, t, r.w - 3.0, r.h) }
+                if r.w >= 26.0 { block_words(mut v, desk, e, t, r.w, r.h) }
             }
         }
     }

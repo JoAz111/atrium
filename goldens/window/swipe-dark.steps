@@ -1,0 +1,11 @@
+dark
+push -40 Stripe
+picture swipe-dark-start
+lift
+push -120 Stripe
+picture swipe-dark-archive
+lift
+push 120 GitHub
+picture swipe-dark-unread
+lift
+picture swipe-dark-after

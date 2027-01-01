@@ -197,3 +197,37 @@ priv fn strong_button(
     })
     v.button_box(key, text, .Fixed(width), .Fixed(30.0), style, msg)
 }
+
+/// Something that is on or off, on the ground of the window. Grey like every other control.
+priv fn switch(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    label: str,
+    is_on: bool,
+    move msg: core.state.Msg,
+) {
+    let how_far = v.spring("knob", if is_on { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    let part = std.num.clamp(how_far, 0.0, 1.0)
+    let off = look.ground.under(look.faint)
+    let track = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0),
+        corners: .Capsule,
+        bg: .Some(off.under(app.look.Ink { alpha: part, ..look.text }).color()),
+    })
+    let knob = v.style(ui.Style {
+        corners: .Circle,
+        bg: .Some(app.look.Ink { rgb: if look.is_dark && is_on { 0x1c1c1e } else { 0xffffff } }
+            .color()),
+    })
+    v.stack("switch", ui.Box { w: .Fixed(SWITCH_WIDTH), h: .Fixed(20.0) }) { mut v =>
+        v.button_box("track", label, .Fill, .Fill, track, msg)
+        v.describe_switch(is_on)
+        let left = 2.0 + part * (SWITCH_WIDTH - 20.0)
+        v.row("rail", ui.Box { h: .Fill, align: .Center, pad: spread(left, 0.0, 0.0, 0.0) }) {
+            mut v => {
+                v.decorative()
+                v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob })
+            }
+        }
+    }
+}

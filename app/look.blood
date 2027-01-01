@@ -41,6 +41,10 @@ pub struct Palette {
     /// Opaque grounds of days in the calendar.
     pub today_shade: Ink
     pub weekend_shade: Ink
+    /// Below white symbols, behind a row that goes: it is done, in the trash, or read or unread.
+    pub done: Ink
+    pub gone: Ink
+    pub mark: Ink
     pub star: Ink
     pub error: Ink
     pub link: Ink
@@ -66,6 +70,9 @@ pub const LIGHT: Palette = Palette {
     today_ground: Ink { rgb: 0xc83c3f },
     today_shade: Ink { rgb: 0xf4f9fd },
     weekend_shade: Ink { rgb: 0xfafafa },
+    done: Ink { rgb: 0x2f9e5f },
+    gone: Ink { rgb: 0xd0453f },
+    mark: Ink { rgb: 0x3478e0 },
     star: Ink { rgb: 0xfeca32 },
     error: Ink { rgb: 0x9b1c1c },
     link: Ink { rgb: 0x0b57d0 },
@@ -91,6 +98,9 @@ pub const DARK: Palette = Palette {
     today_ground: Ink { rgb: 0xc83c3f },
     today_shade: Ink { rgb: 0x1d2129 },
     weekend_shade: Ink { rgb: 0x1f1f21 },
+    done: Ink { rgb: 0x2b8a54 },
+    gone: Ink { rgb: 0xb83c38 },
+    mark: Ink { rgb: 0x2f66c2 },
     star: Ink { rgb: 0xfeca32 },
     error: Ink { rgb: 0xff8a80 },
     link: Ink { rgb: 0x8ab4f8 },

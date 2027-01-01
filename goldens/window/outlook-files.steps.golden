@@ -128,8 +128,8 @@ files
     saved plan.pdf: the plan
     keeps 3 here
 click Ada Example
-wait Sign out
-click Sign out
+click Sign out…
+click 2 Sign out
 wait Add an account
 files
     saved _.._fdp.exe: not a plan

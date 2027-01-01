@@ -1,0 +1,81 @@
+/// Menus for the other button. The state says what is in them, and the system shows them.
+namespace app.view
+
+/// Whoever clicks with the other button on what was drawn last gets a menu for `spot`.
+priv fn offers(mut v: ui.View<core.state.Msg>, spot: core.state.Spot) {
+    v.on_input({ move e => asked(e, spot) })
+}
+
+priv fn asked(e: ui.InputEvent, spot: core.state.Spot) -> ui.Reply<core.state.Msg> {
+    if is_other_click(e) { .Send(.Ask { spot }) } else { bar_pressed(e) }
+}
+
+/// The top of the window, between its buttons, is its title bar.
+priv fn bar_pressed(e: ui.InputEvent) -> ui.Reply<core.state.Msg> {
+    let .Down { button, clicks } = e.kind else { return .Pass }
+    let is_bar = e.rect.y + e.y < app.look.HEAD_HEIGHT
+    if is_bar && button is .Left && clicks == 2 { .Send(.Fill) } else { .Pass }
+}
+
+/// With the control key, the first button counts as the other one, as everywhere on the Mac.
+priv fn is_other_click(e: ui.InputEvent) -> bool {
+    let .Down { button, .. } = e.kind else { return false }
+    button is .Right || (button is .Left && e.mods.ctrl)
+}
+
+namespace app.window
+
+/// Between the words of a designed mail, the other button is about the mail itself.
+priv fn ask_for_page(mut desk: app.view.Desk) needs { page.Engine } {
+    let key = page.Engine.asked()
+    let .Some(r) = desk.state.reading else { return }
+    if key == 0 { return }
+    for i in 0..r.messages.len() {
+        if app.view.page_key(r.messages[i].id).to_u64() != key { continue }
+        core.state.update(mut desk.state, .Ask { spot: .Message { message: i } })
+        return
+    }
+}
+
+/// Shows the menu that the state asked for, and does what was chosen in it. Nothing else happens
+/// in the window meanwhile, as is usual for menus.
+priv fn show_menu(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+) needs { menu.Panel, page.Engine, ui.WindowHost } {
+    if desk.has_pages { ask_for_page(mut desk) }
+    let host = r.window_handle(ui.app.MAIN)
+    desk.has_menus = desk.has_menus || menu.Panel.watch(host) == 1
+    // A scenario without a window of the system looks at it in the state.
+    if !desk.has_menus || desk.state.menu.is_none() { return }
+    match core.state.take_menu(mut desk.state) {
+        .None => {}
+        .Some(.Words) => menu.Panel.edit(host)
+        .Some(.Offers(offers)) => {
+            for o in offers {
+                let on = if o.is_on { menu.ON } else { 0 }
+                let apart = if o.is_apart { menu.APART } else { 0 }
+                menu.Panel.add(std.bytes.of_str(o.title), on | apart)
+            }
+            let chosen = menu.Panel.show(host).to_u64()
+            assert chosen <= offers.len()
+            if chosen > 0 { take_offer(mut desk, mut r, offers[chosen - 1]) }
+        }
+    }
+    r.wake_now()
+}
+
+/// Does everything that `offer` stands for, as if somebody had done it in the window.
+pub fn take_offer(
+    mut desk: app.view.Desk,
+    mut r: ui.app.Runner<ui.app.Main, core.state.Msg>,
+    offer: core.state.Offer,
+) needs { ui.WindowHost } {
+    assert !offer.steps.is_empty()
+    for step in offer.steps {
+        let _ = r.send(mut desk, ui.app.MAIN, step.clone(), { mut desk, move msg, mut cmds =>
+            react(mut desk, move msg, mut cmds)
+        })
+    }
+    r.invalidate(ui.app.MAIN)
+}

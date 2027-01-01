@@ -1,0 +1,36 @@
+press cmd+2
+ask Design review
+take Join Meeting
+look
+ask Client review
+take Edit…
+look
+press escape
+press escape
+ask Client review
+take Delete…
+look
+press escape
+press escape
+ask at 560 620
+take New Event at 13:30
+look
+press escape
+ask 23
+take Show This Day
+ask Wed
+press m
+ask 24
+ask Boxing Day
+press a
+ask Piano lesson
+ask Studio
+take Show Only This Calendar
+look
+ask Family
+take Show Calendar
+ask Studio
+take Show All Calendars
+ask Studio
+look side
+ask Lunch at Mom’s

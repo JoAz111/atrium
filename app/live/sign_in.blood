@@ -12,6 +12,8 @@ pub struct Grant {
     pub name: str
     pub address: str
     pub refresh: str
+    /// Whether it opens [[ALL_MAIL]].
+    pub can_listen: bool = false
 }
 
 /// The number of the app tells whose it is. Nothing else was ever let in.
@@ -31,18 +33,26 @@ pub struct Try {
     pub client: str
     pub verifier: str
     pub service: core.state.Service
+    /// Whether to ask for [[ALL_MAIL]] as well.
+    pub listens: bool
+    /// Who is signed in already, and only allows more. Or empty.
+    pub known: str
     priv state: str
 }
 
 /// None when `client` belongs to no service that we know.
 pub fn Try.start(
     client: str,
+    listens: bool,
+    known: str,
 ) -> Option<Try> needs { std.sys.Random } fails { std.os.Errno } {
     let .Some(service) = core.state.service_of(client) else { return .None }
     let t = Try {
         client: client.clone(),
         verifier: std.enc.base64_str(std.sys.Random.bytes(48)?, .UrlNoPad),
         service,
+        listens: listens && service is .Google,
+        known: known.clone(),
         state: std.enc.base64_str(std.sys.Random.bytes(24)?, .UrlNoPad),
     }
     assert t.verifier.len() >= 43
@@ -69,6 +79,8 @@ pub fn Try.scheme(t: Try) -> str { scheme_of(t.service, t.client) }
 /// The page where the owner of the mail says yes.
 pub fn Try.page(t: Try) -> str {
     let door = door(t.service)
+    if t.listens { door.scopes.push(ALL_MAIL.clone()) }
+    if !t.known.is_empty() { door.more.push(("login_hint", t.known.clone())) }
     let all = [
         ("client_id", t.client.clone()),
         ("response_type", "code"),
@@ -156,6 +168,7 @@ pub fn exchange(
         name: who.name.clone(),
         address: who.address.clone(),
         refresh: tokens.refresh.clone(),
+        can_listen: tokens.scope.split(" ").contains(ALL_MAIL),
     }
     assert grant.service() == t.service
     (grant, Pass { text: tokens.pass.clone(), until_ms: now_ms + tokens.seconds * 1_000 })

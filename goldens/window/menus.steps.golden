@@ -1,0 +1,158 @@
+ask Stripe
+    Open || Reply | Reply All | Forward || Mark as Unread | Add Star || Archive | Move to Trash || Copy Sender’s Address
+take Mark as Unread
+ask Stripe
+    Open || Reply | Reply All | Forward || Mark as Read | Add Star || Archive | Move to Trash || Copy Sender’s Address
+take Archive
+look
+    selected: The launch plan is ready for Friday
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
+    Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
+    Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | check | read | trash | star
+    Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
+    Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
+    Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
+    Yesterday | Sat, 19 Dec
+    Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
+    Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
+    Dropbox | Maya shared “Launch Assets” with you | — The folder contains the final app screenshots, wordmark, and… | 16:30 | star
+    Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
+    Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
+    The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
+    Studio Newsletter | The new shape of product work | — How small teams are using agents to tighten the loop from idea to… | 14:30 | star
+    Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
+    Cal.com | New booking: Leo Martin — product walkthrough | — Thursday at 4:30 PM · 30 minutes · Google Meet | 13:30 | star
+ask GitHub
+    Open || Reply | Reply All | Forward || Mark as Unread | Add Star || Archive | Move to Trash || Copy Sender’s Address
+take Reply
+look
+    selected: Review requested: polish native onboarding layout
+    left | Inbox | star | archive | unread | trash | reply
+    Review requested: polish native onboarding layout
+    3 messages
+    GitHub | Maya requested your review on 3 files in example/swiftmail. | 20 Dec at 7:16
+    GitHub | Maya requested your review on 3 files in example/swiftmail. | 20 Dec at 8:08
+    GitHub | notifications@github.com
+    20 Dec at 9:00
+    to Me
+    Maya requested your review on 3 files in example/swiftmail.
+    GitHub
+    reply | to GitHub | down | down
+    Write your message…
+    more | Show quoted message
+    bold | italic | underline | link | bullets | numbers | attachment | trash | Send | ⌘↩
+press escape
+press escape
+ask Inbox
+    New Message | Search… || Hide Labels | Hide Sidebar
+ask Starred
+    Open || New Message | Search… || Hide Labels | Hide Sidebar
+take Open
+look
+    selected: nothing
+    Starred | compose
+    empty_mailbox
+    Nothing here
+ask at 700 760
+    New Message | Search… || Hide Labels | Hide Sidebar
+ask Projects
+    Open || New Message | Search… || Hide Labels | Hide Sidebar
+ask Labels
+    New Message | Search… || Hide Labels | Hide Sidebar
+take Hide Labels
+look side
+
+    mail | Mail | calendar | Calendar
+    search | Search mail | ⌘K
+    Mailboxes
+    inbox | Inbox | 9
+    snoozed | Snoozed
+    sent | Sent
+    star | Starred
+    archive | All Mail
+    drafts | Drafts
+    spam | Spam
+    trash | Trash
+    Labels
+    Projects | 3
+    Receipts | 26
+    User feedback | 36
+    Legal | 3
+    Team | 16
+    Wedding | 1
+    Notifications
+    Newsletters
+    Demo User | gear
+    demo@swiftmail.ex…
+ask at 120 700
+    Open || New Message | Search… || Show Labels | Hide Sidebar
+take Hide Sidebar
+ask at 700 760
+    New Message | Search… || Show Sidebar
+take Show Sidebar
+click Trash
+click Inbox
+ask Maya Chen
+    Open || Reply | Reply All | Forward || Mark as Read | Add Star || Archive | Move to Trash || Copy Sender’s Address
+take Open
+ask The launch plan is ready for Friday
+    Reply | Reply All | Forward || Mark as Unread | Add Star || Archive | Move to Trash || Copy Sender’s Address
+press escape
+look
+    selected: The launch plan is ready for Friday
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
+    Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
+    Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
+    Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
+    Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
+    Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
+    Yesterday | Sat, 19 Dec
+    Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
+    Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
+    Dropbox | Maya shared “Launch Assets” with you | — The folder contains the final app screenshots, wordmark, and… | 16:30 | star
+    Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
+    Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
+    The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
+    Studio Newsletter | The new shape of product work | — How small teams are using agents to tighten the loop from idea to… | 14:30 | star
+    Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
+    Cal.com | New booking: Leo Martin — product walkthrough | — Thursday at 4:30 PM · 30 minutes · Google Meet | 13:30 | star
+press cmd+k
+ask Search mail or type a command
+    the system's menu for words
+press escape
+ask Demo User
+    Settings… | Copy Address || Sign Out…
+take Sign Out…
+look
+    chosen: {"theme":"System","darkens_mail":true,"loads_pictures":true,"shows_emblems":true,"shows_alerts":true,"undo_s":10,"folds_labels":true,"listens":false}
+    Account
+    Signed in
+    Demo User
+    demo@swiftmail.example · Google
+    Sign out
+    Cancel | Sign out
+    Sign out, and remove the mail from this computer?
+press escape
+click The launch plan is ready for Friday
+look
+    selected: The launch plan is ready for Friday
+    left | Inbox | star | archive | unread | trash | reply
+    The launch plan is ready for Friday
+    Maya Chen | maya@northstar.example
+    20 Dec at 12:00
+    to Me
+    I tightened the final checklist and added the hero screenshots. Two decisions…
+    Maya
+    spreadsheet | Signups by hour.xlsx | save
+    49 KB
+    reply | Reply | reply_all | Reply All | forward | Forward

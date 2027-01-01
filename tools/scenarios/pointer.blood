@@ -11,7 +11,7 @@ priv const PULL_MOVES_COUNT: u64 = 4
 /// of a name, and moves that far to the right and down. `drop` lets go, and `drop twice` clicks
 /// there again right after, as a nervous finger does. Returns whether `step` was one of them.
 priv fn pull(mut stage: Stage, path: str, step: str) -> bool needs {
-    app.Outside, page.Engine, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, ui.WindowHost
 } fails { Wrong } {
     let Point { x: held_x, y: held_y } = stage.pointer
     if step == "drop" {
@@ -57,7 +57,7 @@ priv fn pull(mut stage: Stage, path: str, step: str) -> bool needs {
 /// `push DX NAME` moves two fingers on a trackpad over a text, that far to the right, and `lift`
 /// takes them away. Then the system goes on for a moment, as after every push.
 priv fn push(mut stage: Stage, path: str, step: str) -> bool needs {
-    app.Outside, page.Engine, ui.WindowHost
+    app.Outside, menu.Panel, page.Engine, ui.WindowHost
 } fails { Wrong } {
     let none = ui.Mods {}
     if step == "lift" {

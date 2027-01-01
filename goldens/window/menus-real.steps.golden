@@ -1,0 +1,64 @@
+next Mark as Unread
+ask Stripe
+    Open || Reply | Reply All | Forward || Mark as Unread | Add Star || Archive | Move to Trash || Copy Sender’s Address
+ask Stripe
+    Open || Reply | Reply All | Forward || Mark as Read | Add Star || Archive | Move to Trash || Copy Sender’s Address
+press cmd+k
+type Lunch
+next Select All
+ask Lunch
+    Cut | Copy | Paste || Select All
+next Cut
+ask Lunch
+    Cut | Copy | Paste || Select All
+look
+    picked: row 1 of 12
+    search | Search mail or type a command
+    Commands
+    inbox | Go to Inbox
+    snoozed | Go to Snoozed
+    sent | Go to Sent
+    star | Go to Starred
+    archive | Go to All Mail
+    drafts | Go to Drafts
+    spam | Go to Spam
+    trash | Go to Trash
+    calendar | Go to Calendar
+    compose | Compose
+next Paste
+ask Search mail or type a command
+    Cut | Copy | Paste || Select All
+ask Lunch
+    Cut | Copy | Paste || Select All
+press escape
+click The new shape of product work
+next Open Link
+mail ask 300 350
+    Open Link | Copy Link || Share…
+    opens https://example.com/read
+next Archive
+mail ask 300 400
+    Reply | Reply All | Forward || Mark as Unread | Add Star || Archive | Move to Trash || Copy Sender’s Address
+look
+    selected: Your Release Radar is ready
+    Inbox | All | Priority | Social | Promotions | Updates | Forums | Other | compose
+    Today | Sun, 20 Dec
+    Maya Chen | The launch plan is ready for Friday | — I tightened the final checklist and added the hero… | Projects | attachment | 12:00 | star
+    Linear | ZEN-247 moved to Ready for launch | — Maya moved Polish native onboarding layout… | Notifications | 11:30 | star
+    Figma | 2 | Maya commented on Hero / Desktop | — “This framing feels much calmer. I’d ship this… | User feedback | 11:00 | star
+    Stripe | Your June payout is on the way | — $8,420.16 is expected to arrive in your bank account… | Receipts | 10:30 | star
+    Jonah Williams | A cleaner pass on the onboarding motion | — Kept the rhythm, removed the visual noise,… | Team | attachment | 10:00 | star
+    Daniel Brooks | The new build feels dramatically faster | — The inbox is immediate now. I left two tiny notes on the… | 9:30 | star
+    GitHub | 3 | Review requested: polish native onboarding layout | — Maya requested your review on 3 files in… | 9:00 | star
+    Notion | Q3 launch room — 6 updates | — The launch checklist, press notes, and customer FAQ were updated. | 8:30 | star
+    Wise | Your transfer arrived | — Your transfer of £2,400 has arrived in the recipient’s account. | 8:00 | star
+    Priya Raman | 36 | Launch room · Final week coordination | — We’re all set for Friday. Can someone stay on… | Projects | attachment | 7:30 | star
+    Yesterday | Sat, 19 Dec
+    Priya Raman | Quick thought on the hero headline | — The shorter version reads faster and makes the product feel… | 17:30 | star
+    Airbnb | Your Lisbon stay is confirmed | — You’re all set for September 14–19. Your host Ana sent a welcome note. | 17:00 | star
+    Dropbox | Maya shared “Launch Assets” with you | — The folder contains the final app screenshots, wordmark, and… | 16:30 | star
+    Slack | 4 | 3 new messages in #launch | — Jonah: Final assets are in. Priya: Copy is approved. Maya: Ship it. | 16:00 | star
+    Sophie Laurent | Friday dinner? | — I found a quiet place near the canal. Does 8:00 work for you? | 15:30 | star
+    The Economist | The world this week | — Our editors’ selection of the stories that shaped the past seven days. | 15:00 | star
+    Spotify | Your Release Radar is ready | — Fresh music from artists you follow, selected for your Friday. | 14:00 | star
+    Cal.com | New booking: Leo Martin — product walkthrough | — Thursday at 4:30 PM · 30 minutes · Google Meet | 13:30 | star

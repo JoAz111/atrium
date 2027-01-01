@@ -50,12 +50,34 @@ priv fn thread_page(
                     v.text("failed", "This conversation did not load. Open it again.", quiet)
                 }
                 .Ready => {
+                    if desk.has_pages && reading.lacks_pictures { held_back(mut v, look, inner) }
                     messages(mut v, desk, reading, inner)
                     answer(mut v, desk, inner)
                 }
             }
         }
     }
+    offers(mut v, .Thread { thread: thread.id })
+}
+
+/// Says that pictures did not load, and loads them for whoever wants that.
+priv fn held_back(mut v: ui.View<core.state.Msg>, look: app.look.Palette, width: f32) {
+    let ground = v.style(ui.Style { radius: 8.0, bg: .Some(look.ground.under(look.hover).color()) })
+    v.row("held", ui.Box {
+        w: .Fixed(width),
+        h: .Fixed(42.0),
+        align: .Center,
+        gap: 9.0,
+        pad: spread(12.0, 0.0, 8.0, 0.0),
+        style: ground,
+    }) { mut v =>
+        symbol(mut v, "symbol", .Image, 18.0, 14.0, look.text_muted)
+        let quiet = ink(mut v, font(13.0), look.text_second)
+        v.text("text", "Pictures from the internet were not loaded.", quiet)
+        v.space()
+        plain_button(mut v, look, "load", "Load pictures", .ShowPictures)
+    }
+    v.spacer("after held", .Fill, .Fixed(14.0))
 }
 
 priv fn thread_bar(mut v: ui.View<core.state.Msg>, desk: Desk, thread: core.mail.Thread) {
@@ -155,6 +177,7 @@ priv fn messages(
             let is_before_hidden = i == 0 && hidden_end > 1
             if i + 1 < count && !is_before_hidden { rule(mut v, "rule", desk.look.line) }
         }
+        offers(mut v, .Message { message: i })
     }
 }
 

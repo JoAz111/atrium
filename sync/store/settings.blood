@@ -1,0 +1,19 @@
+/// What somebody chose in the settings, as one text. Whoever signs out keeps it.
+namespace sync.store
+
+@derive(sql.Row) priv struct Choices { choices: str }
+
+/// Nothing while nobody has chosen anything.
+pub fn settings() -> Option<str> needs { sql.Db } fails { sql.Error } {
+    let found = sql"SELECT choices FROM settings WHERE id = 1".query_opt<Choices>()?
+    let .Some(row) = found else { return .None }
+    assert !row.choices.is_empty()
+    .Some(row.choices.clone())
+}
+
+pub fn keep_settings(choices: str) needs { sql.Db } fails { sql.Error } {
+    assert !choices.is_empty()
+    let count = sql"INSERT INTO settings (id, choices) VALUES (1, $choices)
+        ON CONFLICT (id) DO UPDATE SET choices = excluded.choices".exec()?
+    assert count == 1
+}

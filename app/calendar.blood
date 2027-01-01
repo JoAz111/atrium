@@ -33,6 +33,7 @@ priv fn calendar_page(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
             .Agenda => agenda_page(mut v, desk, events, width)
         }
     }
+    v.on_input({ move e => bar_pressed(e) })
 }
 
 /// The month in front of its year, or the month of the last day too when there are two.
@@ -67,13 +68,14 @@ priv fn calendar_head(mut v: ui.View<core.state.Msg>, desk: Desk, width: f32) {
         v.spacer("space", .Fixed(6.0), .Fill)
         let light = ink(mut v, font(19.0), look.text_muted)
         v.text("year", year, light)
-        v.spacer("gap", .Fixed(if is_roomy { 14.0 } else { 6.0 }), .Fill)
+        v.space()
+        // On this side, since months have names of different lengths.
         let back = Face { symbol: .Left, label: "Earlier", side: 28.0, size: 12.0 }
         icon_button(mut v, look, "back", back, look.text_second, turn(.Step { is_forward: false }))
         plain_button(mut v, look, "today", "Today", turn(.Today))
         let on = Face { symbol: .Right, label: "Later", side: 28.0, size: 12.0 }
         icon_button(mut v, look, "on", on, look.text_second, turn(.Step { is_forward: true }))
-        v.space()
+        v.spacer("gap", .Fixed(if is_roomy { 14.0 } else { 6.0 }), .Fill)
         spans(mut v, look, p.span, is_roomy)
         v.spacer("after", .Fixed(8.0), .Fill)
         // Without room for it, there is still its key.
@@ -131,6 +133,7 @@ priv fn seek_row(
         v.field("field", "Find events in these days", text, spec, { move text =>
             turn(.EditSearch { text })
         })
+        offers(mut v, .Words)
         let quiet = ink(mut v, font(12.0), look.text_muted)
         let found = match count {
             0 => "No events"
@@ -160,7 +163,7 @@ priv fn tint(desk: Desk, e: core.calendar.Event) -> Tint {
     let rgb: u32 = 0x8a8a90
     if desk.state.plan.source(e.source) is .Some(source) { rgb = source.color }
     let bar = app.look.label_ink(rgb, look.is_dark)
-    let depth: f32 = if look.is_dark { 0.24 } else { 0.16 }
+    let depth: f32 = if look.is_dark { 0.32 } else { 0.22 }
     let shade = app.look.Ink { alpha: depth, ..bar }
     let deeper = app.look.Ink { alpha: depth + 0.07, ..bar }
     let is_open = e.reply is .Some(.Waiting) || e.reply is .Some(.No)
@@ -216,13 +219,11 @@ priv fn chip_row(
         w: .Fixed(width), h: .Fill, align: .Center, gap: 5.0, pad: ui.Insets.xy(5.0, 0.0), style,
     }) { mut v =>
         v.on_click(turn(.Open { event: e.id }))
-        let spot = v.style(ui.Style { radius: 2.0, bg: .Some(t.bar.color()) })
-        let height: f32 = if is_filled { 12.0 } else { 7.0 }
-        let side: f32 = if is_filled { 3.0 } else { 7.0 }
-        let round = v.style(ui.Style { corners: .Circle, bg: .Some(t.bar.color()) })
-        v.rect("spot", ui.Box {
-            w: .Fixed(side), h: .Fixed(height), style: if is_filled { spot } else { round },
-        })
+        let side: f32 = if is_filled { 0.0 } else { 7.0 }
+        if !is_filled {
+            let round = v.style(ui.Style { corners: .Circle, bg: .Some(t.bar.color()) })
+            v.rect("spot", ui.Box { w: .Fixed(side), h: .Fixed(side), style: round })
+        }
         let quiet_face = font(11.0)
         let hour_width = if !has_hour { 0.0 } else { v.measure_text(hour, quiet_face) + 6.0 }
         let left = std.num.max(width - 16.0 - side - hour_width, 8.0)
@@ -237,4 +238,5 @@ priv fn chip_row(
             v.text("hour", hour, quiet)
         }
     }
+    offers(mut v, .Event { event: e.id })
 }

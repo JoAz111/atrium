@@ -24,6 +24,10 @@ pub const MICROSOFT_BACK: str = "msauth.app.atrium.mac://auth"
 priv const WHO: str =
     "https://graph.microsoft.com/v1.0/me?$$select=displayName,mail,userPrincipalName"
 
+/// What Google calls everything that can be done with mail. It is the only key to IMAP, and so to
+/// hearing of new mail at once.
+priv const ALL_MAIL: str = "https://mail.google.com/"
+
 /// The mail, the calendars with their events, and who it is.
 priv fn door(service: core.state.Service) -> Door {
     match service {

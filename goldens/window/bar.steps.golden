@@ -1,0 +1,42 @@
+twice 1000 29
+    fills the screen
+twice 150 20
+    fills the screen
+click The launch plan is ready for Friday
+twice 700 22
+    fills the screen
+press escape
+press cmd+,
+twice 700 29
+    fills the screen
+twice 150 20
+    fills the screen
+press cmd+,
+twice 700 300
+    stays as it is
+press escape
+press cmd+2
+twice 600 29
+    fills the screen
+twice 150 20
+    fills the screen
+twice 770 29
+    stays as it is
+look
+    selected: The new build feels dramatically faster
+    January | 2027 | left | Today | right | Day | Week | Month | Agenda | refresh | search | New event
+    GMT | Sun | 3 | Mon | 4 | Tue | 5 | Wed | 6 | Thu | 7 | Fri | 8 | Sat | 9
+    All day | Trip to Lisbon
+    7:00
+    8:00
+    9:00
+    Weekly | repeat
+    planning
+    9:00 – 10:00
+    10:00
+    11:00
+    12:00
+    13:00
+    14:00
+    15:00
+    16:00

@@ -1,0 +1,94 @@
+/// The part of the settings that lists the keys of [[keys]].
+namespace app.view
+
+/// Where the name of the system's own key goes.
+priv const HERE: [(str, str); 11] = [
+    ("Search mail and commands", "⌘K"),
+    ("Settings", "⌘,"),
+    ("Show or hide the sidebar", "⌘S"),
+    ("Mail", "⌘1"),
+    ("Calendar", "⌘2"),
+    ("Next conversation", "J"),
+    ("Previous conversation", "K"),
+    ("Open", "↩"),
+    ("Back", "Esc"),
+    ("Next tab of the inbox", "Tab"),
+    ("Take back what was sent", "⌘Z"),
+]
+priv const WRITE: [(str, str); 6] = [
+    ("New mail", "C"),
+    ("Reply", "R"),
+    ("Reply to everybody", "↩"),
+    ("Forward", "F"),
+    ("Send", "⌘↩"),
+    ("Show Cc and Bcc", "⇧⌘C"),
+]
+priv const PLAN: [(str, str); 8] = [
+    ("Today", "T"),
+    ("New event", "N"),
+    ("Day", "D"),
+    ("Week", "W"),
+    ("Month", "M"),
+    ("Agenda", "A"),
+    ("Earlier or later", "← →"),
+    ("Find an event", "⌘F"),
+]
+
+priv fn action_title(action: core.state.Action) -> str {
+    match action {
+        .Archive => "Archive"
+        .Unread => "Mark read or unread"
+        .Star => "Star"
+        .Trash => "Move to Trash"
+    }
+}
+
+priv fn capital(ch: u32) -> str { std.text.from_scalar(ch).upper() }
+
+priv fn shortcuts_part(mut v: ui.View<core.state.Msg>, look: app.look.Palette, width: f32) {
+    let act = [(action_title(a.1), capital(a.0)) for a in ACTIONS]
+    let go = [("Go to ${j.1.title()}", "G ${capital(j.0)}") for j in JUMPS]
+    keys_card(mut v, look, "Everywhere", [(k.0.clone(), k.1.clone()) for k in HERE], width)
+    keys_card(mut v, look, "With a conversation", act, width)
+    keys_card(mut v, look, "Writing", [(k.0.clone(), k.1.clone()) for k in WRITE], width)
+    keys_card(mut v, look, "Mailboxes, one key after the other", go, width)
+    keys_card(mut v, look, "Calendar", [(k.0.clone(), k.1.clone()) for k in PLAN], width)
+}
+
+priv fn keys_card(
+    mut v: ui.View<core.state.Msg>,
+    look: app.look.Palette,
+    title: str,
+    entries: Vec<(str, str)>,
+    width: f32,
+) {
+    card_of(mut v, look, title, width) { mut v =>
+        for i in 0..entries.len() {
+            if i > 0 { parting(mut v, look, "line$i") }
+            let (what, chord) = entries[i]
+            v.row("key$i", ui.Box {
+                w: .Fixed(width),
+                h: .Fixed(38.0),
+                align: .Center,
+                pad: ui.Insets.xy(SETTING_SIDE, 0.0),
+            }) { mut v =>
+                line(mut v, "what", what, width - 140.0, font(13.0), look.text)
+                v.space()
+                for part in app.platform.key_names(chord).split(" ") { key_cap(mut v, look, part) }
+            }
+        }
+    }
+}
+
+priv fn key_cap(mut v: ui.View<core.state.Msg>, look: app.look.Palette, text: str) {
+    let face = font(12.0, app.look.MEDIUM)
+    let cap = v.style(ui.Style { radius: 5.0, bg: .Some(look.ground.under(look.active).color()) })
+    let width = std.num.max(v.measure_text(text, face) + 12.0, 22.0)
+    v.spacer("before$text", .Fixed(4.0), .Fill)
+    v.row("cap$text", ui.Box {
+        w: .Fixed(width), h: .Fixed(22.0), align: .Center, justify: .Center, style: cap,
+    }) { mut v =>
+        let words = ink(mut v, face, look.text_second)
+        v.text("text", text, words)
+    }
+}

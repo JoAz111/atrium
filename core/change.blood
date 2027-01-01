@@ -52,6 +52,10 @@ pub fn update(mut s: State, move msg: Msg) {
         .Find { seek: step } => seek(mut s, step)
         .Plan { turn: step } => turn(mut s, move step)
         .TurnTo { is_in_front } => turn_to(mut s, is_in_front)
+        .ShowPictures => show_pictures(mut s)
+        .Tune { tune: step } => tune(mut s, step)
+        .Ask { spot } => ask_menu(mut s, spot)
+        .Fill => send(mut s, .Fill)
     }
     settle(mut s)
 }
@@ -259,24 +263,6 @@ priv fn unfold(mut s: State, message: u64) {
     assert s.reading.is_some()
 }
 
-priv fn follow(mut s: State, message: u64, link: u64) {
-    let .Some(r) = s.reading else { return }
-    if message >= r.messages.len() { return }
-    if link >= r.messages[message].document.links.len() { return }
-    let address = r.messages[message].document.links[link].clone()
-    // Checked when the mail was read, and again here, before it leaves.
-    assert reader.is_safe_link(address)
-    send(mut s, .OpenAddress { address })
-    assert !s.outbox.is_empty()
-}
-
-/// Opens a link of a designed mail. It comes from the web engine, so nobody has checked it yet.
-pub fn open_link(mut s: State, address: str) {
-    if !reader.is_safe_link(address) { return }
-    send(mut s, .OpenAddress { address: address.clone() })
-    assert !s.outbox.is_empty()
-}
-
 pub fn receive(mut s: State, move news: News) {
     assert s.is_sound()
     match move news {
@@ -291,6 +277,8 @@ pub fn receive(mut s: State, move news: News) {
             s.access = .SignedIn
             s.status = ""
         }
+        .Listening => start_listening(mut s)
+        .NotListening { why } => s.listening_note = why.clone()
         .SignedOut { client, why } => sign_out(mut s, client, why)
         .Status { text } => {
             s.status = text
@@ -380,6 +368,7 @@ priv fn take_thread(mut s: State, move messages: Vec<core.mail.Message>) {
     }
     messages.truncate(core.mail.MESSAGES_COUNT_MAX)
     let count = messages.len()
+    let answer = reading.answer
     let .Some(at) = s.find(reading.thread) else { return }
     if !reading.keeps_unread { mark(mut s, at, false) }
     s.reading = .Some(Reading {
@@ -387,8 +376,11 @@ priv fn take_thread(mut s: State, move messages: Vec<core.mail.Message>) {
         // A message that came in the meantime folds nothing that is being read.
         unfolded: [i + 1 == count || reading.is_unfolded(messages[i].id) for i in 0..count],
         messages,
+        answer: .None,
         ..reading
     })
+    look_for_pictures(mut s)
+    if answer is .Some(kind) { start_draft(mut s, kind) }
     assert count > 0
     assert count <= core.mail.MESSAGES_COUNT_MAX
 }
