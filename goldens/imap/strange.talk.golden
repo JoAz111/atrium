@@ -1,0 +1,14 @@
+server: 220 smtp.example.com ESMTP
+    over
+server: * OK hello
+    say: a1 AUTHENTICATE XOAUTH2 dXNlcj1hZGFAZXhhbXBsZS5jb20BYXV0aD1CZWFyZXIgcGFzczEBAQ==
+server: a9 OK that was never asked
+server: * SEVEN EXISTS
+server: * 7
+server: a1 BAD what was that
+    refused
+server: * BYE Session expired, please login again.
+    over
+server: (waits)
+    after 20 s
+    over

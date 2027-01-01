@@ -1,0 +1,8 @@
+220 smtp.example.com ESMTP
+* OK hello
+a9 OK that was never asked
+* SEVEN EXISTS
+* 7
+a1 BAD what was that
+* BYE Session expired, please login again.
+(waits)

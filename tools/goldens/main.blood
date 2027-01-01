@@ -16,6 +16,7 @@ priv const ENDING: str = ".golden"
 priv fn answer(folder: str, name: str, text: str) -> str needs { seal.Chip } {
     if folder == "check" { return describe_findings(text) }
     if folder == "seal" { return describe_sectors(text) }
+    if folder == "imap" { return describe_talk(text) }
     if folder == "mail" { return describe_outgoing(text) }
     if folder == "calendar" { return describe_calendar(text) }
     if folder == "file" && name.ends_with(".kinds") { return describe_kinds(text) }
@@ -83,7 +84,7 @@ pub fn main() -> u8 {
         try {
             let o = cli.parse<Options>(std.os.args())?
             let tally = Tally {}
-            for folder in ["calendar", "check", "file", "mail", "reader", "seal"] {
+            for folder in ["calendar", "check", "file", "imap", "mail", "reader", "seal"] {
                 if folder == "seal" && seal.Chip.is_there() == 0 {
                     std.sys.Stdio.write_out("goldens/seal: left out, nothing encrypts here yet\n")?
                     continue

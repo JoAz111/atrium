@@ -1,0 +1,40 @@
+server: * OK Gimap ready for requests from 192.0.2.7 a1b2c3
+    say: a1 AUTHENTICATE XOAUTH2 dXNlcj1hZGFAZXhhbXBsZS5jb20BYXV0aD1CZWFyZXIgcGFzczEBAQ==
+server: a1 OK ada@example.com authenticated (Success)
+    say: a2 EXAMINE INBOX
+server: * FLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing)
+server: * OK [PERMANENTFLAGS ()] Flags permitted.
+server: * OK [UIDVALIDITY 1] UIDs valid.
+server: * 1204 EXISTS
+server: * 0 RECENT
+server: * OK [UIDNEXT 5120] Predicted next UID.
+server: a2 OK [READ-ONLY] INBOX selected. (Success)
+    say: a3 IDLE
+server: + idling
+    ring
+server: * 1205 EXISTS
+    ring
+server: * OK Still here
+server: * 120\
+server: 6 EXI\
+server: STS
+    ring
+server: * 7 EXPUNGE
+    ring
+server: * 9 FETCH (UID 12 FLAGS (\Seen))
+    ring
+server: (waits)
+    after 300 s
+    say: DONE
+server: * 1206 EXISTS
+    ring
+server: a3 OK IDLE terminated (Success)
+    say: a4 IDLE
+server: + idling
+    ring
+server: (waits)
+    after 300 s
+    say: DONE
+server: (waits)
+    after 20 s
+    over

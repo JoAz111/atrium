@@ -1,0 +1,30 @@
+/// Samples of what a mail server says to somebody who listens, one line each. `(waits)` stands for
+/// a server that says nothing for as long as we wait, and a line that ends in `\` goes on in the
+/// next piece that arrives.
+namespace goldens
+
+priv fn describe_talk(text: str) -> str {
+    let credentials = imap.credentials("ada@example.com", "pass1")
+    let watch = imap.Watch.start()
+    let out = ""
+    for line in text.lines() {
+        out.push("server: $line\n")
+        if line == "(waits)" {
+            out.push("    after ${watch.patience_ms() / 1_000} s\n")
+            out.push(described(watch.wait_over()))
+            continue
+        }
+        let piece = if line.ends_with("\\") { line[0..line.len() - 1].clone() } else { "$line\r\n" }
+        for turn in watch.hear(piece, credentials) { out.push(described(turn)) }
+    }
+    out
+}
+
+priv fn described(turn: imap.Turn) -> str {
+    match turn {
+        .Say { text } => "    say: ${text.trim_end()}\n"
+        .Ring => "    ring\n"
+        .Refused => "    refused\n"
+        .Over => "    over\n"
+    }
+}

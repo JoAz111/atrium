@@ -1,0 +1,133 @@
+/// Listens to an inbox: signs in, opens it without changing anything, and waits for the server to
+/// speak. See https://www.rfc-editor.org/rfc/rfc2177 and
+/// https://developers.google.com/workspace/gmail/imap/xoauth2-protocol.
+namespace imap
+
+/// What we wait for.
+@derive(Copy, Eq, Show)
+pub enum Step { Greeting, SignIn, Inbox, Ear, News, Pause }
+
+/// It has no [[std.Show]], because what it says may hold a pass.
+@derive(Eq)
+pub enum Turn {
+    Say { text: str }
+    /// Something in the inbox is not as it was.
+    Ring
+    /// The pass is not good for this.
+    Refused
+    /// Nothing more comes of this connection.
+    Over
+}
+
+pub struct Watch {
+    pub step: Step = .Greeting
+    /// The start of a line whose end did not come yet.
+    priv rest: str = ""
+    /// Each command has a number, by which its answer is known.
+    priv number: u64 = 0
+}
+
+/// No line that matters here is anywhere near as long.
+priv const LINE_BYTES_MAX: u64 = 8_192
+/// A router forgets a connection on which nobody speaks, and nobody would tell us.
+pub const QUIET_MS_MAX: u64 = 5 * 60_000
+/// For an answer, which comes at once or not at all.
+pub const ANSWER_MS_MAX: u64 = 20_000
+
+pub fn Watch.start() -> Watch { Watch {} }
+
+/// What the server wants to see: who it is, and the pass.
+pub fn credentials(address: str, pass: str) -> str {
+    assert !address.is_empty()
+    assert !pass.is_empty()
+    let text = "user=$address\u{1}auth=Bearer $pass\u{1}\u{1}"
+    std.enc.base64_str(std.bytes.of_str(text), .Standard)
+}
+
+/// How long to wait for the server now.
+pub fn Watch.patience_ms(w: Watch) -> u64 {
+    if w.step is .News { QUIET_MS_MAX } else { ANSWER_MS_MAX }
+}
+
+/// Takes in what the server sent, which may end anywhere.
+pub fn Watch.hear(mut w: Watch, text: str, credentials: str) -> Vec<Turn> {
+    assert !credentials.is_empty()
+    w.rest.push(text)
+    let lines = w.rest.split("\n")
+    assert !lines.is_empty()
+    w.rest = lines[lines.len() - 1].clone()
+    let out: Vec<Turn> = []
+    let has_rung = false
+    for i in 0..lines.len() - 1 {
+        match w.follow(lines[i].trim(), credentials) {
+            .None => {}
+            // Many changes at once are one reason to look.
+            .Some(.Ring) => has_rung = true
+            .Some(turn) => out.push(turn)
+        }
+    }
+    if has_rung { out.push(.Ring) }
+    if w.rest.len() > LINE_BYTES_MAX { out.push(.Over) }
+    out
+}
+
+/// The server said nothing for as long as [[Watch.patience_ms]].
+pub fn Watch.wait_over(mut w: Watch) -> Turn {
+    if !(w.step is .News) { return .Over }
+    // It has to answer this, so we learn whether it is still there.
+    w.step = .Pause
+    assert w.number > 0
+    .Say { text: "DONE\r\n" }
+}
+
+priv fn Watch.follow(mut w: Watch, line: str, credentials: str) -> Option<Turn> {
+    if line.starts_with("* BYE") { return .Some(.Over) }
+    if w.step is .Greeting {
+        if !line.starts_with("* OK") { return .Some(.Over) }
+        return .Some(w.command(.SignIn, "AUTHENTICATE XOAUTH2 $credentials"))
+    }
+    if line.starts_with("+") {
+        return match w.step {
+            .Ear => {
+                w.step = .News
+                // Whatever came before this was told to nobody.
+                .Some(.Ring)
+            }
+            // It says why it refuses, and wants an empty answer before it does.
+            .SignIn => .Some(.Say { text: "\r\n" })
+            _ => .None
+        }
+    }
+    if line.starts_with("* ") {
+        return if w.step is .News | .Pause && is_change(line) { .Some(.Ring) } else { .None }
+    }
+    let tag = "a${w.number} "
+    if !line.starts_with(tag) { return .None }
+    let is_done = line[tag.len()..line.len()].starts_with("OK")
+    if !is_done { return .Some(if w.step is .SignIn { .Refused } else { .Over }) }
+    match w.step {
+        // So that nothing here is ever marked as read by looking.
+        .SignIn => .Some(w.command(.Inbox, "EXAMINE INBOX"))
+        .Inbox | .Pause => .Some(w.command(.Ear, "IDLE"))
+        // It stopped to listen without being asked.
+        .Ear | .News => .Some(.Over)
+        .Greeting => .None
+    }
+}
+
+priv fn Watch.command(mut w: Watch, next: Step, text: str) -> Turn {
+    assert !text.contains("\n")
+    w.number += 1
+    w.step = next
+    assert w.number > 0
+    .Say { text: "a${w.number} $text\r\n" }
+}
+
+/// `* 12 EXISTS` is a new mail, `* 3 EXPUNGE` one that left, and `* 4 FETCH` one that was read.
+priv fn is_change(line: str) -> bool {
+    let words = line.split(" ")
+    if words.len() < 3 { return false }
+    let has_number = std.bytes.of_str(words[1]).all({ b => b >= '0' && b <= '9' })
+    if !has_number { return false }
+    words[2] == "EXISTS" || words[2] == "EXPUNGE" || words[2] == "FETCH"
+}

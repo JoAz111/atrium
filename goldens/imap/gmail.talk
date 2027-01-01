@@ -1,0 +1,23 @@
+* OK Gimap ready for requests from 192.0.2.7 a1b2c3
+a1 OK ada@example.com authenticated (Success)
+* FLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing)
+* OK [PERMANENTFLAGS ()] Flags permitted.
+* OK [UIDVALIDITY 1] UIDs valid.
+* 1204 EXISTS
+* 0 RECENT
+* OK [UIDNEXT 5120] Predicted next UID.
+a2 OK [READ-ONLY] INBOX selected. (Success)
++ idling
+* 1205 EXISTS
+* OK Still here
+* 120\
+6 EXI\
+STS
+* 7 EXPUNGE
+* 9 FETCH (UID 12 FLAGS (\Seen))
+(waits)
+* 1206 EXISTS
+a3 OK IDLE terminated (Success)
++ idling
+(waits)
+(waits)

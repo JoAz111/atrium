@@ -1,0 +1,8 @@
+/// The few words of IMAP that it takes to hear of new mail the moment it comes. Pure: it says what
+/// to send, and reads what came back. The mail itself never comes this way.
+Package {
+    name: "imap"
+    version: "0.0.1"
+    caps: []
+    deps: []
+}
